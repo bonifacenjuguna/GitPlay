@@ -1,0 +1,3 @@
+-keep class com.gitplay.app.data.model.** { *; }
+-keepattributes *Annotation*, InnerClasses
+-dontwarn org.jetbrains.annotations.**
