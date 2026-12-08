@@ -1,0 +1,97 @@
+# GitPlay — Website & GitHub Integration Backend
+
+Official homepage and serverless endpoints for [GitPlay](#), an independent native Android GitHub client.
+
+- **Next.js 15** (App Router, TypeScript) · **Tailwind CSS 4** · deploys on **Vercel**
+- `/` — landing page (dark-first, light toggle)
+- `/api/auth/callback` — GitHub App authorization / setup callback
+- `/api/github/webhook` — GitHub App webhook receiver
+- No database, no accounts, no analytics.
+
+## Environment variables
+
+Copy `.env.example` to `.env.local` for local development. **Never commit real secrets** (`.env*` is git-ignored except `.env.example`).
+
+| Variable | Used by | Notes |
+|---|---|---|
+| `GITHUB_APP_ID` | reserved | App ID (not needed by current endpoints; kept for future App JWT use) |
+| `GITHUB_CLIENT_ID` | callback | GitHub App Client ID |
+| `GITHUB_CLIENT_SECRET` | callback | **Server only.** Generate on the App page |
+| `GITHUB_WEBHOOK_SECRET` | webhook | Random string, same value as in the App's webhook settings |
+| `GITHUB_CALLBACK_URL` | callback | Exactly equals a registered Callback URL, e.g. `https://your-domain.com/api/auth/callback` |
+| `NEXT_PUBLIC_SITE_URL` | site | e.g. `https://your-domain.com` |
+
+Generate a webhook secret: `openssl rand -hex 32`
+
+## Create the GitHub App
+
+GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**
+
+| Field | Value |
+|---|---|
+| Name | `GitPlay` (must be globally unique) |
+| Homepage URL | `https://your-domain.com` |
+| Callback URL | `https://your-domain.com/api/auth/callback` |
+| Expire user authorization tokens | **Off** (GitPlay v0.0.0 does not refresh tokens) |
+| Request user authorization (OAuth) during installation | Optional |
+| Setup URL (optional) | `https://your-domain.com/api/auth/callback` |
+| Enable Device Flow | **On** (used by the Android app) |
+| Webhook → Active | On |
+| Webhook URL | `https://your-domain.com/api/github/webhook` |
+| Webhook secret | value of `GITHUB_WEBHOOK_SECRET` |
+| SSL verification | Enabled |
+| Repository permissions | **Contents: Read-only**, **Metadata: Read-only** |
+| Account permissions (optional) | Email addresses: Read-only |
+| Where can this app be installed | Any account (or only yours while testing) |
+
+After creating it:
+1. Note the **App ID** and **Client ID**.
+2. Click **Generate a new client secret** and copy it immediately.
+3. Add all values to Vercel (below), then use the same **Client ID** in the Android app's `local.properties` (`GITHUB_CLIENT_ID`) and the App's slug as `GITHUB_APP_SLUG`.
+4. **Install App** on your account and grant repository access.
+
+## Deploy to Vercel
+
+1. Push the repository to GitHub (without `.env` files).
+2. Vercel → **Add New → Project** → import the repository and set **Root Directory** to `web` (framework auto-detected as Next.js).
+3. **Settings → Environment Variables**: add the six variables for Production (and Preview if needed).
+4. Deploy. Then set the real domain in the GitHub App's Homepage, Callback and Webhook URLs, and in `GITHUB_CALLBACK_URL` / `NEXT_PUBLIC_SITE_URL`, and redeploy.
+5. In the GitHub App → **Advanced → Recent Deliveries**, press **Redeliver** on the `ping` event; it should return `200`.
+
+Local development: `npm install && npm run dev` → http://localhost:3000
+
+## Endpoints
+
+### `GET /api/auth/callback`
+- Handles GitHub `error` responses, App **setup redirects** (`installation_id`), and authorization `code` + `state` callbacks.
+- Strictly validates `code`, `state` and PKCE verifier formats.
+- If an `HttpOnly` `gitplay_oauth_state` cookie exists it must match `state` (constant-time compare).
+- If an `HttpOnly` `gitplay_pkce_verifier` cookie exists (RFC 7636), it is sent as `code_verifier` in the exchange.
+- Exchanges the code server-side with `GITHUB_CLIENT_SECRET`. **The access token is never returned, logged or stored**; it is revoked right after the exchange succeeds. The endpoint confirms the web authorization flow works and returns a minimal HTML status page (`200`, `400`, `403`, `500`, `502`). All responses are `no-store`.
+- Note: with no database, this backend cannot hand a token to the app. GitPlay's Android app signs in directly with Device Flow, which needs no backend or secret.
+
+### `POST /api/github/webhook`
+- Verifies `X-Hub-Signature-256` (HMAC-SHA256) over the **raw request body** with a constant-time comparison; invalid → `401`.
+- Requires `Content-Type: application/json` (configure the webhook this way) and a valid `X-GitHub-Event`.
+- Responses: `200` handled · `202` valid but unhandled event · `400` malformed · `401` bad signature · `413` too large · `415` wrong content type · `500` misconfigured.
+- Add events in `src/lib/webhook-handlers.ts`. Handlers log only event, action and delivery id; no GitHub user data is stored.
+
+Test locally:
+
+```bash
+BODY='{"zen":"test"}'
+SIG="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$GITHUB_WEBHOOK_SECRET" | sed 's/^.* //')"
+curl -i -X POST http://localhost:3000/api/github/webhook \
+  -H "Content-Type: application/json" -H "X-GitHub-Event: ping" \
+  -H "X-GitHub-Delivery: 00000000-0000-0000-0000-000000000000" \
+  -H "X-Hub-Signature-256: $SIG" -d "$BODY"
+```
+
+## Scripts
+
+`npm run dev` · `npm run build` · `npm run typecheck` · `npm test` (signature tests, Node 22.6+)
+
+## Customize
+
+- Android download link: set `ANDROID_APP_URL` in `src/lib/config.ts` (button switches from "coming soon").
+- Logo: replace `src/components/Logo.tsx` and `src/app/icon.svg`.

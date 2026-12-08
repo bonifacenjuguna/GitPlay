@@ -1,0 +1,78 @@
+export type ExchangeResult =
+  | { ok: true }
+  | { ok: false; reason: "invalid_code" | "redirect_mismatch" | "upstream" };
+
+interface ExchangeInput {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  code: string;
+  codeVerifier?: string;
+}
+
+/**
+ * Exchanges an authorization code using the GitHub App credentials (server-side only).
+ *
+ * The resulting access token is NEVER returned, logged or stored: this endpoint has no
+ * database and no session. It confirms the authorization flow works end to end, then
+ * revokes the token on a best-effort basis so no unused credential is left behind.
+ */
+export async function verifyAuthorizationCode(input: ExchangeInput): Promise<ExchangeResult> {
+  let data: { access_token?: unknown; error?: unknown };
+  try {
+    const res = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "GitPlay-Backend",
+      },
+      body: JSON.stringify({
+        client_id: input.clientId,
+        client_secret: input.clientSecret,
+        code: input.code,
+        redirect_uri: input.redirectUri,
+        ...(input.codeVerifier ? { code_verifier: input.codeVerifier } : {}),
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    data = await res.json();
+  } catch {
+    console.error("[auth] token exchange failed: upstream error");
+    return { ok: false, reason: "upstream" };
+  }
+
+  if (typeof data.access_token === "string" && data.access_token.length > 0) {
+    await revokeToken(input.clientId, input.clientSecret, data.access_token);
+    return { ok: true };
+  }
+
+  const err = typeof data.error === "string" && /^[a-z_]{1,64}$/.test(data.error) ? data.error : "unknown";
+  console.warn(`[auth] token exchange rejected: ${err}`);
+  if (err === "redirect_uri_mismatch") return { ok: false, reason: "redirect_mismatch" };
+  if (err === "bad_verification_code" || err === "incorrect_client_credentials") {
+    return { ok: false, reason: "invalid_code" };
+  }
+  return { ok: false, reason: "upstream" };
+}
+
+async function revokeToken(clientId: string, clientSecret: string, token: string): Promise<void> {
+  try {
+    await fetch(`https://api.github.com/applications/${encodeURIComponent(clientId)}/token`, {
+      method: "DELETE",
+      headers: {
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+        "User-Agent": "GitPlay-Backend",
+        "X-GitHub-Api-Version": "2022-11-28",
+        Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+      },
+      body: JSON.stringify({ access_token: token }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    // Best effort only.
+  }
+}

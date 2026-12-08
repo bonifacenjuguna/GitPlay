@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+.vercel/
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+npm-debug.log*
+# Never commit secrets
+.env
+.env.*
+!.env.example

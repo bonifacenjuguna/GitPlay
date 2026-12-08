@@ -1,0 +1,112 @@
+import { NextRequest, NextResponse } from "next/server";
+import { safeEqual } from "@/lib/crypto";
+import { readEnv } from "@/lib/env";
+import { verifyAuthorizationCode } from "@/lib/github-oauth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const CODE_RE = /^[A-Za-z0-9_-]{10,255}$/;
+const STATE_RE = /^[A-Za-z0-9._~-]{8,256}$/;
+const VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/; // RFC 7636
+const NUMERIC_RE = /^\d{1,20}$/;
+
+const STATE_COOKIE = "gitplay_oauth_state";
+const PKCE_COOKIE = "gitplay_pkce_verifier";
+
+function page(status: number, title: string, message: string): NextResponse {
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>${title} · GitPlay</title>
+<style>
+:root{color-scheme:dark light}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#09090b;color:#f4f4f5}
+main{max-width:28rem;padding:2rem;text-align:center}
+h1{font-size:1.4rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;color:#a1a1aa}
+a{color:#a5b4fc}
+@media (prefers-color-scheme:light){body{background:#fff;color:#18181b}p{color:#52525b}a{color:#4f46e5}}
+</style></head><body><main><h1>${title}</h1><p>${message}</p><a href="/">Back to GitPlay</a></main></body></html>`;
+
+  const res = new NextResponse(body, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
+  });
+  for (const name of [STATE_COOKIE, PKCE_COOKIE]) {
+    res.cookies.set(name, "", { path: "/api/auth", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
+  }
+  return res;
+}
+
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+
+  // GitHub reported an error (e.g. the user denied access).
+  if (params.has("error")) {
+    const denied = params.get("error") === "access_denied";
+    return page(
+      denied ? 403 : 400,
+      denied ? "Authorization declined" : "Authorization failed",
+      denied
+        ? "You chose not to authorize GitPlay. You can close this page and try again from the app."
+        : "GitHub could not complete the authorization. Please try again from the app.",
+    );
+  }
+
+  const code = params.get("code");
+
+  // GitHub App installation / Setup URL redirect (no authorization code).
+  if (!code) {
+    const installationId = params.get("installation_id");
+    if (installationId && NUMERIC_RE.test(installationId)) {
+      return page(200, "GitPlay installed", "Repository access is configured. Return to the GitPlay app and refresh.");
+    }
+    return page(400, "Invalid request", "The authorization response is missing required parameters.");
+  }
+
+  const state = params.get("state");
+  if (!CODE_RE.test(code) || !state || !STATE_RE.test(state)) {
+    return page(400, "Invalid request", "The authorization response is malformed.");
+  }
+
+  // CSRF check: when the flow set a state cookie, it must match exactly.
+  const stateCookie = request.cookies.get(STATE_COOKIE)?.value;
+  if (stateCookie !== undefined && !safeEqual(stateCookie, state)) {
+    return page(400, "Invalid request", "The authorization state did not match. Please start again from the app.");
+  }
+
+  // PKCE: include the verifier when the flow stored one.
+  const verifierCookie = request.cookies.get(PKCE_COOKIE)?.value;
+  if (verifierCookie !== undefined && !VERIFIER_RE.test(verifierCookie)) {
+    return page(400, "Invalid request", "The PKCE verifier is invalid. Please start again from the app.");
+  }
+
+  const env = readEnv(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_CALLBACK_URL"] as const);
+  if (!env) return page(500, "Server not configured", "Authorization is temporarily unavailable.");
+
+  const result = await verifyAuthorizationCode({
+    clientId: env.GITHUB_CLIENT_ID,
+    clientSecret: env.GITHUB_CLIENT_SECRET,
+    redirectUri: env.GITHUB_CALLBACK_URL,
+    code,
+    codeVerifier: verifierCookie,
+  });
+
+  if (result.ok) {
+    return page(200, "Authorization complete", "GitHub authorization succeeded. You can close this page and return to the GitPlay app.");
+  }
+  switch (result.reason) {
+    case "invalid_code":
+      return page(400, "Authorization expired", "This authorization code is invalid or has expired. Please try again from the app.");
+    case "redirect_mismatch":
+      return page(500, "Server not configured", "Authorization is temporarily unavailable.");
+    default:
+      return page(502, "GitHub unavailable", "Could not reach GitHub. Please try again in a moment.");
+  }
+}

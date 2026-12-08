@@ -2,6 +2,17 @@
 
 Native Android client for browsing GitHub repositories. Kotlin · Jetpack Compose · Material 3 Expressive.
 
+## Repository layout
+
+```
+GitPlay/
+├── app/        Android app (Kotlin, Compose)
+├── web/        Website + GitHub App backend (Next.js, deploy to Vercel)
+└── ...         Gradle project files
+```
+
+Deploying `web/` on Vercel: **Project Settings → General → Root Directory → `web`**. See `web/README.md`.
+
 ## Setup
 
 1. **Create a GitHub App** (GitHub → Settings → Developer settings → GitHub Apps → New).
