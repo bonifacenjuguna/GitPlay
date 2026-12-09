@@ -255,23 +255,23 @@ internal fun LazyListScope.pullsSection(
 @Composable
 private fun IssueRow(issue: GhIssue, onClick: () -> Unit) {
     val (_, color) = issueStatus(issue)
-    ItemRow(issue.title, color, issue.labels, meta(issue.number, issue.createdAt, issue.user?.login, issue.comments), null, onClick)
+    ItemRow(R.drawable.ic_issue, issue.title, color, issue.labels, meta(issue.number, issue.createdAt, issue.user?.login, issue.comments), null, onClick)
 }
 
 @Composable
 private fun PullRow(pull: GhPull, onClick: () -> Unit) {
     val (_, color) = pullStatus(pull)
     val branches = if (pull.head != null && pull.base != null) "${pull.head.ref} → ${pull.base.ref}" else null
-    ItemRow(pull.title, color, pull.labels, meta(pull.number, pull.createdAt, pull.user?.login, 0), branches, onClick)
+    ItemRow(R.drawable.ic_pull, pull.title, color, pull.labels, meta(pull.number, pull.createdAt, pull.user?.login, 0), branches, onClick)
 }
 
 @Composable
-private fun ItemRow(title: String, color: Color, labels: List<GhLabel>, meta: String, branches: String?, onClick: () -> Unit) {
+private fun ItemRow(icon: Int, title: String, color: Color, labels: List<GhLabel>, meta: String, branches: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.padding(top = 7.dp).size(10.dp).clip(CircleShape).background(color))
+        Icon(painterResource(icon), null, Modifier.padding(top = 1.dp).size(20.dp), tint = color)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Labels(labels.take(5))

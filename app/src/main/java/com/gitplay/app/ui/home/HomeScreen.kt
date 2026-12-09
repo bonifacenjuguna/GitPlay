@@ -3,8 +3,13 @@
 package com.gitplay.app.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +56,9 @@ import com.gitplay.app.ui.ReposState
 import com.gitplay.app.ui.components.Avatar
 import com.gitplay.app.ui.components.EmptyRepositories
 import com.gitplay.app.ui.components.ErrorState
+import com.gitplay.app.ui.components.FloatingNav
+import com.gitplay.app.ui.components.LanguageDonut
+import com.gitplay.app.ui.components.NavDestination
 import com.gitplay.app.ui.components.GitPullToRefresh
 import com.gitplay.app.ui.components.LanguageBar
 import com.gitplay.app.ui.components.RepoTile
@@ -57,6 +66,7 @@ import com.gitplay.app.ui.components.SectionLabel
 import com.gitplay.app.ui.components.SkeletonList
 import com.gitplay.app.ui.components.StatStrip
 import com.gitplay.app.ui.components.compactCount
+import com.gitplay.app.ui.components.languageColor
 import com.gitplay.app.ui.components.repoRows
 import com.gitplay.app.ui.components.stubRepo
 import java.time.LocalTime
@@ -76,49 +86,38 @@ fun HomeScreen(
 
     val open: (GhRepo) -> Unit = { onOpenRepo(it.owner.login, it.name) }
 
+    val destinations = remember {
+        listOf(
+            NavDestination("Home", R.drawable.ic_home),
+            NavDestination("Repos", R.drawable.ic_book),
+            NavDestination("Explore", R.drawable.ic_compass),
+            NavDestination("Profile", R.drawable.ic_user),
+        )
+    }
+
     Scaffold(
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 },
-                    icon = { Icon(rememberVectorPainter(Icons.Default.Home), null) },
-                    label = { Text("Home") },
-                )
-                NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 },
-                    icon = { Icon(painterResource(R.drawable.ic_book), null) },
-                    label = { Text("Repos") },
-                )
-                NavigationBarItem(
-                    selected = tab == 2, onClick = { tab = 2 },
-                    icon = { Icon(rememberVectorPainter(Icons.Default.Search), null) },
-                    label = { Text("Explore") },
-                )
-                NavigationBarItem(
-                    selected = tab == 3, onClick = { tab = 3 },
-                    icon = { Icon(rememberVectorPainter(Icons.Default.Person), null) },
-                    label = { Text("Profile") },
-                )
-            }
-        },
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = { FloatingNav(destinations, tab, onSelect = { tab = it }) },
     ) { padding ->
-        when (tab) {
-            0 -> DashboardScreen(
-                user = user,
-                repos = repos,
-                favorites = favorites,
-                recents = recents,
-                padding = padding,
-                onRefresh = vm::refresh,
-                onOpenRepo = open,
-                onToggleFavorite = { vm.toggleFavorite(it.fullName) },
-                onSeeAll = { tab = 1 },
-                onProfile = { tab = 3 },
-                onExplore = { tab = 2 },
-            )
-            1 -> LibraryScreen(vm, favorites, padding, open)
-            2 -> ExploreScreen(explore, favorites, padding, open) { vm.toggleFavorite(it.fullName) }
-            else -> ProfileScreen(vm, user, repos.refreshing, padding)
+        Crossfade(targetState = tab, label = "tab") { current ->
+            when (current) {
+                0 -> DashboardScreen(
+                    user = user,
+                    repos = repos,
+                    favorites = favorites,
+                    recents = recents,
+                    padding = padding,
+                    onRefresh = vm::refresh,
+                    onOpenRepo = open,
+                    onToggleFavorite = { vm.toggleFavorite(it.fullName) },
+                    onSeeAll = { tab = 1 },
+                    onProfile = { tab = 3 },
+                    onExplore = { tab = 2 },
+                )
+                1 -> LibraryScreen(vm, favorites, padding, open)
+                2 -> ExploreScreen(explore, favorites, padding, open) { vm.toggleFavorite(it.fullName) }
+                else -> ProfileScreen(vm, user, repos.refreshing, padding)
+            }
         }
     }
 }
@@ -226,22 +225,46 @@ private fun Overview(list: List<GhRepo>) {
     val languages = list.mapNotNull { it.language }
         .groupingBy { it }.eachCount()
         .map { (language, count) -> language to count.toLong() }
+        .sortedByDescending { it.second }
+    val totalWithLanguage = languages.sumOf { it.second }.coerceAtLeast(1L)
 
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                LanguageDonut(languages, centerValue = "${list.size}", centerLabel = "repos")
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (languages.isEmpty()) {
+                        Text("No languages detected yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    languages.take(4).forEach { (language, count) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(languageColor(language)))
+                            Text(
+                                language,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 8.dp).weight(1f),
+                                maxLines = 1,
+                            )
+                            Text(
+                                "${(count * 100 / totalWithLanguage)}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
             StatStrip(
                 listOf(
-                    "${list.size}" to "Repos",
                     "$privateCount" to "Private",
+                    "${list.size - privateCount}" to "Public",
                     compactCount(stars) to "Stars",
-                    "${languages.size}" to "Languages",
                 )
             )
-            if (languages.isNotEmpty()) LanguageBar(languages)
         }
     }
 }

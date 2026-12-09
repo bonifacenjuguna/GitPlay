@@ -61,6 +61,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons.core)
+    implementation("androidx.compose.animation:animation")
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.androidx.core.ktx)

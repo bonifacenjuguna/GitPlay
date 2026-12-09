@@ -84,6 +84,7 @@ import com.gitplay.app.ui.components.FavoriteButton
 import com.gitplay.app.ui.components.LanguageBar
 import com.gitplay.app.ui.components.MarkdownText
 import com.gitplay.app.ui.components.MessageState
+import com.gitplay.app.ui.components.RepoAvatar
 import com.gitplay.app.ui.components.Mono
 import com.gitplay.app.ui.components.RowDivider
 import com.gitplay.app.ui.components.SkeletonList
@@ -192,6 +193,7 @@ fun RepoDetailScreen(
                                 onClick = { showBranches = true },
                                 enabled = shownRef != null,
                                 label = { Text(shownRef ?: "…", fontFamily = MonoFont) },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_branch), null, Modifier.size(18.dp)) },
                                 trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
                             )
                             Breadcrumbs(path, vm::open)
@@ -272,7 +274,10 @@ private fun RepoHeader(info: UiState<GhRepo>, languages: UiState<Map<String, Lon
                     if (r.archived) Tag("ARCHIVED")
                     if (r.fork) Tag("FORK")
                 }
-                Text(r.name, style = MaterialTheme.typography.headlineMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    RepoAvatar(r.name, r.language, size = 56.dp)
+                    Text(r.name, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                }
                 if (!r.description.isNullOrBlank()) {
                     Text(r.description, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -468,6 +473,12 @@ private fun CommitRow(commit: GhCommit, onClick: () -> Unit) {
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Top,
         ) {
+            Icon(
+                painterResource(R.drawable.ic_commit),
+                contentDescription = null,
+                modifier = Modifier.padding(top = 2.dp, end = 14.dp).size(20.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     commit.commit.message.lineSequence().first(),

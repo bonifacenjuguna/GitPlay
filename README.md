@@ -48,6 +48,8 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 - **Profile** — stats, details, appearance (System / Light / Dark), code wrapping, manage repository access, sign out.
 - **GitHub links** — `github.com/{owner}/{repo}` links open inside GitPlay (enable under *App info → Open by default → Add links*). Issue and pull request links open straight on that item. Other github.com links are handed to your browser.
 
+Visual language: custom stroke icon set (`res/drawable/ic_*.xml`), generated language-tinted repo avatars, a floating pill navigation bar, a language donut on Home, and animated list/tab transitions.
+
 Design system lives in `ui/theme` (palette "paper & moss", typography, shapes) and `ui/components/Design.kt` (rows, tiles, stat strip, language bar, skeleton loaders). Swap fonts in one place: `ui/theme/Type.kt`.
 
 ## Sign-in type

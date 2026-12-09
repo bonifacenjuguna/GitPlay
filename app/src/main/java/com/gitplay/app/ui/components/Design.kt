@@ -2,12 +2,16 @@
 
 package com.gitplay.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,11 +55,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gitplay.app.R
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.ui.theme.MonoFont
 import java.util.Locale
@@ -268,10 +283,10 @@ fun SkeletonList(rows: Int = 6, modifier: Modifier = Modifier) {
 // ---------- Repository rows & tiles ----------
 
 @Composable
-private fun StarCount(count: Int) {
+private fun IconCount(icon: Int, count: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.Star, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(3.dp))
+        Icon(painterResource(icon), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(4.dp))
         Text(compactCount(count), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -280,7 +295,8 @@ private fun StarCount(count: Int) {
 private fun MetaLine(repo: GhRepo) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         repo.language?.let { LanguageDot(it) }
-        if (repo.stars > 0) StarCount(repo.stars)
+        if (repo.stars > 0) IconCount(R.drawable.ic_star, repo.stars)
+        if (repo.forks > 0) IconCount(R.drawable.ic_fork, repo.forks)
         val time = relativeTime(repo.updatedAt)
         if (time.isNotEmpty()) {
             Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -312,6 +328,7 @@ fun RepoRow(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
+        RepoAvatar(repo.name, repo.language, Modifier.padding(top = 4.dp, end = 14.dp), 40.dp)
         Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -350,7 +367,7 @@ fun LazyListScope.repoRows(
     showOwner: Boolean = false,
 ) {
     items(repos, key = { "$keyPrefix:${it.fullName}" }) { repo ->
-        Column {
+        Column(Modifier.animateItem()) {
             RepoRow(
                 repo = repo,
                 favorite = favorites.any { it.equals(repo.fullName, ignoreCase = true) },
@@ -374,6 +391,7 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            RepoAvatar(repo.name, repo.language, Modifier.padding(bottom = 6.dp), 36.dp)
             Text(
                 repo.owner.login,
                 style = MaterialTheme.typography.labelMedium,
@@ -391,6 +409,130 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
             )
             MetaLine(repo)
+        }
+    }
+}
+
+// ---------- Generated repository avatar ----------
+
+private val avatarTones = listOf(
+    Color(0xFF0B6B57), Color(0xFF3B6FD4), Color(0xFFB4533C),
+    Color(0xFF8A5A00), Color(0xFF7B4FB8), Color(0xFF2F7F8F),
+)
+
+/** A monogram tile tinted by the repo's language (or a stable colour from its name). */
+@Composable
+fun RepoAvatar(name: String, language: String?, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    val base = if (language != null) {
+        languageColor(language)
+    } else {
+        avatarTones[(name.lowercase().hashCode() and 0x7fffffff) % avatarTones.size]
+    }
+    val ink = lerp(base, MaterialTheme.colorScheme.onSurface, 0.35f)
+    val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "#"
+    Box(
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(base.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(letter, color = ink, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ---------- Floating pill navigation ----------
+
+data class NavDestination(val label: String, val icon: Int)
+
+@Composable
+fun FloatingNav(items: List<NavDestination>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        ) {
+            Row(
+                Modifier.padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEachIndexed { index, item ->
+                    val isSelected = index == selected
+                    val tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .clickable { onSelect(index) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .animateContentSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(item.icon), contentDescription = item.label, modifier = Modifier.size(22.dp), tint = tint)
+                        AnimatedVisibility(visible = isSelected) {
+                            Text(
+                                item.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tint,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- Language donut ----------
+
+@Composable
+fun LanguageDonut(
+    segments: List<Pair<String, Long>>,
+    centerValue: String,
+    centerLabel: String,
+    modifier: Modifier = Modifier,
+    diameter: Dp = 128.dp,
+) {
+    val total = segments.sumOf { it.second }.toDouble()
+    val sorted = segments.filter { it.second > 0 }.sortedByDescending { it.second }
+    val rest = sorted.drop(6).sumOf { it.second }
+    val shown = sorted.take(6) + (if (rest > 0) listOf("Other" to rest) else emptyList())
+    val track = MaterialTheme.colorScheme.surfaceContainerHigh
+
+    Box(modifier.size(diameter), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val width = 14.dp.toPx()
+            val inset = width / 2f
+            val arc = Size(this.size.width - width, this.size.height - width)
+            drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(width))
+            if (total > 0) {
+                val gap = if (shown.size > 1) 3f else 0f
+                var start = -90f
+                shown.forEach { (language, value) ->
+                    val sweep = (value / total * 360.0).toFloat()
+                    drawArc(
+                        color = languageColor(language),
+                        startAngle = start + gap / 2f,
+                        sweepAngle = (sweep - gap).coerceAtLeast(0.5f),
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arc,
+                        style = Stroke(width, cap = StrokeCap.Butt),
+                    )
+                    start += sweep
+                }
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(centerValue, style = MaterialTheme.typography.headlineSmall)
+            Text(centerLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
