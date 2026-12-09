@@ -77,3 +77,41 @@ data class AccessTokenResponse(
     @SerialName("error_description") val errorDescription: String? = null,
     val interval: Int? = null,
 )
+
+@Serializable
+data class GhBranch(
+    val name: String,
+    @SerialName("protected") val isProtected: Boolean = false,
+)
+
+@Serializable
+data class GhCommitAuthor(
+    val name: String? = null,
+    val date: String? = null,
+)
+
+@Serializable
+data class GhCommitDetail(
+    val message: String = "",
+    val author: GhCommitAuthor? = null,
+)
+
+@Serializable
+data class GhCommitUser(
+    val login: String = "",
+    @SerialName("avatar_url") val avatarUrl: String = "",
+)
+
+@Serializable
+data class GhCommit(
+    val sha: String,
+    val commit: GhCommitDetail,
+    val author: GhCommitUser? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class GhSearchResult(
+    @SerialName("total_count") val totalCount: Int = 0,
+    val items: List<GhRepo> = emptyList(),
+)

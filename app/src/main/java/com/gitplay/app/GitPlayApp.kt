@@ -7,6 +7,9 @@ import com.gitplay.app.data.AuthRepository
 import com.gitplay.app.data.GitHubApi
 import com.gitplay.app.data.GitHubOAuthApi
 import com.gitplay.app.data.GitHubRepository
+import com.gitplay.app.data.RepoRef
+import com.gitplay.app.data.UserPrefs
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.gitplay.app.data.TokenStore
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -27,6 +30,10 @@ class GitPlayApp : Application() {
 
 class AppContainer(context: Context) {
     val tokenStore = TokenStore(context)
+    val prefs = UserPrefs(context)
+
+    /** Set when a github.com repository link is opened with GitPlay; consumed by the navigation host. */
+    val pendingRepo = MutableStateFlow<RepoRef?>(null)
 
     private val json = Json {
         ignoreUnknownKeys = true

@@ -2,7 +2,10 @@ package com.gitplay.app.data
 
 import com.gitplay.app.data.model.AccessTokenResponse
 import com.gitplay.app.data.model.DeviceCodeResponse
+import com.gitplay.app.data.model.GhBranch
+import com.gitplay.app.data.model.GhCommit
 import com.gitplay.app.data.model.GhContent
+import com.gitplay.app.data.model.GhSearchResult
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import okhttp3.Interceptor
@@ -32,18 +35,27 @@ interface GitHubApi {
     suspend fun getRepo(@Path("owner") owner: String, @Path("repo") repo: String): GhRepo
 
     @GET("repos/{owner}/{repo}/contents")
-    suspend fun getRootContents(@Path("owner") owner: String, @Path("repo") repo: String): List<GhContent>
+    suspend fun getRootContents(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("ref") ref: String? = null,
+    ): List<GhContent>
 
     @GET("repos/{owner}/{repo}/contents/{path}")
     suspend fun getContents(
         @Path("owner") owner: String,
         @Path("repo") repo: String,
         @Path("path", encoded = true) path: String,
+        @Query("ref") ref: String? = null,
     ): List<GhContent>
 
     @Headers("Accept: application/vnd.github.raw+json")
     @GET("repos/{owner}/{repo}/readme")
-    suspend fun getReadme(@Path("owner") owner: String, @Path("repo") repo: String): ResponseBody
+    suspend fun getReadme(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("ref") ref: String? = null,
+    ): ResponseBody
 
     @Headers("Accept: application/vnd.github.raw+json")
     @GET("repos/{owner}/{repo}/contents/{path}")
@@ -51,7 +63,34 @@ interface GitHubApi {
         @Path("owner") owner: String,
         @Path("repo") repo: String,
         @Path("path", encoded = true) path: String,
+        @Query("ref") ref: String? = null,
     ): ResponseBody
+
+    @GET("repos/{owner}/{repo}/branches")
+    suspend fun getBranches(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 100,
+    ): List<GhBranch>
+
+    @GET("repos/{owner}/{repo}/commits")
+    suspend fun getCommits(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("sha") ref: String? = null,
+        @Query("per_page") perPage: Int = 30,
+        @Query("page") page: Int = 1,
+    ): List<GhCommit>
+
+    @GET("repos/{owner}/{repo}/languages")
+    suspend fun getLanguages(@Path("owner") owner: String, @Path("repo") repo: String): Map<String, Long>
+
+    @GET("search/repositories")
+    suspend fun searchRepos(
+        @Query("q") query: String,
+        @Query("sort") sort: String? = null,
+        @Query("per_page") perPage: Int = 30,
+    ): GhSearchResult
 }
 
 interface GitHubOAuthApi {

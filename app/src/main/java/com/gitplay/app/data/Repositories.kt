@@ -7,6 +7,8 @@ import android.util.Base64
 import com.gitplay.app.BuildConfig
 import com.gitplay.app.data.model.DeviceCodeResponse
 import com.gitplay.app.data.model.FileResult
+import com.gitplay.app.data.model.GhBranch
+import com.gitplay.app.data.model.GhCommit
 import com.gitplay.app.data.model.GhContent
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
@@ -76,24 +78,24 @@ class GitHubRepository(private val api: GitHubApi) {
 
     suspend fun repo(owner: String, name: String): GhRepo = api.getRepo(owner, name)
 
-    suspend fun contents(owner: String, name: String, path: String): List<GhContent> {
+    suspend fun contents(owner: String, name: String, path: String, ref: String? = null): List<GhContent> {
         val list = try {
-            if (path.isEmpty()) api.getRootContents(owner, name)
-            else api.getContents(owner, name, encodePath(path))
+            if (path.isEmpty()) api.getRootContents(owner, name, ref)
+            else api.getContents(owner, name, encodePath(path), ref)
         } catch (e: HttpException) {
             if (e.code() == 404 && path.isEmpty()) emptyList() else throw e // empty repository
         }
         return list.sortedWith(compareBy<GhContent> { it.type != "dir" }.thenBy { it.name.lowercase() })
     }
 
-    suspend fun readme(owner: String, name: String): String? = try {
-        withContext(Dispatchers.IO) { api.getReadme(owner, name).use { it.string() } }
+    suspend fun readme(owner: String, name: String, ref: String? = null): String? = try {
+        withContext(Dispatchers.IO) { api.getReadme(owner, name, ref).use { it.string() } }
     } catch (e: HttpException) {
         if (e.code() == 404) null else throw e
     }
 
-    suspend fun file(owner: String, name: String, path: String): FileResult = withContext(Dispatchers.IO) {
-        val bytes = api.getRawFile(owner, name, encodePath(path)).use { it.bytes() }
+    suspend fun file(owner: String, name: String, path: String, ref: String? = null): FileResult = withContext(Dispatchers.IO) {
+        val bytes = api.getRawFile(owner, name, encodePath(path), ref).use { it.bytes() }
         if (bytes.take(8000).any { it == 0.toByte() }) {
             FileResult(null, false)
         } else {
@@ -102,10 +104,23 @@ class GitHubRepository(private val api: GitHubApi) {
         }
     }
 
+    suspend fun branches(owner: String, name: String): List<GhBranch> = api.getBranches(owner, name)
+
+    suspend fun commits(owner: String, name: String, ref: String?, page: Int): List<GhCommit> = try {
+        api.getCommits(owner, name, ref, COMMITS_PAGE, page)
+    } catch (e: HttpException) {
+        if (e.code() == 409) emptyList() else throw e // empty repository
+    }
+
+    suspend fun languages(owner: String, name: String): Map<String, Long> = api.getLanguages(owner, name)
+
+    suspend fun search(query: String, sort: String?): List<GhRepo> = api.searchRepos(query, sort).items
+
     private fun encodePath(path: String) = path.split('/').joinToString("/") { Uri.encode(it) }
 
     private companion object {
         const val MAX_CHARS = 100_000
+        const val COMMITS_PAGE = 30
     }
 }
 

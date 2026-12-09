@@ -25,17 +25,21 @@ import com.gitplay.app.ui.repo.RepoDetailScreen
 private const val LOGIN = "login"
 private const val HOME = "home"
 private const val REPO = "repo/{owner}/{name}"
-private const val FILE = "file/{owner}/{name}?path={path}"
+private const val FILE = "file/{owner}/{name}?path={path}&ref={ref}"
+
+private fun repoRoute(owner: String, name: String) = "repo/${Uri.encode(owner)}/${Uri.encode(name)}"
 
 @Composable
 fun GitPlayRoot(container: AppContainer) {
     val token by container.tokenStore.tokenFlow.collectAsStateWithLifecycle()
+    val pending by container.pendingRepo.collectAsStateWithLifecycle()
     val loggedIn = token != null
     val startDestination = remember { if (loggedIn) HOME else LOGIN }
     val nav = rememberNavController()
 
     val mainVm: MainViewModel = viewModel(factory = viewModelFactory { initializer { MainViewModel(container) } })
     val authVm: AuthViewModel = viewModel(factory = viewModelFactory { initializer { AuthViewModel(container.auth) } })
+    val exploreVm: ExploreViewModel = viewModel(factory = viewModelFactory { initializer { ExploreViewModel(container.gitHub) } })
 
     LaunchedEffect(loggedIn) {
         val route = nav.currentDestination?.route
@@ -46,6 +50,14 @@ fun GitPlayRoot(container: AppContainer) {
         }
     }
 
+    // A github.com repository link opened with GitPlay.
+    LaunchedEffect(pending, loggedIn) {
+        val target = pending ?: return@LaunchedEffect
+        if (!loggedIn) return@LaunchedEffect
+        container.pendingRepo.value = null
+        nav.navigate(repoRoute(target.owner, target.name))
+    }
+
     val stringArg = { key: String -> navArgument(key) { type = NavType.StringType } }
 
     NavHost(nav, startDestination = startDestination) {
@@ -54,7 +66,8 @@ fun GitPlayRoot(container: AppContainer) {
         composable(HOME) {
             HomeScreen(
                 vm = mainVm,
-                onOpenRepo = { r -> nav.navigate("repo/${Uri.encode(r.owner.login)}/${Uri.encode(r.name)}") },
+                explore = exploreVm,
+                onOpenRepo = { owner, name -> nav.navigate(repoRoute(owner, name)) },
             )
         }
 
@@ -62,12 +75,18 @@ fun GitPlayRoot(container: AppContainer) {
             val owner = entry.arguments?.getString("owner").orEmpty()
             val name = entry.arguments?.getString("name").orEmpty()
             val vm: RepoDetailViewModel = viewModel(
-                factory = viewModelFactory { initializer { RepoDetailViewModel(container.gitHub, owner, name) } }
+                factory = viewModelFactory {
+                    initializer { RepoDetailViewModel(container.gitHub, container.prefs, owner, name) }
+                }
             )
             RepoDetailScreen(
                 vm = vm,
                 onBack = { nav.popBackStack() },
-                onOpenFile = { path -> nav.navigate("file/${Uri.encode(owner)}/${Uri.encode(name)}?path=${encodePathArg(path)}") },
+                onOpenFile = { path, ref ->
+                    nav.navigate(
+                        "file/${Uri.encode(owner)}/${Uri.encode(name)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}"
+                    )
+                },
             )
         }
 
@@ -77,15 +96,17 @@ fun GitPlayRoot(container: AppContainer) {
                 stringArg("owner"),
                 stringArg("name"),
                 navArgument("path") { type = NavType.StringType; defaultValue = "" },
+                navArgument("ref") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             val owner = entry.arguments?.getString("owner").orEmpty()
             val name = entry.arguments?.getString("name").orEmpty()
             val path = decodePathArg(entry.arguments?.getString("path").orEmpty())
+            val ref = decodePathArg(entry.arguments?.getString("ref").orEmpty()).ifEmpty { null }
             val vm: FileViewModel = viewModel(
-                factory = viewModelFactory { initializer { FileViewModel(container.gitHub, owner, name, path) } }
+                factory = viewModelFactory { initializer { FileViewModel(container.gitHub, owner, name, path, ref) } }
             )
-            FileViewerScreen(vm = vm, onBack = { nav.popBackStack() })
+            FileViewerScreen(vm = vm, prefs = container.prefs, onBack = { nav.popBackStack() })
         }
     }
 }

@@ -62,3 +62,40 @@ fun languageColor(language: String): Color = when (language) {
     "Lua" -> Color(0xFF000080)
     else -> Color(0xFF8B8B9A)
 }
+
+fun compactCount(n: Int): String {
+    if (n < 1000) return n.toString()
+    if (n >= 1_000_000) return String.format(Locale.US, "%.1f", n / 1_000_000.0).removeSuffix(".0") + "M"
+    val k = n / 1000.0
+    val s = if (k < 10) String.format(Locale.US, "%.1f", k) else k.toInt().toString()
+    return s.removeSuffix(".0") + "k"
+}
+
+/** A minimal repository placeholder for entries (favorites, recents) that aren't in the loaded list. */
+fun stubRepo(fullName: String): com.gitplay.app.data.model.GhRepo {
+    val owner = fullName.substringBefore('/')
+    val name = fullName.substringAfter('/', fullName)
+    return com.gitplay.app.data.model.GhRepo(
+        id = fullName.lowercase().hashCode().toLong(),
+        name = name,
+        fullName = fullName,
+        owner = com.gitplay.app.data.model.GhOwner(login = owner),
+    )
+}
+
+fun copyText(context: android.content.Context, label: String, text: String) {
+    val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    manager.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+    android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+}
+
+fun shareText(context: android.content.Context, text: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_TEXT, text)
+    }
+    val chooser = android.content.Intent.createChooser(send, null).apply {
+        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(chooser)
+}
