@@ -16,6 +16,7 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 ## Setup
 
 1. **Create a GitHub App** (GitHub → Settings → Developer settings → GitHub Apps → New).
+   - Callback URL: `https://<your-vercel-domain>/api/auth/callback` (needed for browser sign-in).
    - Enable **Device Flow** ("Enable Device Flow" under Identifying and authorizing users).
    - Uncheck **Expire user authorization tokens** (v0.0.0 does not implement token refresh).
    - Uncheck **Webhook → Active**. Callback URL is not required for Device Flow.
@@ -33,7 +34,7 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 
 - `data/` — Retrofit + kotlinx.serialization GitHub client, Device Flow auth, Keystore-encrypted token store (AES-256-GCM), error mapping.
 - `ui/` — Compose screens, Navigation, ViewModels (manual DI via `AppContainer`).
-- Auth: OAuth Device Flow (no client secret shipped in the app). A `401` response clears the token and returns to sign-in.
+- Auth: browser sign-in through the Vercel backend (`web/`, holds the client secret; token returns to the app encrypted via `gitplay://auth`), with OAuth Device Flow as a fallback ("Use a code instead"). No client secret is shipped in the app. A `401` response clears the token and returns to sign-in.
 
 ## Scope (v0.0.0)
 

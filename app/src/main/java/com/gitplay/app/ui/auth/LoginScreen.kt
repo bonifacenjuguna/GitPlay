@@ -82,6 +82,18 @@ fun LoginScreen(vm: AuthViewModel) {
             when (val s = state) {
                 AuthUiState.Starting -> LoadingIndicator()
 
+                AuthUiState.Browser -> {
+                    LoadingIndicator(Modifier.size(48.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Finish signing in in your browser, then you'll return here automatically.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = vm::cancel) { Text("Cancel") }
+                }
+
                 is AuthUiState.Waiting -> {
                     Card(
                         Modifier.fillMaxWidth(),
@@ -135,10 +147,12 @@ fun LoginScreen(vm: AuthViewModel) {
                         Spacer(Modifier.height(16.dp))
                     }
                     Button(
-                        onClick = vm::signIn,
+                        onClick = { vm.startBrowserLogin()?.let(uriHandler::openUri) },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         shape = MaterialTheme.shapes.large,
                     ) { Text("Sign in with GitHub", style = MaterialTheme.typography.titleMedium) }
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = vm::signIn) { Text("Use a code instead") }
                 }
             }
 

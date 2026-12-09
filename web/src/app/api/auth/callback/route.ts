@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { safeEqual } from "@/lib/crypto";
+import { randomBytes } from "node:crypto";
+import { safeEqual, sealToken } from "@/lib/crypto";
 import { readEnv } from "@/lib/env";
-import { verifyAuthorizationCode } from "@/lib/github-oauth";
+import { exchangeAuthorizationCode, verifyAuthorizationCode } from "@/lib/github-oauth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,9 @@ const NUMERIC_RE = /^\d{1,20}$/;
 
 const STATE_COOKIE = "gitplay_oauth_state";
 const PKCE_COOKIE = "gitplay_pkce_verifier";
+const APP_KEY_COOKIE = "gitplay_app_key";
+const APP_KEY_RE = /^[A-Za-z0-9_-]{43}$/;
+const SEALED_RE = /^[A-Za-z0-9_-]{40,1024}$/;
 
 function page(status: number, title: string, message: string): NextResponse {
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -38,7 +42,42 @@ a{color:#a5b4fc}
         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     },
   });
-  for (const name of [STATE_COOKIE, PKCE_COOKIE]) {
+  for (const name of [STATE_COOKIE, PKCE_COOKIE, APP_KEY_COOKIE]) {
+    res.cookies.set(name, "", { path: "/api/auth", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
+  }
+  return res;
+}
+
+/** Page that hands the encrypted token to the Android app through its gitplay:// link. */
+function handoffPage(sealed: string): NextResponse {
+  const link = `gitplay://auth?d=${sealed}`; // sealed is base64url only (validated by the caller)
+  const nonce = randomBytes(16).toString("base64");
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Signed in · GitPlay</title>
+<style>
+:root{color-scheme:dark light}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#09090b;color:#f4f4f5}
+main{max-width:28rem;padding:2rem;text-align:center}
+h1{font-size:1.4rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;color:#a1a1aa}
+a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#a5b4fc;color:#1e1b4b;font-weight:600;text-decoration:none}
+@media (prefers-color-scheme:light){body{background:#fff;color:#18181b}p{color:#52525b}a.btn{background:#4f46e5;color:#fff}}
+</style></head><body><main><h1>You're signed in</h1><p>Returning to GitPlay… If nothing happens, tap the button.</p>
+<a class="btn" href="${link}">Open GitPlay</a>
+<script nonce="${nonce}">setTimeout(function(){location.href=${JSON.stringify(link)}},300)</script>
+</main></body></html>`;
+
+  const res = new NextResponse(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    },
+  });
+  for (const name of [STATE_COOKIE, PKCE_COOKIE, APP_KEY_COOKIE]) {
     res.cookies.set(name, "", { path: "/api/auth", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
   }
   return res;
@@ -89,6 +128,34 @@ export async function GET(request: NextRequest) {
 
   const env = readEnv(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_CALLBACK_URL"] as const);
   if (!env) return page(500, "Server not configured", "Authorization is temporarily unavailable.");
+
+  // App sign-in: the app's key cookie is present, so hand the (encrypted) token back to the app.
+  const appKey = request.cookies.get(APP_KEY_COOKIE)?.value;
+  if (appKey !== undefined) {
+    if (!APP_KEY_RE.test(appKey)) {
+      return page(400, "Invalid request", "The sign-in request is invalid. Please start again from the app.");
+    }
+    const exchanged = await exchangeAuthorizationCode({
+      clientId: env.GITHUB_CLIENT_ID,
+      clientSecret: env.GITHUB_CLIENT_SECRET,
+      redirectUri: env.GITHUB_CALLBACK_URL,
+      code,
+      codeVerifier: verifierCookie,
+    });
+    if (exchanged.ok) {
+      const sealed = sealToken(exchanged.token, appKey);
+      if (SEALED_RE.test(sealed)) return handoffPage(sealed);
+      return page(500, "Sign-in failed", "Something went wrong. Please try again from the app.");
+    }
+    switch (exchanged.reason) {
+      case "invalid_code":
+        return page(400, "Authorization expired", "This authorization code is invalid or has expired. Please try again from the app.");
+      case "redirect_mismatch":
+        return page(500, "Server not configured", "Authorization is temporarily unavailable.");
+      default:
+        return page(502, "GitHub unavailable", "Could not reach GitHub. Please try again in a moment.");
+    }
+  }
 
   const result = await verifyAuthorizationCode({
     clientId: env.GITHUB_CLIENT_ID,

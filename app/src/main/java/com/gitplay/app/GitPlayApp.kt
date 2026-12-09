@@ -60,5 +60,5 @@ class AppContainer(context: Context) {
         .create(GitHubOAuthApi::class.java)
 
     val gitHub = GitHubRepository(api)
-    val auth = AuthRepository(oauthApi, tokenStore)
+    val auth = AuthRepository(oauthApi, tokenStore, context)
 }

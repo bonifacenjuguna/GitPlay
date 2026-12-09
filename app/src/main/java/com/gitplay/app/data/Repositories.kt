@@ -1,7 +1,9 @@
 package com.gitplay.app.data
 
+import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Base64
 import com.gitplay.app.BuildConfig
 import com.gitplay.app.data.model.DeviceCodeResponse
 import com.gitplay.app.data.model.FileResult
@@ -11,12 +13,19 @@ import com.gitplay.app.data.model.GhUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class AuthException(message: String) : Exception(message)
 
@@ -100,13 +109,69 @@ class GitHubRepository(private val api: GitHubApi) {
     }
 }
 
-class AuthRepository(private val api: GitHubOAuthApi, private val tokenStore: TokenStore) {
+class AuthRepository(
+    private val api: GitHubOAuthApi,
+    private val tokenStore: TokenStore,
+    context: Context,
+) {
+    private val pending = context.applicationContext.getSharedPreferences("gitplay_login", Context.MODE_PRIVATE)
+    private val _webLoginError = MutableStateFlow<String?>(null)
+    val webLoginError: StateFlow<String?> = _webLoginError.asStateFlow()
+
+    fun clearWebLoginError() {
+        _webLoginError.value = null
+    }
+
+    /**
+     * Browser sign-in. Creates a one-time key, remembers it, and returns the URL to open.
+     * The server encrypts the token with this key, so the gitplay:// link never carries it in the clear.
+     */
+    fun beginWebLogin(): String {
+        if (BuildConfig.GITHUB_CLIENT_ID.isBlank()) {
+            throw AuthException("GitHub client ID is missing. Add GITHUB_CLIENT_ID to local.properties.")
+        }
+        val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val encoded = b64url(key)
+        pending.edit().putString(KEY_PENDING, encoded).putLong(KEY_PENDING_AT, System.currentTimeMillis()).apply()
+        return "$WEB_BASE_URL/api/auth/start?k=$encoded"
+    }
+
+    /** Called with the `d` value from gitplay://auth?d=... ; saves the token or reports an error. */
+    fun finishWebLogin(payload: String?) {
+        val encodedKey = pending.getString(KEY_PENDING, null)
+        val startedAt = pending.getLong(KEY_PENDING_AT, 0L)
+        pending.edit().clear().apply() // single use
+        try {
+            if (payload.isNullOrBlank() || encodedKey == null) throw AuthException("No sign-in in progress. Try again.")
+            if (System.currentTimeMillis() - startedAt > LOGIN_TTL_MS) throw AuthException("Sign-in expired. Try again.")
+            val raw = Base64.decode(payload, B64_FLAGS)
+            if (raw.size < 12 + 16 + 1) throw AuthException("Sign-in failed. Try again.")
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, SecretKeySpec(Base64.decode(encodedKey, B64_FLAGS), "AES"), GCMParameterSpec(128, raw, 0, 12))
+            }
+            val token = String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+            if (token.isBlank()) throw AuthException("Sign-in failed. Try again.")
+            tokenStore.save(token)
+        } catch (e: AuthException) {
+            _webLoginError.value = e.message
+        } catch (_: Exception) {
+            _webLoginError.value = "Sign-in failed. Try again."
+        }
+    }
+
+    private fun b64url(bytes: ByteArray) = Base64.encodeToString(bytes, B64_FLAGS)
+
 
     suspend fun start(): DeviceCodeResponse {
         if (BuildConfig.GITHUB_CLIENT_ID.isBlank()) {
             throw AuthException("GitHub client ID is missing. Add GITHUB_CLIENT_ID to local.properties.")
         }
-        return api.requestDeviceCode(BuildConfig.GITHUB_CLIENT_ID)
+        return try {
+            api.requestDeviceCode(BuildConfig.GITHUB_CLIENT_ID)
+        } catch (e: HttpException) {
+            val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull().orEmpty().take(300)
+            throw AuthException("GitHub returned ${e.code()}: $body")
+        }
     }
 
     suspend fun awaitToken(code: DeviceCodeResponse) {
@@ -135,3 +200,9 @@ class AuthRepository(private val api: GitHubOAuthApi, private val tokenStore: To
         throw AuthException("The code expired. Try again.")
     }
 }
+
+private const val WEB_BASE_URL = "https://gitplay-mobile.vercel.app"
+private const val KEY_PENDING = "k"
+private const val KEY_PENDING_AT = "t"
+private const val LOGIN_TTL_MS = 10 * 60 * 1000L
+private const val B64_FLAGS = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP

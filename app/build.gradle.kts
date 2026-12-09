@@ -13,7 +13,7 @@ val localProps = Properties().apply {
 }
 
 fun config(name: String): String =
-    localProps.getProperty(name) ?: (findProperty(name) as String?) ?: ""
+    (localProps.getProperty(name) ?: (findProperty(name) as String?) ?: "").trim().trim('"', '\'')
 
 android {
     namespace = "com.gitplay.app"

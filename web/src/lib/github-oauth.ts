@@ -1,6 +1,6 @@
-export type ExchangeResult =
-  | { ok: true }
-  | { ok: false; reason: "invalid_code" | "redirect_mismatch" | "upstream" };
+export type ExchangeFailure = { ok: false; reason: "invalid_code" | "redirect_mismatch" | "upstream" };
+export type ExchangeResult = { ok: true } | ExchangeFailure;
+export type TokenResult = { ok: true; token: string } | ExchangeFailure;
 
 interface ExchangeInput {
   clientId: string;
@@ -18,6 +18,17 @@ interface ExchangeInput {
  * revokes the token on a best-effort basis so no unused credential is left behind.
  */
 export async function verifyAuthorizationCode(input: ExchangeInput): Promise<ExchangeResult> {
+  const result = await exchangeAuthorizationCode(input);
+  if (!result.ok) return result;
+  await revokeToken(input.clientId, input.clientSecret, result.token);
+  return { ok: true };
+}
+
+/**
+ * Exchanges an authorization code and returns the token. Only the app hand-off flow uses this:
+ * the caller must encrypt the token before it leaves the server and must never log it.
+ */
+export async function exchangeAuthorizationCode(input: ExchangeInput): Promise<TokenResult> {
   let data: { access_token?: unknown; error?: unknown };
   try {
     const res = await fetch("https://github.com/login/oauth/access_token", {
@@ -44,8 +55,7 @@ export async function verifyAuthorizationCode(input: ExchangeInput): Promise<Exc
   }
 
   if (typeof data.access_token === "string" && data.access_token.length > 0) {
-    await revokeToken(input.clientId, input.clientSecret, data.access_token);
-    return { ok: true };
+    return { ok: true, token: data.access_token };
   }
 
   const err = typeof data.error === "string" && /^[a-z_]{1,64}$/.test(data.error) ? data.error : "unknown";

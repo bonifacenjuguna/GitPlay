@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
-import { safeEqual, verifyGitHubSignature } from "../src/lib/crypto.ts";
+import { createHmac, randomBytes } from "node:crypto";
+import { openToken, safeEqual, sealToken, verifyGitHubSignature } from "../src/lib/crypto.ts";
 
 const secret = "It's a Secret to Everybody";
 const body = Buffer.from("Hello, World!");
@@ -28,4 +28,13 @@ test("safeEqual", () => {
   assert.equal(safeEqual("abc", "abc"), true);
   assert.equal(safeEqual("abc", "abd"), false);
   assert.equal(safeEqual("abc", "abcd"), false);
+});
+
+test("sealToken round-trips and rejects the wrong key", () => {
+  const key = randomBytes(32).toString("base64url");
+  const sealed = sealToken("ghu_exampletoken123", key);
+  assert.match(sealed, /^[A-Za-z0-9_-]+$/);
+  assert.equal(openToken(sealed, key), "ghu_exampletoken123");
+  assert.throws(() => openToken(sealed, randomBytes(32).toString("base64url")));
+  assert.throws(() => sealToken("x", "short"));
 });

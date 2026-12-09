@@ -79,6 +79,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 sealed interface AuthUiState {
     data object Idle : AuthUiState
     data object Starting : AuthUiState
+    data object Browser : AuthUiState
     data class Waiting(val userCode: String, val verificationUri: String) : AuthUiState
     data class Error(val message: String) : AuthUiState
 }
@@ -87,6 +88,28 @@ class AuthViewModel(private val auth: AuthRepository) : ViewModel() {
     private val _state = MutableStateFlow<AuthUiState>(AuthUiState.Idle)
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
     private var job: Job? = null
+
+    init {
+        viewModelScope.launch {
+            auth.webLoginError.collect { message ->
+                if (message != null) {
+                    _state.value = AuthUiState.Error(message)
+                    auth.clearWebLoginError()
+                }
+            }
+        }
+    }
+
+    /** Browser sign-in: returns the URL to open, or null (and shows an error) if it can't start. */
+    fun startBrowserLogin(): String? = try {
+        job?.cancel()
+        val url = auth.beginWebLogin()
+        _state.value = AuthUiState.Browser
+        url
+    } catch (e: Exception) {
+        _state.value = AuthUiState.Error(e.toUserMessage())
+        null
+    }
 
     fun signIn() {
         job?.cancel()

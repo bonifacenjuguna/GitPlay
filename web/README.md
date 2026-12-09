@@ -4,7 +4,8 @@ Official homepage and serverless endpoints for [GitPlay](#), an independent nati
 
 - **Next.js 15** (App Router, TypeScript) · **Tailwind CSS 4** · deploys on **Vercel**
 - `/` — landing page (dark-first, light toggle)
-- `/api/auth/callback` — GitHub App authorization / setup callback
+- `/api/auth/start` — begins browser sign-in for the Android app (sets short-lived cookies, redirects to GitHub)
+- `/api/auth/callback` — GitHub App authorization / setup callback; for app sign-ins it returns the token to the app **encrypted** (AES-256-GCM with a one-time key the app generated) via `gitplay://auth?d=...`
 - `/api/github/webhook` — GitHub App webhook receiver
 - No database, no accounts, no analytics.
 
