@@ -9,7 +9,11 @@ import com.gitplay.app.data.model.DeviceCodeResponse
 import com.gitplay.app.data.model.FileResult
 import com.gitplay.app.data.model.GhBranch
 import com.gitplay.app.data.model.GhCommit
+import com.gitplay.app.data.model.GhComment
 import com.gitplay.app.data.model.GhContent
+import com.gitplay.app.data.model.GhIssue
+import com.gitplay.app.data.model.GhPull
+import com.gitplay.app.data.model.GhPullFile
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import kotlinx.coroutines.CancellationException
@@ -30,6 +34,9 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 class AuthException(message: String) : Exception(message)
+
+/** One page of a paged list. [hasMore] is false once the server has nothing further. */
+data class Page<T>(val items: List<T>, val hasMore: Boolean)
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -114,6 +121,55 @@ class GitHubRepository(private val api: GitHubApi) {
 
     suspend fun languages(owner: String, name: String): Map<String, Long> = api.getLanguages(owner, name)
 
+    /** Issues only (GitHub returns pull requests from this endpoint too, so they are filtered out). */
+    suspend fun issues(owner: String, name: String, state: String, page: Int): Page<GhIssue> = try {
+        val raw = api.getIssues(owner, name, state, PAGE_SIZE, page)
+        Page(raw.filter { it.pullRequest == null }, raw.size >= PAGE_SIZE)
+    } catch (e: HttpException) {
+        throw e.asPermissionError("issues", "Issues")
+    }
+
+    suspend fun issue(owner: String, name: String, number: Int): GhIssue = try {
+        api.getIssue(owner, name, number)
+    } catch (e: HttpException) {
+        throw e.asPermissionError("issues", "Issues")
+    }
+
+    suspend fun comments(owner: String, name: String, number: Int): List<GhComment> = try {
+        api.getIssueComments(owner, name, number)
+    } catch (e: HttpException) {
+        throw e.asPermissionError("comments", "Issues")
+    }
+
+    suspend fun pulls(owner: String, name: String, state: String, page: Int): Page<GhPull> = try {
+        val raw = api.getPulls(owner, name, state, PAGE_SIZE, page)
+        Page(raw, raw.size >= PAGE_SIZE)
+    } catch (e: HttpException) {
+        throw e.asPermissionError("pull requests", "Pull requests")
+    }
+
+    suspend fun pull(owner: String, name: String, number: Int): GhPull = try {
+        api.getPull(owner, name, number)
+    } catch (e: HttpException) {
+        throw e.asPermissionError("pull requests", "Pull requests")
+    }
+
+    suspend fun pullFiles(owner: String, name: String, number: Int): List<GhPullFile> = try {
+        api.getPullFiles(owner, name, number)
+    } catch (e: HttpException) {
+        throw e.asPermissionError("pull requests", "Pull requests")
+    }
+
+    /** 410 = the repository has this feature turned off; 403/404 usually = the GitHub App lacks the permission. */
+    private fun HttpException.asPermissionError(what: String, permission: String): Throwable = when (code()) {
+        403, 404 -> AuthException(
+            "GitPlay can’t read $what here. In your GitHub App settings, grant “$permission: Read-only”, " +
+                "then accept the updated permissions on GitHub."
+        )
+        410 -> AuthException("This repository has $what turned off.")
+        else -> this
+    }
+
     suspend fun search(query: String, sort: String?): List<GhRepo> = api.searchRepos(query, sort).items
 
     private fun encodePath(path: String) = path.split('/').joinToString("/") { Uri.encode(it) }
@@ -121,6 +177,7 @@ class GitHubRepository(private val api: GitHubApi) {
     private companion object {
         const val MAX_CHARS = 100_000
         const val COMMITS_PAGE = 30
+        const val PAGE_SIZE = 30
     }
 }
 

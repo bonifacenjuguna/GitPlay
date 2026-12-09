@@ -5,16 +5,22 @@ import androidx.lifecycle.viewModelScope
 import com.gitplay.app.AppContainer
 import com.gitplay.app.data.AuthRepository
 import com.gitplay.app.data.GitHubRepository
+import com.gitplay.app.data.Page
 import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
 import com.gitplay.app.data.model.FileResult
 import com.gitplay.app.data.model.GhBranch
 import com.gitplay.app.data.model.GhCommit
+import com.gitplay.app.data.model.GhComment
 import com.gitplay.app.data.model.GhContent
+import com.gitplay.app.data.model.GhIssue
+import com.gitplay.app.data.model.GhPull
+import com.gitplay.app.data.model.GhPullFile
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -235,6 +241,77 @@ class AuthViewModel(private val auth: AuthRepository) : ViewModel() {
     }
 }
 
+// ---------- Paging helper (issues, pull requests) ----------
+
+data class PagedState<T>(
+    val items: List<T> = emptyList(),
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val loaded: Boolean = false,
+    val endReached: Boolean = false,
+    val error: String? = null,
+)
+
+enum class ItemFilter(val api: String, val label: String) {
+    OPEN("open", "Open"), CLOSED("closed", "Closed")
+}
+
+class PagedLoader<T>(
+    private val scope: CoroutineScope,
+    private val fetch: suspend (page: Int) -> Page<T>,
+) {
+    private val _state = MutableStateFlow(PagedState<T>())
+    val state: StateFlow<PagedState<T>> = _state.asStateFlow()
+    private var job: Job? = null
+    private var next = 1
+
+    fun ensure() {
+        val s = _state.value
+        if (!s.loaded && !s.loading) reload()
+    }
+
+    fun reload() = start(reset = true)
+
+    fun more() {
+        val s = _state.value
+        if (!s.loaded || s.loading || s.loadingMore || s.endReached) return
+        start(reset = false)
+    }
+
+    private fun start(reset: Boolean) {
+        job?.cancel()
+        if (reset) {
+            next = 1
+            _state.value = PagedState(loading = true)
+        } else {
+            _state.update { it.copy(loadingMore = true, error = null) }
+        }
+        val page = next
+        job = scope.launch {
+            safeCall { fetch(page) }.fold(
+                onSuccess = { result ->
+                    next = page + 1
+                    _state.update {
+                        it.copy(
+                            items = it.items + result.items,
+                            loading = false,
+                            loadingMore = false,
+                            loaded = true,
+                            error = null,
+                            endReached = !result.hasMore,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _state.update {
+                        it.copy(loading = false, loadingMore = false, loaded = true, error = e.toUserMessage())
+                    }
+                },
+            )
+        }
+    }
+}
+
 // ---------- Repository detail ----------
 
 data class CommitsState(
@@ -274,6 +351,16 @@ class RepoDetailViewModel(
 
     val favorites: StateFlow<List<String>> = prefs.favorites
 
+    private val _issueFilter = MutableStateFlow(ItemFilter.OPEN)
+    val issueFilter: StateFlow<ItemFilter> = _issueFilter.asStateFlow()
+    private val issueLoader = PagedLoader(viewModelScope) { page -> gitHub.issues(owner, name, _issueFilter.value.api, page) }
+    val issues: StateFlow<PagedState<GhIssue>> = issueLoader.state
+
+    private val _pullFilter = MutableStateFlow(ItemFilter.OPEN)
+    val pullFilter: StateFlow<ItemFilter> = _pullFilter.asStateFlow()
+    private val pullLoader = PagedLoader(viewModelScope) { page -> gitHub.pulls(owner, name, _pullFilter.value.api, page) }
+    val pulls: StateFlow<PagedState<GhPull>> = pullLoader.state
+
     private val cache = mutableMapOf<String, List<GhContent>>()
     private var contentsJob: Job? = null
     private var readmeJob: Job? = null
@@ -287,6 +374,24 @@ class RepoDetailViewModel(
         loadBranches()
         open("")
         loadReadme()
+    }
+
+    fun ensureIssues() = issueLoader.ensure()
+    fun reloadIssues() = issueLoader.reload()
+    fun moreIssues() = issueLoader.more()
+    fun setIssueFilter(filter: ItemFilter) {
+        if (filter == _issueFilter.value) return
+        _issueFilter.value = filter
+        issueLoader.reload()
+    }
+
+    fun ensurePulls() = pullLoader.ensure()
+    fun reloadPulls() = pullLoader.reload()
+    fun morePulls() = pullLoader.more()
+    fun setPullFilter(filter: ItemFilter) {
+        if (filter == _pullFilter.value) return
+        _pullFilter.value = filter
+        pullLoader.reload()
     }
 
     fun fullName(): String = (_info.value as? UiState.Success)?.data?.fullName ?: "$owner/$name"
@@ -441,6 +546,100 @@ class FileViewModel(
             _state.value = safeCall { gitHub.file(owner, name, path, ref) }.fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+}
+
+// ---------- Issue & pull request detail ----------
+
+class IssueDetailViewModel(
+    private val gitHub: GitHubRepository,
+    private val owner: String,
+    private val name: String,
+    val number: Int,
+) : ViewModel() {
+    private val _info = MutableStateFlow<UiState<GhIssue>>(UiState.Loading)
+    val info: StateFlow<UiState<GhIssue>> = _info.asStateFlow()
+    private val _comments = MutableStateFlow<UiState<List<GhComment>>>(UiState.Loading)
+    val comments: StateFlow<UiState<List<GhComment>>> = _comments.asStateFlow()
+
+    val webUrl = "https://github.com/$owner/$name/issues/$number"
+
+    init { load() }
+
+    fun load() {
+        viewModelScope.launch {
+            _info.value = UiState.Loading
+            _info.value = safeCall { gitHub.issue(owner, name, number) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+        loadComments()
+    }
+
+    fun loadComments() {
+        viewModelScope.launch {
+            _comments.value = UiState.Loading
+            _comments.value = safeCall { gitHub.comments(owner, name, number) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+}
+
+class PullDetailViewModel(
+    private val gitHub: GitHubRepository,
+    private val owner: String,
+    private val name: String,
+    val number: Int,
+) : ViewModel() {
+    private val _info = MutableStateFlow<UiState<GhPull>>(UiState.Loading)
+    val info: StateFlow<UiState<GhPull>> = _info.asStateFlow()
+    private val _comments = MutableStateFlow<UiState<List<GhComment>>>(UiState.Loading)
+    val comments: StateFlow<UiState<List<GhComment>>> = _comments.asStateFlow()
+    private val _files = MutableStateFlow<UiState<List<GhPullFile>>>(UiState.Loading)
+    val files: StateFlow<UiState<List<GhPullFile>>> = _files.asStateFlow()
+    private var filesRequested = false
+
+    val webUrl = "https://github.com/$owner/$name/pull/$number"
+
+    init { load() }
+
+    fun load() {
+        viewModelScope.launch {
+            _info.value = UiState.Loading
+            _info.value = safeCall { gitHub.pull(owner, name, number) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+        loadComments()
+    }
+
+    fun loadComments() {
+        viewModelScope.launch {
+            _comments.value = UiState.Loading
+            _comments.value = safeCall { gitHub.comments(owner, name, number) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun ensureFiles() {
+        if (!filesRequested) loadFiles()
+    }
+
+    fun loadFiles() {
+        filesRequested = true
+        viewModelScope.launch {
+            _files.value = UiState.Loading
+            _files.value = safeCall { gitHub.pullFiles(owner, name, number) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { filesRequested = false; UiState.Error(it.toUserMessage()) },
             )
         }
     }

@@ -20,11 +20,15 @@ import com.gitplay.app.ui.components.decodePathArg
 import com.gitplay.app.ui.components.encodePathArg
 import com.gitplay.app.ui.home.HomeScreen
 import com.gitplay.app.ui.repo.FileViewerScreen
+import com.gitplay.app.ui.repo.IssueDetailScreen
+import com.gitplay.app.ui.repo.PullDetailScreen
 import com.gitplay.app.ui.repo.RepoDetailScreen
 
 private const val LOGIN = "login"
 private const val HOME = "home"
 private const val REPO = "repo/{owner}/{name}"
+private const val ISSUE = "issue/{owner}/{name}/{number}"
+private const val PULL = "pull/{owner}/{name}/{number}"
 private const val FILE = "file/{owner}/{name}?path={path}&ref={ref}"
 
 private fun repoRoute(owner: String, name: String) = "repo/${Uri.encode(owner)}/${Uri.encode(name)}"
@@ -56,6 +60,10 @@ fun GitPlayRoot(container: AppContainer) {
         if (!loggedIn) return@LaunchedEffect
         container.pendingRepo.value = null
         nav.navigate(repoRoute(target.owner, target.name))
+        val number = target.number
+        if (number != null && target.kind != null) {
+            nav.navigate("${target.kind}/${Uri.encode(target.owner)}/${Uri.encode(target.name)}/$number")
+        }
     }
 
     val stringArg = { key: String -> navArgument(key) { type = NavType.StringType } }
@@ -82,12 +90,40 @@ fun GitPlayRoot(container: AppContainer) {
             RepoDetailScreen(
                 vm = vm,
                 onBack = { nav.popBackStack() },
+                onOpenIssue = { number -> nav.navigate("issue/${Uri.encode(owner)}/${Uri.encode(name)}/$number") },
+                onOpenPull = { number -> nav.navigate("pull/${Uri.encode(owner)}/${Uri.encode(name)}/$number") },
                 onOpenFile = { path, ref ->
                     nav.navigate(
                         "file/${Uri.encode(owner)}/${Uri.encode(name)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}"
                     )
                 },
             )
+        }
+
+        composable(
+            ISSUE,
+            arguments = listOf(stringArg("owner"), stringArg("name"), navArgument("number") { type = NavType.IntType }),
+        ) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty()
+            val name = entry.arguments?.getString("name").orEmpty()
+            val number = entry.arguments?.getInt("number") ?: 0
+            val vm: IssueDetailViewModel = viewModel(
+                factory = viewModelFactory { initializer { IssueDetailViewModel(container.gitHub, owner, name, number) } }
+            )
+            IssueDetailScreen(vm = vm, onBack = { nav.popBackStack() })
+        }
+
+        composable(
+            PULL,
+            arguments = listOf(stringArg("owner"), stringArg("name"), navArgument("number") { type = NavType.IntType }),
+        ) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty()
+            val name = entry.arguments?.getString("name").orEmpty()
+            val number = entry.arguments?.getInt("number") ?: 0
+            val vm: PullDetailViewModel = viewModel(
+                factory = viewModelFactory { initializer { PullDetailViewModel(container.gitHub, owner, name, number) } }
+            )
+            PullDetailScreen(vm = vm, onBack = { nav.popBackStack() })
         }
 
         composable(

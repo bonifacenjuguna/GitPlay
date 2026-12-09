@@ -115,3 +115,81 @@ data class GhSearchResult(
     @SerialName("total_count") val totalCount: Int = 0,
     val items: List<GhRepo> = emptyList(),
 )
+
+@Serializable
+data class GhLabel(
+    val name: String,
+    val color: String = "888888",
+)
+
+@Serializable
+data class GhPerson(
+    val login: String = "",
+    @SerialName("avatar_url") val avatarUrl: String = "",
+)
+
+@Serializable
+data class GhPullMarker(
+    @SerialName("merged_at") val mergedAt: String? = null,
+)
+
+@Serializable
+data class GhIssue(
+    val number: Int,
+    val title: String = "",
+    val state: String = "open",
+    @SerialName("state_reason") val stateReason: String? = null,
+    val body: String? = null,
+    val user: GhPerson? = null,
+    val labels: List<GhLabel> = emptyList(),
+    val comments: Int = 0,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+    @SerialName("pull_request") val pullRequest: GhPullMarker? = null,
+)
+
+@Serializable
+data class GhBranchRef(val ref: String = "")
+
+@Serializable
+data class GhPull(
+    val number: Int,
+    val title: String = "",
+    val state: String = "open",
+    val draft: Boolean = false,
+    val body: String? = null,
+    val user: GhPerson? = null,
+    val labels: List<GhLabel> = emptyList(),
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("merged_at") val mergedAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val head: GhBranchRef? = null,
+    val base: GhBranchRef? = null,
+    val merged: Boolean = false,
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    @SerialName("changed_files") val changedFiles: Int = 0,
+    val commits: Int = 0,
+    val comments: Int = 0,
+) {
+    val isMerged: Boolean get() = merged || mergedAt != null
+}
+
+@Serializable
+data class GhComment(
+    val id: Long,
+    val user: GhPerson? = null,
+    val body: String = "",
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class GhPullFile(
+    val filename: String,
+    val status: String = "modified",
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val patch: String? = null,
+)

@@ -7,8 +7,14 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
-/** A repository reference, used for GitHub links opened from outside the app. */
-data class RepoRef(val owner: String, val name: String)
+/** A repository (optionally one issue or pull request) from a GitHub link opened outside the app. */
+data class RepoRef(
+    val owner: String,
+    val name: String,
+    /** "issue" or "pull" when the link points at one; otherwise null. */
+    val kind: String? = null,
+    val number: Int? = null,
+)
 
 /** Small on-device preferences: appearance, code viewer, favorites and recently viewed repositories. */
 class UserPrefs(context: Context) {

@@ -42,16 +42,19 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 - **Repos** — search by name / topic / language, filters (All, Public, Private, Forks, Archived), sort (updated, name, stars), pull to refresh.
 - **Explore** — search every public repository on GitHub, "Trending this week", language chips. Not limited to repos where the GitHub App is installed.
 - **Repository** — header with stats, topics and language bar, **branch switcher**, breadcrumb file browser, README, **commit history** (paged), favorite / share / copy link.
+- **Issues & pull requests** — Open / Closed lists with labels and status, paged. Detail screens render the description and full conversation as Markdown. Pull requests also show branches, +/− stats and a **Files changed** diff viewer (collapsible per file, add/remove tinting).
 - **Code viewer** — line numbers, syntax highlighting (light + dark), wrap toggle, text selection, copy contents / link, share, open on GitHub.
+- **Sign-in** — editorial welcome screen with a commit-graph illustration; browser sign-in or device code.
 - **Profile** — stats, details, appearance (System / Light / Dark), code wrapping, manage repository access, sign out.
-- **GitHub links** — `github.com/{owner}/{repo}` links open inside GitPlay (enable under *App info → Open by default → Add links*). Other github.com links are handed to your browser.
+- **GitHub links** — `github.com/{owner}/{repo}` links open inside GitPlay (enable under *App info → Open by default → Add links*). Issue and pull request links open straight on that item. Other github.com links are handed to your browser.
 
 Design system lives in `ui/theme` (palette "paper & moss", typography, shapes) and `ui/components/Design.kt` (rows, tiles, stat strip, language bar, skeleton loaders). Swap fonts in one place: `ui/theme/Type.kt`.
 
 ## Permissions
 
-The app only needs **Contents: Read-only** and **Metadata: Read-only** for everything above. Explore uses public data.
-Future features need more on the GitHub App: Issues / Pull requests (read), Actions (read), Commit statuses (read), account **Starring**.
+Browsing, code and commits need **Contents: Read-only** and **Metadata: Read-only**. Explore uses public data.
+Issues and pull requests (lists, conversations, diffs) additionally need **Issues: Read-only** and **Pull requests: Read-only** on the GitHub App. After you enable them, accept the updated permissions on GitHub (Settings → Applications → your app). Until then those two tabs show a message explaining what to enable.
+Later features would need Actions (read), Commit statuses (read) and account **Starring**.
 The Notifications API does not accept GitHub App tokens, so a notifications tab would need a different auth route.
 
 ## Known limits
@@ -59,8 +62,10 @@ The Notifications API does not accept GitHub App tokens, so a notifications tab 
 - Sign out removes the token locally; it does not revoke it on GitHub.
 - README rendering is a lightweight Markdown subset (no images or tables yet).
 - Repos list only shows repositories the GitHub App can access (Explore covers public ones).
-- Unauthenticated-style search is rate limited by GitHub (30 requests/minute); the app debounces typing.
+- Search is rate limited by GitHub (30 requests/minute); the app debounces typing.
+- Diffs show the first 500 lines per file and the first 100 files per pull request; use *Open on GitHub* for the rest.
+- Issues and pull requests are read-only for now (no commenting yet).
 
 ## Roadmap
 
-Markdown images + tables · offline cache (Room + ETags) · Issues & Pull Requests · Actions runs · releases · diff viewer · tablet / foldable layout · custom fonts (Inter + JetBrains Mono).
+Markdown images + tables · offline cache (Room + ETags) · Actions runs · releases · tablet / foldable layout · custom fonts (Inter + JetBrains Mono) · review comments on diffs.

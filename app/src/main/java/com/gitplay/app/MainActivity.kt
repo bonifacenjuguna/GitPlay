@@ -59,13 +59,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** github.com/{owner}/{repo}[/...] opens inside GitPlay; anything else goes to the browser. */
+    /** github.com/{owner}/{repo}, and its issue / pull request links, open inside GitPlay; anything else goes to the browser. */
     private fun handleGitHubLink(uri: Uri) {
         val segments = uri.pathSegments
         val owner = segments.getOrNull(0)
         val repo = segments.getOrNull(1)?.removeSuffix(".git")
         if (owner != null && !repo.isNullOrBlank() && owner.lowercase() !in RESERVED_ROOTS) {
-            (application as GitPlayApp).container.pendingRepo.value = RepoRef(owner, repo)
+            val number = segments.getOrNull(3)?.toIntOrNull()
+            val kind = when (segments.getOrNull(2)) {
+                "issues" -> "issue"
+                "pull" -> "pull"
+                else -> null
+            }
+            val ref = if (kind != null && number != null) RepoRef(owner, repo, kind, number) else RepoRef(owner, repo)
+            (application as GitPlayApp).container.pendingRepo.value = ref
         } else {
             openInBrowser(uri)
         }

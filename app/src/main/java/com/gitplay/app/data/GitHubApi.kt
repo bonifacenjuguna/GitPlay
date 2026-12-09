@@ -4,7 +4,11 @@ import com.gitplay.app.data.model.AccessTokenResponse
 import com.gitplay.app.data.model.DeviceCodeResponse
 import com.gitplay.app.data.model.GhBranch
 import com.gitplay.app.data.model.GhCommit
+import com.gitplay.app.data.model.GhComment
 import com.gitplay.app.data.model.GhContent
+import com.gitplay.app.data.model.GhIssue
+import com.gitplay.app.data.model.GhPull
+import com.gitplay.app.data.model.GhPullFile
 import com.gitplay.app.data.model.GhSearchResult
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
@@ -84,6 +88,56 @@ interface GitHubApi {
 
     @GET("repos/{owner}/{repo}/languages")
     suspend fun getLanguages(@Path("owner") owner: String, @Path("repo") repo: String): Map<String, Long>
+
+    @GET("repos/{owner}/{repo}/issues")
+    suspend fun getIssues(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("state") state: String = "open",
+        @Query("per_page") perPage: Int = 30,
+        @Query("page") page: Int = 1,
+    ): List<GhIssue>
+
+    @GET("repos/{owner}/{repo}/issues/{number}")
+    suspend fun getIssue(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+    ): GhIssue
+
+    @GET("repos/{owner}/{repo}/issues/{number}/comments")
+    suspend fun getIssueComments(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<GhComment>
+
+    @GET("repos/{owner}/{repo}/pulls")
+    suspend fun getPulls(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("state") state: String = "open",
+        @Query("per_page") perPage: Int = 30,
+        @Query("page") page: Int = 1,
+    ): List<GhPull>
+
+    @GET("repos/{owner}/{repo}/pulls/{number}")
+    suspend fun getPull(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+    ): GhPull
+
+    @GET("repos/{owner}/{repo}/pulls/{number}/files")
+    suspend fun getPullFiles(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<GhPullFile>
 
     @GET("search/repositories")
     suspend fun searchRepos(

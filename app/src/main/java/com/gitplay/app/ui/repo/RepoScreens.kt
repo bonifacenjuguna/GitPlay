@@ -44,7 +44,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -102,6 +102,8 @@ fun RepoDetailScreen(
     vm: RepoDetailViewModel,
     onBack: () -> Unit,
     onOpenFile: (path: String, ref: String?) -> Unit,
+    onOpenIssue: (Int) -> Unit,
+    onOpenPull: (Int) -> Unit,
 ) {
     val info by vm.info.collectAsStateWithLifecycle()
     val ref by vm.ref.collectAsStateWithLifecycle()
@@ -112,6 +114,10 @@ fun RepoDetailScreen(
     val languages by vm.languages.collectAsStateWithLifecycle()
     val commits by vm.commits.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val issues by vm.issues.collectAsStateWithLifecycle()
+    val issueFilter by vm.issueFilter.collectAsStateWithLifecycle()
+    val pulls by vm.pulls.collectAsStateWithLifecycle()
+    val pullFilter by vm.pullFilter.collectAsStateWithLifecycle()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showBranches by remember { mutableStateOf(false) }
@@ -125,7 +131,13 @@ fun RepoDetailScreen(
     val webUrl = repo?.htmlUrl?.takeIf { it.isNotBlank() } ?: "https://github.com/${vm.owner}/${vm.name}"
 
     BackHandler(enabled = tab == 0 && path.isNotEmpty()) { vm.up() }
-    LaunchedEffect(tab) { if (tab == 2) vm.ensureCommits() }
+    LaunchedEffect(tab) {
+        when (tab) {
+            2 -> vm.ensureCommits()
+            3 -> vm.ensureIssues()
+            4 -> vm.ensurePulls()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -158,11 +170,12 @@ fun RepoDetailScreen(
             item(key = "header") { RepoHeader(info, languages, vm::loadInfo) }
 
             stickyHeader(key = "tabs") {
-                PrimaryTabRow(
+                PrimaryScrollableTabRow(
                     selectedTabIndex = tab,
                     containerColor = MaterialTheme.colorScheme.background,
+                    edgePadding = 12.dp,
                 ) {
-                    listOf("Files", "README", "Commits").forEachIndexed { index, label ->
+                    listOf("Files", "README", "Commits", "Issues", "Pull requests").forEachIndexed { index, label ->
                         Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) })
                     }
                 }
@@ -194,11 +207,27 @@ fun RepoDetailScreen(
                     )
                 }
                 1 -> readmeSection(readme, vm::loadReadme)
-                else -> commitsSection(
+                2 -> commitsSection(
                     state = commits,
                     onOpenCommit = { url -> if (url.isNotBlank()) uriHandler.openUri(url) },
                     onRetry = vm::reloadCommits,
                     onMore = vm::loadMoreCommits,
+                )
+                3 -> issuesSection(
+                    state = issues,
+                    filter = issueFilter,
+                    onFilter = vm::setIssueFilter,
+                    onOpen = onOpenIssue,
+                    onRetry = vm::reloadIssues,
+                    onMore = vm::moreIssues,
+                )
+                else -> pullsSection(
+                    state = pulls,
+                    filter = pullFilter,
+                    onFilter = vm::setPullFilter,
+                    onOpen = onOpenPull,
+                    onRetry = vm::reloadPulls,
+                    onMore = vm::morePulls,
                 )
             }
         }
