@@ -59,7 +59,7 @@ fun ProfileScreen(vm: MainViewModel, user: UiState<GhUser>, refreshing: Boolean,
     val installUrl = if (BuildConfig.GITHUB_APP_SLUG.isNotBlank()) {
         "https://github.com/apps/${BuildConfig.GITHUB_APP_SLUG}/installations/new"
     } else {
-        "https://github.com/settings/installations"
+        "https://github.com/settings/applications"
     }
 
     GitPullToRefresh(refreshing, vm::refresh, Modifier.padding(padding).fillMaxSize()) {
@@ -132,7 +132,7 @@ fun ProfileScreen(vm: MainViewModel, user: UiState<GhUser>, refreshing: Boolean,
                     item {
                         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { uriHandler.openUri(u.htmlUrl) }, Modifier.fillMaxWidth()) { Text("Open profile on GitHub") }
-                            OutlinedButton(onClick = { uriHandler.openUri(installUrl) }, Modifier.fillMaxWidth()) { Text("Manage repository access") }
+                            OutlinedButton(onClick = { uriHandler.openUri(installUrl) }, Modifier.fillMaxWidth()) { Text("Manage GitHub access") }
                         }
                     }
 

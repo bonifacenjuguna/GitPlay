@@ -20,6 +20,7 @@ Copy `.env.example` to `.env.local` for local development. **Never commit real s
 | `GITHUB_CLIENT_SECRET` | callback | **Server only.** Generate on the App page |
 | `GITHUB_WEBHOOK_SECRET` | webhook | Random string, same value as in the App's webhook settings |
 | `GITHUB_CALLBACK_URL` | callback | Exactly equals a registered Callback URL, e.g. `https://your-domain.com/api/auth/callback` |
+| `GITHUB_OAUTH_SCOPE` | start | Optional. Defaults to `repo read:user read:org`. Only matters for OAuth Apps; GitHub Apps ignore scopes |
 | `NEXT_PUBLIC_SITE_URL` | site | e.g. `https://your-domain.com` |
 
 Generate a webhook secret: `openssl rand -hex 32`

@@ -37,6 +37,8 @@ export async function GET(request: NextRequest) {
   const url = new URL("https://github.com/login/oauth/authorize");
   url.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
   url.searchParams.set("redirect_uri", env.GITHUB_CALLBACK_URL);
+  // Required for OAuth Apps: without a scope the token only sees public data. GitHub Apps ignore this.
+  url.searchParams.set("scope", process.env.GITHUB_OAUTH_SCOPE || "repo read:user read:org");
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");

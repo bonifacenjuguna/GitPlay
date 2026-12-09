@@ -50,6 +50,12 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 
 Design system lives in `ui/theme` (palette "paper & moss", typography, shapes) and `ui/components/Design.kt` (rows, tiles, stat strip, language bar, skeleton loaders). Swap fonts in one place: `ui/theme/Type.kt`.
 
+## Sign-in type
+
+GitPlay works with either a **GitHub App** or an **OAuth App** client ID.
+- **OAuth App:** access is decided by *scopes*, which the app now requests at sign-in (`repo read:user read:org`). Tick **Enable Device Flow** on the OAuth App for the code sign-in. Organization repos may need the org to approve the app (GitHub → Settings → Applications → Authorized OAuth Apps → grant access). Existing users must **sign out and sign in again** to receive the new scopes.
+- **GitHub App:** access is decided by the app's permissions *and* which repositories it is installed on; scopes are ignored.
+
 ## Permissions
 
 Browsing, code and commits need **Contents: Read-only** and **Metadata: Read-only**. Explore uses public data.

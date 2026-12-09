@@ -147,11 +147,17 @@ interface GitHubApi {
     ): GhSearchResult
 }
 
+/** Scopes requested at sign-in. Needed for OAuth Apps (no scope = public repos only); GitHub Apps ignore them. */
+const val OAUTH_SCOPE = "repo read:user read:org"
+
 interface GitHubOAuthApi {
     @FormUrlEncoded
     @Headers("Accept: application/json")
     @POST("login/device/code")
-    suspend fun requestDeviceCode(@Field("client_id") clientId: String): DeviceCodeResponse
+    suspend fun requestDeviceCode(
+        @Field("client_id") clientId: String,
+        @Field("scope") scope: String = OAUTH_SCOPE,
+    ): DeviceCodeResponse
 
     @FormUrlEncoded
     @Headers("Accept: application/json")

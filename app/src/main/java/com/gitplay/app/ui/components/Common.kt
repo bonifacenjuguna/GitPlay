@@ -97,7 +97,7 @@ fun EmptyRepositories(modifier: Modifier = Modifier) {
     val url = if (BuildConfig.GITHUB_APP_SLUG.isNotBlank()) {
         "https://github.com/apps/${BuildConfig.GITHUB_APP_SLUG}/installations/new"
     } else {
-        "https://github.com/settings/installations"
+        "https://github.com/settings/applications"
     }
     MessageState(
         icon = painterResource(R.drawable.ic_book),
