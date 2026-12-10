@@ -94,9 +94,9 @@ object StatusColors {
 
 /** Brand gradient used on the home hero, the login screen and the logo tile. */
 fun brandBrush(dark: Boolean): Brush = if (dark) {
-    Brush.linearGradient(listOf(Color(0xFF0E3A91), Color(0xFF1B6BFF)))
+    Brush.linearGradient(listOf(Color(0xFF1B49C9), Color(0xFF6A4DF0)))
 } else {
-    Brush.linearGradient(listOf(Color(0xFF0F46B8), Color(0xFF3B8BFF)))
+    Brush.linearGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B5CF6)))
 }
 
 @Composable
