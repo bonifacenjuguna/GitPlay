@@ -12,7 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gitplay.app.data.RepoRef
+import com.gitplay.app.data.DeepLink
 import com.gitplay.app.ui.GitPlayRoot
 import com.gitplay.app.ui.theme.GitPlayTheme
 import com.gitplay.app.ui.theme.isDarkFor
@@ -25,6 +25,8 @@ class MainActivity : ComponentActivity() {
         handleLink(intent)
         setContent {
             val mode by container.prefs.themeMode.collectAsStateWithLifecycle()
+            val dynamic by container.prefs.dynamicColor.collectAsStateWithLifecycle()
+            val pureBlack by container.prefs.pureBlack.collectAsStateWithLifecycle()
             val dark = isDarkFor(mode)
             // Keep status / navigation bar icons readable when the in-app theme differs from the system theme.
             LaunchedEffect(dark) {
@@ -33,7 +35,7 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            GitPlayTheme(darkTheme = dark) {
+            GitPlayTheme(darkTheme = dark, dynamicColor = dynamic, pureBlack = pureBlack) {
                 GitPlayRoot(container)
             }
         }
@@ -59,23 +61,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** github.com/{owner}/{repo}, and its issue / pull request links, open inside GitPlay; anything else goes to the browser. */
+    /** github.com links open inside GitPlay when they point at a user, repository, issue, pull request or commit. */
     private fun handleGitHubLink(uri: Uri) {
-        val segments = uri.pathSegments
-        val owner = segments.getOrNull(0)
-        val repo = segments.getOrNull(1)?.removeSuffix(".git")
-        if (owner != null && !repo.isNullOrBlank() && owner.lowercase() !in RESERVED_ROOTS) {
-            val number = segments.getOrNull(3)?.toIntOrNull()
-            val kind = when (segments.getOrNull(2)) {
-                "issues" -> "issue"
-                "pull" -> "pull"
-                else -> null
-            }
-            val ref = if (kind != null && number != null) RepoRef(owner, repo, kind, number) else RepoRef(owner, repo)
-            (application as GitPlayApp).container.pendingRepo.value = ref
-        } else {
-            openInBrowser(uri)
+        val seg = uri.pathSegments
+        val owner = seg.getOrNull(0)
+        val repo = seg.getOrNull(1)?.removeSuffix(".git")
+        val link: DeepLink? = when {
+            owner == null || owner.lowercase() in RESERVED_ROOTS -> null
+            repo.isNullOrBlank() -> DeepLink.User(owner)
+            seg.getOrNull(2) in setOf("issues", "pull") && seg.getOrNull(3)?.toIntOrNull() != null ->
+                DeepLink.Thread(owner, repo, seg[3].toInt())
+            seg.getOrNull(2) == "commit" && seg.getOrNull(3) != null -> DeepLink.Commit(owner, repo, seg[3])
+            else -> DeepLink.Repo(owner, repo)
         }
+        if (link != null) (application as GitPlayApp).container.pendingLink.value = link else openInBrowser(uri)
     }
 
     private fun openInBrowser(uri: Uri) {

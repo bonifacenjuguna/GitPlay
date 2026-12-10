@@ -2,8 +2,6 @@
 
 package com.gitplay.app.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,10 +9,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,22 +19,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
@@ -56,58 +47,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.gitplay.app.R
+import com.gitplay.app.data.model.GhIssue
+import com.gitplay.app.data.model.GhLabel
 import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.ui.theme.MonoFont
+import com.gitplay.app.ui.theme.StatusColors
 import java.util.Locale
+
+val ScreenPadding = 16.dp
 
 // ---------- Headings ----------
 
 @Composable
-fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        if (subtitle != null) {
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-    }
-}
-
-@Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
     Row(
-        modifier.fillMaxWidth().padding(start = 20.dp, end = if (trailing == null) 20.dp else 8.dp, top = 20.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().padding(start = ScreenPadding, end = if (action == null) ScreenPadding else 8.dp, top = 20.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(text.uppercase(Locale.getDefault()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        trailing?.invoke()
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        action?.invoke()
     }
 }
 
 @Composable
 fun RowDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
-        modifier = modifier.padding(horizontal = 20.dp),
+        modifier = modifier.padding(horizontal = ScreenPadding),
         thickness = 1.dp,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
     )
@@ -143,6 +122,41 @@ fun TopicPill(label: String, modifier: Modifier = Modifier) {
 @Composable
 fun Mono(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(text, modifier = modifier, color = color, fontFamily = MonoFont, style = MaterialTheme.typography.labelMedium)
+}
+
+/** Icon + short text, used for quiet metadata (stars, forks, comments …). */
+@Composable
+fun InfoChip(icon: Int, text: String, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, Modifier.size(14.dp), tint = tint)
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tint)
+    }
+}
+
+@Composable
+fun StatusPill(label: String, color: Color, icon: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(CircleShape).background(color).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(14.dp), tint = Color.White)
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun LabelChip(label: GhLabel, modifier: Modifier = Modifier) {
+    val (bg, fg) = labelColors(label.color)
+    Text(
+        label.name,
+        style = MaterialTheme.typography.labelSmall,
+        color = fg,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clip(CircleShape).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }
 
 /** Quiet inline stats: a value over a label, separated by hairlines. */
@@ -189,11 +203,7 @@ fun LanguageBar(segments: List<Pair<String, Long>>, modifier: Modifier = Modifie
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(languageColor(language)))
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        language,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Text(language, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(4.dp))
                     Text(
                         if (pct < 1) "<1%" else String.format(Locale.US, "%.0f%%", pct),
@@ -209,11 +219,18 @@ fun LanguageBar(segments: List<Pair<String, Long>>, modifier: Modifier = Modifie
 // ---------- Search field ----------
 
 @Composable
-fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+fun SearchField(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
+) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
@@ -223,12 +240,16 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
         },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        shape = MaterialTheme.shapes.large,
+        keyboardActions = KeyboardActions(onSearch = {
+            onSearch?.invoke()
+            focus.clearFocus()
+        }),
+        shape = CircleShape,
         colors = OutlinedTextFieldDefaults.colors(
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            unfocusedBorderColor = Color.Transparent,
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     )
 }
@@ -269,35 +290,34 @@ private fun SkeletonBar(widthFraction: Float, height: Int) {
 }
 
 @Composable
-fun SkeletonList(rows: Int = 6, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+fun SkeletonList(rows: Int = 5, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         repeat(rows) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SkeletonBar(0.42f, 16)
-                SkeletonBar(0.88f, 12)
-                SkeletonBar(0.28f, 10)
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SkeletonBar(0.42f, 16)
+                    SkeletonBar(0.9f, 12)
+                    SkeletonBar(0.3f, 10)
+                }
             }
         }
     }
 }
 
-// ---------- Repository rows & tiles ----------
-
-@Composable
-private fun IconCount(icon: Int, count: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(4.dp))
-        Text(compactCount(count), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+// ---------- Repository cards ----------
 
 @Composable
 private fun MetaLine(repo: GhRepo) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         repo.language?.let { LanguageDot(it) }
-        if (repo.stars > 0) IconCount(R.drawable.ic_star, repo.stars)
-        if (repo.forks > 0) IconCount(R.drawable.ic_fork, repo.forks)
+        if (repo.stars > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Text(compactCount(repo.stars), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (repo.forks > 0) InfoChip(Ic.Fork, compactCount(repo.forks))
         val time = relativeTime(repo.updatedAt)
         if (time.isNotEmpty()) {
             Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -305,40 +325,38 @@ private fun MetaLine(repo: GhRepo) {
     }
 }
 
-@Composable
-fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = onClick, modifier = modifier) {
-        Icon(
-            if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            contentDescription = if (favorite) "Remove from favorites" else "Add to favorites",
-            tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-        )
-    }
-}
+private val CardBorder
+    @Composable get() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
 @Composable
-fun RepoRow(
+fun RepoCard(
     repo: GhRepo,
-    favorite: Boolean,
     onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     showOwner: Boolean = false,
 ) {
-    Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Top,
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = CardBorder,
     ) {
-        RepoAvatar(repo.name, repo.language, Modifier.padding(top = 4.dp, end = 14.dp), 40.dp)
-        Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (showOwner) repo.fullName else repo.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Avatar(repo.owner.avatarUrl, 28.dp, shape = RoundedCornerShape(8.dp))
+                Column(Modifier.weight(1f)) {
+                    if (showOwner) {
+                        Text(
+                            repo.owner.login,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(repo.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 if (repo.isPrivate) Tag("PRIVATE")
                 if (repo.archived) Tag("ARCHIVED")
                 if (repo.fork) Tag("FORK")
@@ -354,30 +372,6 @@ fun RepoRow(
             }
             MetaLine(repo)
         }
-        FavoriteButton(favorite, onToggleFavorite)
-    }
-}
-
-/** Emits RepoRows separated by hairlines. [keyPrefix] keeps item keys unique when a repo appears in several sections. */
-fun LazyListScope.repoRows(
-    repos: List<GhRepo>,
-    favorites: List<String>,
-    keyPrefix: String,
-    onOpen: (GhRepo) -> Unit,
-    onToggleFavorite: (GhRepo) -> Unit,
-    showOwner: Boolean = false,
-) {
-    items(repos, key = { "$keyPrefix:${it.fullName}" }) { repo ->
-        Column(Modifier.animateItem()) {
-            RepoRow(
-                repo = repo,
-                favorite = favorites.any { it.equals(repo.fullName, ignoreCase = true) },
-                onClick = { onOpen(repo) },
-                onToggleFavorite = { onToggleFavorite(repo) },
-                showOwner = showOwner,
-            )
-            RowDivider()
-        }
     }
 }
 
@@ -386,154 +380,118 @@ fun LazyListScope.repoRows(
 fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.width(240.dp),
+        modifier = modifier.width(236.dp),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        border = CardBorder,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            RepoAvatar(repo.name, repo.language, Modifier.padding(bottom = 6.dp), 36.dp)
-            Text(
-                repo.owner.login,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Avatar(repo.owner.avatarUrl, 22.dp, shape = RoundedCornerShape(6.dp))
+                Text(
+                    repo.owner.login,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(repo.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                repo.description ?: "No description",
+                repo.description ?: "Tap to open",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            MetaLine(repo)
         }
     }
 }
 
-// ---------- Generated repository avatar ----------
+// ---------- People ----------
 
-private val avatarTones = listOf(
-    Color(0xFF0B6B57), Color(0xFF3B6FD4), Color(0xFFB4533C),
-    Color(0xFF8A5A00), Color(0xFF7B4FB8), Color(0xFF2F7F8F),
-)
-
-/** A monogram tile tinted by the repo's language (or a stable colour from its name). */
 @Composable
-fun RepoAvatar(name: String, language: String?, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    val base = if (language != null) {
-        languageColor(language)
-    } else {
-        avatarTones[(name.lowercase().hashCode() and 0x7fffffff) % avatarTones.size]
-    }
-    val ink = lerp(base, MaterialTheme.colorScheme.onSurface, 0.35f)
-    val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "#"
-    Box(
-        modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.3f))
-            .background(base.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.Center,
+fun UserRow(user: GhUser, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = CardBorder,
     ) {
-        Text(letter, color = ink, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar(user.avatarUrl, 44.dp)
+            Column(Modifier.weight(1f)) {
+                Text(user.name ?: user.login, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (user.name != null) "@${user.login}" else user.about ?: "",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (user.isOrg) Tag("ORG")
+        }
     }
 }
 
-// ---------- Floating pill navigation ----------
+// ---------- Issues & pull requests ----------
 
-data class NavDestination(val label: String, val icon: Int)
+class ThreadStatus(val label: String, val color: Color, val icon: Int)
+
+fun GhIssue.status(): ThreadStatus = when {
+    isPull && isMerged -> ThreadStatus("Merged", StatusColors.Merged, Ic.Pull)
+    isPull && draft && isOpen -> ThreadStatus("Draft", StatusColors.Draft, Ic.Pull)
+    isPull && isOpen -> ThreadStatus("Open", StatusColors.Open, Ic.Pull)
+    isPull -> ThreadStatus("Closed", StatusColors.Closed, Ic.Pull)
+    isOpen -> ThreadStatus("Open", StatusColors.Open, Ic.Issue)
+    else -> ThreadStatus("Closed", StatusColors.Merged, Ic.IssueClosed)
+}
 
 @Composable
-fun FloatingNav(items: List<NavDestination>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+fun ThreadRow(issue: GhIssue, onClick: () -> Unit, modifier: Modifier = Modifier, showRepo: Boolean = false) {
+    val status = issue.status()
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = CardBorder,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        ) {
-            Row(
-                Modifier.padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEachIndexed { index, item ->
-                    val isSelected = index == selected
-                    val tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    Row(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                            .clickable { onSelect(index) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .animateContentSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(item.icon), contentDescription = item.label, modifier = Modifier.size(22.dp), tint = tint)
-                        AnimatedVisibility(visible = isSelected) {
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(painterResource(status.icon), status.label, Modifier.padding(top = 2.dp).size(20.dp), tint = status.color)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(issue.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val repoPart = if (showRepo) issue.repoFullName?.let { "$it " }.orEmpty() else ""
+                val who = issue.user?.login?.let { " by $it" }.orEmpty()
+                val time = relativeTime(if (issue.isOpen) issue.createdAt else issue.closedAt ?: issue.updatedAt)
+                val verb = when {
+                    issue.isMerged -> "merged"
+                    issue.isOpen -> "opened"
+                    else -> "closed"
+                }
+                Text(
+                    "$repoPart#${issue.number} · $verb $time$who",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (issue.labels.isNotEmpty() || issue.comments > 0) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        issue.labels.take(3).forEach { LabelChip(it) }
+                        if (issue.comments > 0) {
                             Text(
-                                item.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = tint,
-                                modifier = Modifier.padding(start = 8.dp),
+                                "${issue.comments} comment${if (issue.comments == 1) "" else "s"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-// ---------- Language donut ----------
-
-@Composable
-fun LanguageDonut(
-    segments: List<Pair<String, Long>>,
-    centerValue: String,
-    centerLabel: String,
-    modifier: Modifier = Modifier,
-    diameter: Dp = 128.dp,
-) {
-    val total = segments.sumOf { it.second }.toDouble()
-    val sorted = segments.filter { it.second > 0 }.sortedByDescending { it.second }
-    val rest = sorted.drop(6).sumOf { it.second }
-    val shown = sorted.take(6) + (if (rest > 0) listOf("Other" to rest) else emptyList())
-    val track = MaterialTheme.colorScheme.surfaceContainerHigh
-
-    Box(modifier.size(diameter), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val width = 14.dp.toPx()
-            val inset = width / 2f
-            val arc = Size(this.size.width - width, this.size.height - width)
-            drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(width))
-            if (total > 0) {
-                val gap = if (shown.size > 1) 3f else 0f
-                var start = -90f
-                shown.forEach { (language, value) ->
-                    val sweep = (value / total * 360.0).toFloat()
-                    drawArc(
-                        color = languageColor(language),
-                        startAngle = start + gap / 2f,
-                        sweepAngle = (sweep - gap).coerceAtLeast(0.5f),
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arc,
-                        style = Stroke(width, cap = StrokeCap.Butt),
-                    )
-                    start += sweep
-                }
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(centerValue, style = MaterialTheme.typography.headlineSmall)
-            Text(centerLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -1,0 +1,220 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.gitplay.app.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gitplay.app.data.UiState
+import com.gitplay.app.ui.Actions
+import com.gitplay.app.ui.MainViewModel
+import com.gitplay.app.ui.WorkKind
+import com.gitplay.app.ui.WorkRole
+import com.gitplay.app.ui.components.Avatar
+import com.gitplay.app.ui.components.EmptyRepositories
+import com.gitplay.app.ui.components.ErrorState
+import com.gitplay.app.ui.components.GitPullToRefresh
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.LanguageBar
+import com.gitplay.app.ui.components.MenuTopBar
+import com.gitplay.app.ui.components.RepoTile
+import com.gitplay.app.ui.components.ScreenPadding
+import com.gitplay.app.ui.components.SectionHeader
+import com.gitplay.app.ui.components.SkeletonList
+import com.gitplay.app.ui.components.StatStrip
+import com.gitplay.app.ui.components.compactCount
+import com.gitplay.app.ui.components.stubRepo
+import com.gitplay.app.ui.theme.brandBrush
+import java.util.Calendar
+
+private fun greeting(): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when {
+        hour < 5 -> "Working late"
+        hour < 12 -> "Good morning"
+        hour < 18 -> "Good afternoon"
+        else -> "Good evening"
+    }
+}
+
+@Composable
+fun DashboardScreen(
+    vm: MainViewModel,
+    actions: Actions,
+    onMenu: () -> Unit,
+    onOpenWork: (WorkKind, WorkRole) -> Unit,
+    onSearch: () -> Unit,
+) {
+    val userState by vm.user.collectAsStateWithLifecycle()
+    val repoState by vm.repos.collectAsStateWithLifecycle()
+    val counts by vm.counts.collectAsStateWithLifecycle()
+    val recents by vm.prefs.recents.collectAsStateWithLifecycle()
+    val user = (userState as? UiState.Success)?.data
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    Column(Modifier.fillMaxSize()) {
+        MenuTopBar(
+            title = "GitPlay",
+            onMenu = onMenu,
+            actions = {
+                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, "Search GitHub") }
+            },
+        )
+        GitPullToRefresh(isRefreshing = repoState.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
+            when {
+                user == null && repoState.repos.isEmpty() && (userState is UiState.Error || repoState.error != null) ->
+                    ErrorState(
+                        message = (userState as? UiState.Error)?.message ?: repoState.error.orEmpty(),
+                        onRetry = vm::refresh,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                user == null && repoState.loading -> SkeletonList(rows = 4)
+                else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    // Hero
+                    item {
+                        val stars = repoState.repos.sumOf { it.stars }
+                        Row(
+                            Modifier
+                                .padding(horizontal = ScreenPadding, vertical = 4.dp)
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.extraLarge)
+                                .background(brandBrush(dark))
+                                .padding(22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(greeting(), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
+                                Text(
+                                    user?.name ?: user?.login ?: "Welcome",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    "${repoState.repos.size} repositories · ${compactCount(stars)} stars earned",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                )
+                            }
+                            if (user != null) Avatar(user.avatarUrl, 60.dp)
+                        }
+                    }
+
+                    // Attention
+                    item { SectionHeader("Needs your attention") }
+                    item {
+                        Row(
+                            Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AttentionTile("Assigned issues", counts.assigned, Ic.Issue, Modifier.weight(1f)) {
+                                onOpenWork(WorkKind.ISSUES, WorkRole.ASSIGNED)
+                            }
+                            AttentionTile("My open PRs", counts.pulls, Ic.Pull, Modifier.weight(1f)) {
+                                onOpenWork(WorkKind.PULLS, WorkRole.CREATED)
+                            }
+                            AttentionTile("To review", counts.reviews, Ic.Eye, Modifier.weight(1f)) {
+                                onOpenWork(WorkKind.PULLS, WorkRole.REVIEW)
+                            }
+                        }
+                    }
+
+                    // Continue
+                    if (recents.isNotEmpty()) {
+                        item { SectionHeader("Continue where you left off") }
+                        item {
+                            val byName = remember(repoState.repos) { repoState.repos.associateBy { it.fullName.lowercase() } }
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = ScreenPadding),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(recents, key = { it }) { full ->
+                                    val repo = byName[full.lowercase()] ?: stubRepo(full)
+                                    RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
+                                }
+                            }
+                        }
+                    }
+
+                    // Insights
+                    if (repoState.repos.isNotEmpty()) {
+                        item { SectionHeader("Your code at a glance") }
+                        item {
+                            val repos = repoState.repos
+                            val languages = remember(repos) {
+                                repos.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
+                            }
+                            Surface(
+                                Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                    StatStrip(
+                                        listOf(
+                                            compactCount(repos.size) to "Repos",
+                                            compactCount(repos.sumOf { it.stars }) to "Stars",
+                                            compactCount(repos.sumOf { it.forks }) to "Forks",
+                                            compactCount(user?.followers ?: 0) to "Followers",
+                                        )
+                                    )
+                                    if (languages.isNotEmpty()) LanguageBar(languages)
+                                }
+                            }
+                        }
+                    } else if (!repoState.loading && repoState.error == null) {
+                        item { EmptyRepositories() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttentionTile(label: String, count: Int?, icon: Int, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(count?.toString() ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+    }
+}

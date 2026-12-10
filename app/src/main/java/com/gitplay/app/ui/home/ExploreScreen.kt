@@ -1,64 +1,95 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.gitplay.app.ui.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gitplay.app.data.UiState
-import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.ui.Actions
+import com.gitplay.app.ui.ExploreKind
+import com.gitplay.app.ui.ExploreSort
 import com.gitplay.app.ui.ExploreViewModel
+import com.gitplay.app.ui.TrendingPeriod
 import com.gitplay.app.ui.components.ErrorState
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.MenuTopBar
 import com.gitplay.app.ui.components.MessageState
-import com.gitplay.app.ui.components.ScreenTitle
+import com.gitplay.app.ui.components.RepoCard
+import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.SearchField
-import com.gitplay.app.ui.components.SectionLabel
+import com.gitplay.app.ui.components.SectionHeader
 import com.gitplay.app.ui.components.SkeletonList
-import com.gitplay.app.ui.components.repoRows
+import com.gitplay.app.ui.components.UserRow
+import com.gitplay.app.ui.components.pagerFooter
 
-private val languages = listOf("Kotlin", "TypeScript", "Python", "Rust", "Go", "Swift", "Java")
+private val QuickLanguages = listOf("Kotlin", "Java", "Python", "JavaScript", "TypeScript", "Go", "Rust", "C++", "Swift", "C#")
 
+/** Search all of GitHub, or browse what's trending when the search box is empty. */
 @Composable
-fun ExploreScreen(
-    vm: ExploreViewModel,
-    favorites: List<String>,
-    padding: PaddingValues,
-    onOpenRepo: (GhRepo) -> Unit,
-    onToggleFavorite: (GhRepo) -> Unit,
-) {
+fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val repos by vm.repos.state.collectAsStateWithLifecycle()
+    val users by vm.users.state.collectAsStateWithLifecycle()
+    val history by vm.prefs.searches.collectAsStateWithLifecycle()
+    val searching = state.query.isNotBlank()
 
-    LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "title") { ScreenTitle("Explore", "Search every public repository on GitHub") }
-        item(key = "search") { SearchField(state.query, vm::setQuery, "Search repositories") }
-        item(key = "chips") {
+    Column(Modifier.fillMaxSize()) {
+        MenuTopBar(title = "Explore", onMenu = onMenu)
+        SearchField(state.query, vm::setQuery, "Search GitHub", onSearch = vm::submit)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 10.dp)) {
+            ExploreKind.entries.forEachIndexed { index, kind ->
+                SegmentedButton(
+                    selected = state.kind == kind,
+                    onClick = { vm.setKind(kind) },
+                    shape = SegmentedButtonDefaults.itemShape(index, ExploreKind.entries.size),
+                    label = { Text(kind.label) },
+                )
+            }
+        }
+        if (state.kind == ExploreKind.REPOS) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = ScreenPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item {
-                    FilterChip(
-                        selected = state.language == null,
-                        onClick = { vm.setLanguage(null) },
-                        label = { Text("Any language") },
-                    )
-                }
-                items(languages, key = { it }) { lang ->
+                items(QuickLanguages) { lang ->
                     FilterChip(
                         selected = state.language == lang,
                         onClick = { vm.setLanguage(if (state.language == lang) null else lang) },
@@ -67,23 +98,124 @@ fun ExploreScreen(
                 }
             }
         }
-        item(key = "label") { SectionLabel(if (state.query.isBlank()) "Trending this week" else "Results") }
 
-        when (val r = state.results) {
-            UiState.Loading -> item(key = "loading") { SkeletonList() }
-            is UiState.Error -> item(key = "error") { ErrorState(r.message, vm::retry) }
-            is UiState.Success -> {
-                if (r.data.isEmpty()) {
-                    item(key = "empty") {
-                        MessageState(
-                            icon = rememberVectorPainter(Icons.Default.Search),
-                            title = "No results",
-                            message = "Nothing matched that search. Try fewer words or another language.",
-                            modifier = Modifier.padding(top = 24.dp),
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (state.kind == ExploreKind.REPOS) {
+                when {
+                    repos.loading || (!repos.loaded && repos.error == null) -> SkeletonList()
+                    repos.error != null && repos.items.isEmpty() ->
+                        ErrorState(repos.error.orEmpty(), vm::retry, Modifier.align(Alignment.Center))
+                    repos.items.isEmpty() -> MessageState(
+                        icon = painterResource(Ic.Explore),
+                        title = "No repositories found",
+                        message = "Try different keywords or remove the language filter.",
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    else -> LazyColumn(
+                        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        header(vm, state.query, state.period, state.sort, repos.total, history)
+                        items(repos.items, key = { it.id }) { repo ->
+                            RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) }, showOwner = true)
+                        }
+                        pagerFooter(repos, onMore = vm.repos::loadMore, onRetry = vm.repos::loadMore)
+                    }
+                }
+            } else {
+                when {
+                    !searching -> MessageState(
+                        icon = painterResource(Ic.People),
+                        title = "Find people",
+                        message = "Search for developers and organizations by name or username.",
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    users.loading || (!users.loaded && users.error == null) -> SkeletonList()
+                    users.error != null && users.items.isEmpty() ->
+                        ErrorState(users.error.orEmpty(), vm::retry, Modifier.align(Alignment.Center))
+                    users.items.isEmpty() -> MessageState(
+                        icon = painterResource(Ic.People),
+                        title = "No people found",
+                        message = "Check the spelling or try a username.",
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    else -> LazyColumn(
+                        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(users.items, key = { it.id }) { user -> UserRow(user, onClick = { actions.user(user.login) }) }
+                        pagerFooter(users, onMore = vm.users::loadMore, onRetry = vm.users::loadMore)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Trending header (with period picker) or the result count + sort picker, plus recent searches. */
+private fun LazyListScope.header(
+    vm: ExploreViewModel,
+    query: String,
+    period: TrendingPeriod,
+    sort: ExploreSort,
+    total: Int?,
+    history: List<String>,
+) {
+    if (query.isBlank() && history.isNotEmpty()) {
+        item(key = "history") {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Recent searches", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { vm.prefs.clearSearches() }) { Text("Clear") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    history.forEach { q ->
+                        InputChip(
+                            selected = false,
+                            onClick = { vm.useSearch(q) },
+                            label = { Text(q) },
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Default.Close, "Remove",
+                                    Modifier.size(16.dp).clickable { vm.prefs.forgetSearch(q) },
+                                )
+                            },
                         )
                     }
-                } else {
-                    repoRows(r.data, favorites, "exp", onOpenRepo, onToggleFavorite, showOwner = true)
+                }
+            }
+        }
+    }
+    item(key = "heading") {
+        var open by remember { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (query.isBlank()) "Trending" else "${total ?: 0} results",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Box {
+                TextButton(onClick = { open = true }) {
+                    Text(if (query.isBlank()) period.label else sort.label)
+                    Icon(Icons.Default.ArrowDropDown, null)
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    if (query.isBlank()) {
+                        TrendingPeriod.entries.forEach { p ->
+                            DropdownMenuItem(text = { Text(p.label) }, onClick = { vm.setPeriod(p); open = false })
+                        }
+                    } else {
+                        ExploreSort.entries.forEach { s ->
+                            DropdownMenuItem(text = { Text(s.label) }, onClick = { vm.setSort(s); open = false })
+                        }
+                    }
                 }
             }
         }

@@ -1,0 +1,118 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.gitplay.app.ui.home
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gitplay.app.data.model.GhIssue
+import com.gitplay.app.ui.Actions
+import com.gitplay.app.ui.WorkKind
+import com.gitplay.app.ui.WorkRole
+import com.gitplay.app.ui.WorkViewModel
+import com.gitplay.app.ui.components.ErrorState
+import com.gitplay.app.ui.components.GitPullToRefresh
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.MenuTopBar
+import com.gitplay.app.ui.components.MessageState
+import com.gitplay.app.ui.components.ScreenPadding
+import com.gitplay.app.ui.components.SkeletonList
+import com.gitplay.app.ui.components.ThreadRow
+import com.gitplay.app.ui.components.pagerFooter
+
+/** Opens an issue or pull request found through search (which only carries a repository URL). */
+fun openThread(actions: Actions, issue: GhIssue, fallbackOwner: String? = null, fallbackName: String? = null) {
+    val parts = issue.repoFullName?.split('/')
+    val owner = parts?.getOrNull(0) ?: fallbackOwner
+    val name = parts?.getOrNull(1) ?: fallbackName
+    if (owner != null && name != null) actions.thread(owner, name, issue.number)
+}
+
+/** The signed-in user's issues and pull requests across every repository. */
+@Composable
+fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: () -> Unit) {
+    val filters by vm.filters.collectAsStateWithLifecycle()
+    val state by vm.items.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.ensureLoaded() }
+
+    Column(Modifier.fillMaxSize()) {
+        MenuTopBar(title = "Work", onMenu = onMenu)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
+            WorkKind.entries.forEachIndexed { index, kind ->
+                SegmentedButton(
+                    selected = filters.kind == kind,
+                    onClick = { vm.setKind(kind) },
+                    shape = SegmentedButtonDefaults.itemShape(index, WorkKind.entries.size),
+                    label = { Text(kind.label) },
+                )
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val roles = WorkRole.entries.filter { it != WorkRole.REVIEW || filters.kind == WorkKind.PULLS }
+            items(roles) { role ->
+                FilterChip(selected = filters.role == role, onClick = { vm.setRole(role) }, label = { Text(role.label) })
+            }
+            item {
+                FilterChip(selected = filters.open, onClick = { vm.setOpen(true) }, label = { Text("Open") })
+            }
+            item {
+                FilterChip(selected = !filters.open, onClick = { vm.setOpen(false) }, label = { Text("Closed") })
+            }
+        }
+        GitPullToRefresh(isRefreshing = false, onRefresh = vm.items::refresh, modifier = Modifier.weight(1f)) {
+            when {
+                state.loading || (!state.loaded && state.error == null) -> SkeletonList()
+                state.error != null && state.items.isEmpty() ->
+                    ErrorState(state.error.orEmpty(), vm.items::refresh, Modifier.align(Alignment.Center))
+                state.items.isEmpty() -> MessageState(
+                    icon = painterResource(if (filters.kind == WorkKind.ISSUES) Ic.Issue else Ic.Pull),
+                    title = "All clear",
+                    message = "No ${if (filters.open) "open" else "closed"} ${filters.kind.label.lowercase()} match “${filters.role.label}”.",
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    state.total?.let { total ->
+                        item(key = "count") {
+                            Text(
+                                "$total ${filters.kind.label.lowercase()}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(state.items, key = { it.id }) { issue ->
+                        ThreadRow(issue, onClick = { openThread(actions, issue) }, showRepo = true)
+                    }
+                    pagerFooter(state, onMore = vm.items::loadMore, onRetry = vm.items::loadMore)
+                }
+            }
+        }
+    }
+}

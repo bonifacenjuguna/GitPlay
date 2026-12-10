@@ -1,0 +1,140 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.gitplay.app.ui.home
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gitplay.app.ui.Actions
+import com.gitplay.app.ui.MainViewModel
+import com.gitplay.app.ui.RepoFilter
+import com.gitplay.app.ui.RepoSort
+import com.gitplay.app.ui.applyLibrary
+import com.gitplay.app.ui.components.EmptyRepositories
+import com.gitplay.app.ui.components.ErrorState
+import com.gitplay.app.ui.components.GitPullToRefresh
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.MenuTopBar
+import com.gitplay.app.ui.components.MessageState
+import com.gitplay.app.ui.components.RepoCard
+import com.gitplay.app.ui.components.ScreenPadding
+import com.gitplay.app.ui.components.SearchField
+import com.gitplay.app.ui.components.SkeletonList
+
+/** All repositories the GitHub App can see, with search, type filter, language filter and sorting. */
+@Composable
+fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit) {
+    val state by vm.repos.collectAsStateWithLifecycle()
+    val filters by vm.library.collectAsStateWithLifecycle()
+    val visible = remember(state.repos, filters) { state.repos.applyLibrary(filters) }
+    val languages = remember(state.repos) {
+        state.repos.mapNotNull { it.language }.groupingBy { it }.eachCount().entries
+            .sortedByDescending { it.value }.map { it.key }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        MenuTopBar(title = "Repositories", onMenu = onMenu)
+        SearchField(filters.query, vm::setQuery, "Search name, topic or description")
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(RepoFilter.entries.toList()) { f ->
+                FilterChip(selected = filters.filter == f, onClick = { vm.setFilter(f) }, label = { Text(f.label) })
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "${visible.size} ${if (visible.size == 1) "repository" else "repositories"}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+            Row {
+                if (languages.isNotEmpty()) {
+                    var open by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { open = true }) {
+                            Text(filters.language ?: "Any language")
+                            Icon(Icons.Default.ArrowDropDown, null)
+                        }
+                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            DropdownMenuItem(text = { Text("Any language") }, onClick = { vm.setLanguage(null); open = false })
+                            languages.forEach { lang ->
+                                DropdownMenuItem(text = { Text(lang) }, onClick = { vm.setLanguage(lang); open = false })
+                            }
+                        }
+                    }
+                }
+                var sortOpen by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { sortOpen = true }) {
+                        Text(filters.sort.label)
+                        Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                    DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                        RepoSort.entries.forEach { s ->
+                            DropdownMenuItem(text = { Text(s.label) }, onClick = { vm.setSort(s); sortOpen = false })
+                        }
+                    }
+                }
+            }
+        }
+        GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
+            when {
+                state.loading -> SkeletonList()
+                state.error != null && state.repos.isEmpty() ->
+                    ErrorState(state.error.orEmpty(), vm::refresh, Modifier.align(Alignment.Center))
+                state.repos.isEmpty() -> EmptyRepositories(Modifier.align(Alignment.Center))
+                visible.isEmpty() -> MessageState(
+                    icon = painterResource(Ic.Filter),
+                    title = "Nothing matches",
+                    message = "Try a different search or clear the filters.",
+                    modifier = Modifier.align(Alignment.Center),
+                    actionLabel = "Clear filters",
+                    onAction = vm::clearFilters,
+                )
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(visible, key = { it.id }) { repo ->
+                        RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
+                    }
+                }
+            }
+        }
+    }
+}

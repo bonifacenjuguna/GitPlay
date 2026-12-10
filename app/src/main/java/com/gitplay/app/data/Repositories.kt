@@ -8,14 +8,23 @@ import com.gitplay.app.BuildConfig
 import com.gitplay.app.data.model.DeviceCodeResponse
 import com.gitplay.app.data.model.FileResult
 import com.gitplay.app.data.model.GhBranch
-import com.gitplay.app.data.model.GhCommit
+import com.gitplay.app.data.model.GhCodeItem
 import com.gitplay.app.data.model.GhComment
+import com.gitplay.app.data.model.GhCommit
+import com.gitplay.app.data.model.GhCommitFull
 import com.gitplay.app.data.model.GhContent
+import com.gitplay.app.data.model.GhContributor
+import com.gitplay.app.data.model.GhFileChange
 import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.model.GhPull
-import com.gitplay.app.data.model.GhPullFile
+import com.gitplay.app.data.model.GhRateLimit
+import com.gitplay.app.data.model.GhRelease
 import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.data.model.GhRun
 import com.gitplay.app.data.model.GhUser
+import com.gitplay.app.data.model.IssueState
+import com.gitplay.app.data.model.NewComment
+import com.gitplay.app.data.model.NewIssue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -34,9 +43,6 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 class AuthException(message: String) : Exception(message)
-
-/** One page of a paged list. [hasMore] is false once the server has nothing further. */
-data class Page<T>(val items: List<T>, val hasMore: Boolean)
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -60,6 +66,8 @@ fun Throwable.toUserMessage(): String = when (this) {
         401 -> "Your session expired. Sign in again."
         403 -> "Access denied or rate limit reached."
         404 -> "Not found."
+        410 -> "This feature is disabled for the repository."
+        422 -> "GitHub couldn’t process that request."
         else -> "GitHub returned an error (${code()})."
     }
     is SerializationException -> "Unexpected response from GitHub."
@@ -67,7 +75,12 @@ fun Throwable.toUserMessage(): String = when (this) {
     else -> message ?: "Something went wrong."
 }
 
+private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
 class GitHubRepository(private val api: GitHubApi) {
+
+    // ----- Account -----
 
     suspend fun user(): GhUser = api.getUser()
 
@@ -82,6 +95,51 @@ class GitHubRepository(private val api: GitHubApi) {
         }
         return out
     }
+
+    suspend fun orgs(): List<GhUser> = api.getOrgs()
+
+    suspend fun rateLimit(): GhRateLimit = api.getRateLimit()
+
+    // ----- Stars & follows -----
+
+    suspend fun starred(page: Int): List<GhRepo> = api.getStarred(page = page)
+
+    suspend fun isStarred(owner: String, name: String): Boolean {
+        val r = api.isStarred(owner, name)
+        return when (r.code()) {
+            204 -> true
+            404 -> false
+            else -> throw HttpException(r)
+        }
+    }
+
+    suspend fun setStarred(owner: String, name: String, starred: Boolean) {
+        val r = if (starred) api.star(owner, name) else api.unstar(owner, name)
+        if (!r.isSuccessful) throw HttpException(r)
+    }
+
+    suspend fun isFollowing(login: String): Boolean {
+        val r = api.isFollowing(login)
+        return when (r.code()) {
+            204 -> true
+            404 -> false
+            else -> throw HttpException(r)
+        }
+    }
+
+    suspend fun setFollowing(login: String, follow: Boolean) {
+        val r = if (follow) api.follow(login) else api.unfollow(login)
+        if (!r.isSuccessful) throw HttpException(r)
+    }
+
+    // ----- People -----
+
+    suspend fun userByLogin(login: String): GhUser = api.getUserByLogin(login)
+    suspend fun userRepos(login: String, page: Int): List<GhRepo> = api.getUserRepos(login, page = page)
+    suspend fun followers(login: String, page: Int): List<GhUser> = api.getFollowers(login, page = page)
+    suspend fun following(login: String, page: Int): List<GhUser> = api.getFollowing(login, page = page)
+
+    // ----- Repository -----
 
     suspend fun repo(owner: String, name: String): GhRepo = api.getRepo(owner, name)
 
@@ -103,81 +161,103 @@ class GitHubRepository(private val api: GitHubApi) {
 
     suspend fun file(owner: String, name: String, path: String, ref: String? = null): FileResult = withContext(Dispatchers.IO) {
         val bytes = api.getRawFile(owner, name, encodePath(path), ref).use { it.bytes() }
+        val ext = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        if (ext in IMAGE_EXTENSIONS && bytes.size <= MAX_IMAGE_BYTES) {
+            return@withContext FileResult(null, false, image = bytes, sizeBytes = bytes.size.toLong())
+        }
         if (bytes.take(8000).any { it == 0.toByte() }) {
-            FileResult(null, false)
+            FileResult(null, false, sizeBytes = bytes.size.toLong())
         } else {
             val text = String(bytes, Charsets.UTF_8)
-            if (text.length > MAX_CHARS) FileResult(text.take(MAX_CHARS), true) else FileResult(text, false)
+            if (text.length > MAX_CHARS) FileResult(text.take(MAX_CHARS), true, sizeBytes = bytes.size.toLong())
+            else FileResult(text, false, sizeBytes = bytes.size.toLong())
         }
     }
 
     suspend fun branches(owner: String, name: String): List<GhBranch> = api.getBranches(owner, name)
 
-    suspend fun commits(owner: String, name: String, ref: String?, page: Int): List<GhCommit> = try {
-        api.getCommits(owner, name, ref, COMMITS_PAGE, page)
+    suspend fun languages(owner: String, name: String): Map<String, Long> = api.getLanguages(owner, name)
+
+    suspend fun contributors(owner: String, name: String): List<GhContributor> = try {
+        api.getContributors(owner, name)
+    } catch (e: HttpException) {
+        if (e.code() == 204 || e.code() == 403 || e.code() == 404) emptyList() else throw e
+    }
+
+    /** Every file path in the repository at [ref] (the default branch when null). */
+    suspend fun filePaths(owner: String, name: String, ref: String?): List<String> =
+        api.getTree(owner, name, ref ?: "HEAD").tree.filter { it.type == "blob" }.map { it.path }
+
+    // ----- Commits -----
+
+    suspend fun commits(owner: String, name: String, ref: String?, path: String?, page: Int): List<GhCommit> = try {
+        api.getCommits(owner, name, ref, path, COMMITS_PAGE, page)
     } catch (e: HttpException) {
         if (e.code() == 409) emptyList() else throw e // empty repository
     }
 
-    suspend fun languages(owner: String, name: String): Map<String, Long> = api.getLanguages(owner, name)
+    suspend fun commit(owner: String, name: String, sha: String): GhCommitFull = api.getCommit(owner, name, sha)
 
-    /** Issues only (GitHub returns pull requests from this endpoint too, so they are filtered out). */
-    suspend fun issues(owner: String, name: String, state: String, page: Int): Page<GhIssue> = try {
-        val raw = api.getIssues(owner, name, state, PAGE_SIZE, page)
-        Page(raw.filter { it.pullRequest == null }, raw.size >= PAGE_SIZE)
-    } catch (e: HttpException) {
-        throw e.asPermissionError("issues", "Issues")
+    // ----- Issues & pull requests -----
+
+    suspend fun issue(owner: String, name: String, number: Int): GhIssue = api.getIssue(owner, name, number)
+    suspend fun pull(owner: String, name: String, number: Int): GhPull = api.getPull(owner, name, number)
+    suspend fun comments(owner: String, name: String, number: Int, page: Int): List<GhComment> =
+        api.getComments(owner, name, number, page = page)
+
+    suspend fun pullFiles(owner: String, name: String, number: Int, page: Int): List<GhFileChange> =
+        api.getPullFiles(owner, name, number, page = page)
+
+    suspend fun postComment(owner: String, name: String, number: Int, body: String): GhComment =
+        api.postComment(owner, name, number, NewComment(body))
+
+    suspend fun setIssueOpen(owner: String, name: String, number: Int, open: Boolean): GhIssue =
+        api.setIssueState(owner, name, number, IssueState(if (open) "open" else "closed"))
+
+    suspend fun createIssue(owner: String, name: String, title: String, body: String): GhIssue =
+        api.createIssue(owner, name, NewIssue(title, body.ifBlank { null }))
+
+    /** Issue / pull request search. Returns the items and GitHub's total match count. */
+    suspend fun searchIssues(query: String, page: Int, perPage: Int = 30): Pair<List<GhIssue>, Int> {
+        val r = api.searchIssues(query, perPage = perPage, page = page)
+        return r.items to r.totalCount
     }
 
-    suspend fun issue(owner: String, name: String, number: Int): GhIssue = try {
-        api.getIssue(owner, name, number)
-    } catch (e: HttpException) {
-        throw e.asPermissionError("issues", "Issues")
+    // ----- Releases & Actions -----
+
+    suspend fun releases(owner: String, name: String, page: Int): List<GhRelease> = api.getReleases(owner, name, page = page)
+
+    suspend fun runs(owner: String, name: String, page: Int): Pair<List<GhRun>, Int> {
+        val r = try {
+            api.getRuns(owner, name, page = page)
+        } catch (e: HttpException) {
+            if (e.code() == 404) return emptyList<GhRun>() to 0 else throw e
+        }
+        return r.runs to r.totalCount
     }
 
-    suspend fun comments(owner: String, name: String, number: Int): List<GhComment> = try {
-        api.getIssueComments(owner, name, number)
-    } catch (e: HttpException) {
-        throw e.asPermissionError("comments", "Issues")
+    // ----- Search -----
+
+    suspend fun searchRepos(query: String, sort: String?, page: Int): Pair<List<GhRepo>, Int> {
+        val r = api.searchRepos(query, sort, page = page)
+        return r.items to r.totalCount
     }
 
-    suspend fun pulls(owner: String, name: String, state: String, page: Int): Page<GhPull> = try {
-        val raw = api.getPulls(owner, name, state, PAGE_SIZE, page)
-        Page(raw, raw.size >= PAGE_SIZE)
-    } catch (e: HttpException) {
-        throw e.asPermissionError("pull requests", "Pull requests")
+    suspend fun searchUsers(query: String, page: Int): Pair<List<GhUser>, Int> {
+        val r = api.searchUsers(query, page = page)
+        return r.items to r.totalCount
     }
 
-    suspend fun pull(owner: String, name: String, number: Int): GhPull = try {
-        api.getPull(owner, name, number)
-    } catch (e: HttpException) {
-        throw e.asPermissionError("pull requests", "Pull requests")
+    suspend fun searchCode(query: String, page: Int): Pair<List<GhCodeItem>, Int> {
+        val r = api.searchCode(query, page = page)
+        return r.items to r.totalCount
     }
-
-    suspend fun pullFiles(owner: String, name: String, number: Int): List<GhPullFile> = try {
-        api.getPullFiles(owner, name, number)
-    } catch (e: HttpException) {
-        throw e.asPermissionError("pull requests", "Pull requests")
-    }
-
-    /** 410 = the repository has this feature turned off; 403/404 usually = the GitHub App lacks the permission. */
-    private fun HttpException.asPermissionError(what: String, permission: String): Throwable = when (code()) {
-        403, 404 -> AuthException(
-            "GitPlay can’t read $what here. In your GitHub App settings, grant “$permission: Read-only”, " +
-                "then accept the updated permissions on GitHub."
-        )
-        410 -> AuthException("This repository has $what turned off.")
-        else -> this
-    }
-
-    suspend fun search(query: String, sort: String?): List<GhRepo> = api.searchRepos(query, sort).items
 
     private fun encodePath(path: String) = path.split('/').joinToString("/") { Uri.encode(it) }
 
     private companion object {
         const val MAX_CHARS = 100_000
         const val COMMITS_PAGE = 30
-        const val PAGE_SIZE = 30
     }
 }
 

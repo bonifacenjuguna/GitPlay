@@ -27,8 +27,8 @@ function page(status: number, title: string, message: string): NextResponse {
 body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#09090b;color:#f4f4f5}
 main{max-width:28rem;padding:2rem;text-align:center}
 h1{font-size:1.4rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;color:#a1a1aa}
-a{color:#a5b4fc}
-@media (prefers-color-scheme:light){body{background:#fff;color:#18181b}p{color:#52525b}a{color:#4f46e5}}
+a{color:#9dbbff}
+@media (prefers-color-scheme:light){body{background:#fff;color:#18181b}p{color:#52525b}a{color:#1558d6}}
 </style></head><body><main><h1>${title}</h1><p>${message}</p><a href="/">Back to GitPlay</a></main></body></html>`;
 
   const res = new NextResponse(body, {
@@ -60,8 +60,8 @@ function handoffPage(sealed: string): NextResponse {
 body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#09090b;color:#f4f4f5}
 main{max-width:28rem;padding:2rem;text-align:center}
 h1{font-size:1.4rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;color:#a1a1aa}
-a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#a5b4fc;color:#1e1b4b;font-weight:600;text-decoration:none}
-@media (prefers-color-scheme:light){body{background:#fff;color:#18181b}p{color:#52525b}a.btn{background:#4f46e5;color:#fff}}
+a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#9dbbff;color:#0b1b4d;font-weight:600;text-decoration:none}
+@media (prefers-color-scheme:light){body{background:#fff;color:#18181b}p{color:#52525b}a.btn{background:#1558d6;color:#fff}}
 </style></head><body><main><h1>You're signed in</h1><p>Returning to GitPlay… If nothing happens, tap the button.</p>
 <a class="btn" href="${link}">Open GitPlay</a>
 <script nonce="${nonce}">setTimeout(function(){location.href=${JSON.stringify(link)}},300)</script>

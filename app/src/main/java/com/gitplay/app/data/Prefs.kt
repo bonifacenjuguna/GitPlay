@@ -7,54 +7,94 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
-/** A repository (optionally one issue or pull request) from a GitHub link opened outside the app. */
-data class RepoRef(
-    val owner: String,
-    val name: String,
-    /** "issue" or "pull" when the link points at one; otherwise null. */
-    val kind: String? = null,
-    val number: Int? = null,
-)
+/** Which tab GitPlay opens on. */
+enum class StartTab(val label: String) {
+    HOME("Home"), REPOS("Repositories"), WORK("Work"), EXPLORE("Explore")
+}
 
-/** Small on-device preferences: appearance, code viewer, favorites and recently viewed repositories. */
+/** A GitHub link opened from outside the app. */
+sealed interface DeepLink {
+    data class Repo(val owner: String, val name: String) : DeepLink
+    data class User(val login: String) : DeepLink
+    data class Thread(val owner: String, val name: String, val number: Int) : DeepLink
+    data class Commit(val owner: String, val name: String, val sha: String) : DeepLink
+}
+
+/** Small on-device preferences: appearance, reading options, recent repositories and search history. */
 class UserPrefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("gitplay_prefs", Context.MODE_PRIVATE)
+
+    // ----- Appearance -----
 
     private val _themeMode = MutableStateFlow(
         runCatching { ThemeMode.valueOf(sp.getString(KEY_THEME, null) ?: "SYSTEM") }.getOrDefault(ThemeMode.SYSTEM)
     )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
-
     fun setThemeMode(mode: ThemeMode) {
         sp.edit().putString(KEY_THEME, mode.name).apply()
         _themeMode.value = mode
     }
 
+    private val _dynamicColor = MutableStateFlow(sp.getBoolean(KEY_DYNAMIC, false))
+    val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+    fun setDynamicColor(on: Boolean) {
+        sp.edit().putBoolean(KEY_DYNAMIC, on).apply()
+        _dynamicColor.value = on
+    }
+
+    private val _pureBlack = MutableStateFlow(sp.getBoolean(KEY_BLACK, false))
+    val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
+    fun setPureBlack(on: Boolean) {
+        sp.edit().putBoolean(KEY_BLACK, on).apply()
+        _pureBlack.value = on
+    }
+
+    // ----- Reading -----
+
     private val _wrapLines = MutableStateFlow(sp.getBoolean(KEY_WRAP, false))
     val wrapLines: StateFlow<Boolean> = _wrapLines.asStateFlow()
-
     fun setWrapLines(wrap: Boolean) {
         sp.edit().putBoolean(KEY_WRAP, wrap).apply()
         _wrapLines.value = wrap
     }
 
-    private val _favorites = MutableStateFlow(readList(KEY_FAVORITES))
-    /** Full names ("owner/name"), newest first. */
-    val favorites: StateFlow<List<String>> = _favorites.asStateFlow()
-
-    fun toggleFavorite(fullName: String) {
-        val current = _favorites.value
-        val next = if (current.any { it.equals(fullName, true) }) {
-            current.filterNot { it.equals(fullName, true) }
-        } else {
-            listOf(fullName) + current
-        }
-        _favorites.value = next
-        writeList(KEY_FAVORITES, next)
+    private val _lineNumbers = MutableStateFlow(sp.getBoolean(KEY_LINE_NUMBERS, true))
+    val lineNumbers: StateFlow<Boolean> = _lineNumbers.asStateFlow()
+    fun setLineNumbers(on: Boolean) {
+        sp.edit().putBoolean(KEY_LINE_NUMBERS, on).apply()
+        _lineNumbers.value = on
     }
 
+    private val _codeFontSize = MutableStateFlow(sp.getFloat(KEY_FONT_SIZE, DEFAULT_FONT_SIZE))
+    val codeFontSize: StateFlow<Float> = _codeFontSize.asStateFlow()
+    fun setCodeFontSize(size: Float) {
+        val v = size.coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE)
+        sp.edit().putFloat(KEY_FONT_SIZE, v).apply()
+        _codeFontSize.value = v
+    }
+
+    private val _renderMarkdown = MutableStateFlow(sp.getBoolean(KEY_RENDER_MD, true))
+    val renderMarkdown: StateFlow<Boolean> = _renderMarkdown.asStateFlow()
+    fun setRenderMarkdown(on: Boolean) {
+        sp.edit().putBoolean(KEY_RENDER_MD, on).apply()
+        _renderMarkdown.value = on
+    }
+
+    // ----- General -----
+
+    private val _startTab = MutableStateFlow(
+        runCatching { StartTab.valueOf(sp.getString(KEY_START, null) ?: "HOME") }.getOrDefault(StartTab.HOME)
+    )
+    val startTab: StateFlow<StartTab> = _startTab.asStateFlow()
+    fun setStartTab(tab: StartTab) {
+        sp.edit().putString(KEY_START, tab.name).apply()
+        _startTab.value = tab
+    }
+
+    // ----- History -----
+
     private val _recents = MutableStateFlow(readList(KEY_RECENTS))
-    /** Recently opened repositories, newest first. */
+    /** Recently opened repositories ("owner/name"), newest first. */
     val recents: StateFlow<List<String>> = _recents.asStateFlow()
 
     fun markViewed(fullName: String) {
@@ -63,11 +103,37 @@ class UserPrefs(context: Context) {
         writeList(KEY_RECENTS, next)
     }
 
+    fun clearRecents() {
+        _recents.value = emptyList()
+        sp.edit().remove(KEY_RECENTS).apply()
+    }
+
+    private val _searches = MutableStateFlow(readList(KEY_SEARCHES))
+    val searches: StateFlow<List<String>> = _searches.asStateFlow()
+
+    fun rememberSearch(query: String) {
+        val q = query.trim()
+        if (q.length < 2) return
+        val next = (listOf(q) + _searches.value.filterNot { it.equals(q, true) }).take(MAX_SEARCHES)
+        _searches.value = next
+        writeList(KEY_SEARCHES, next)
+    }
+
+    fun forgetSearch(query: String) {
+        val next = _searches.value.filterNot { it.equals(query, true) }
+        _searches.value = next
+        writeList(KEY_SEARCHES, next)
+    }
+
+    fun clearSearches() {
+        _searches.value = emptyList()
+        sp.edit().remove(KEY_SEARCHES).apply()
+    }
+
     /** Called on sign-out so the next account doesn't inherit the previous one's history. */
     fun clearPersonal() {
-        _favorites.value = emptyList()
-        _recents.value = emptyList()
-        sp.edit().remove(KEY_FAVORITES).remove(KEY_RECENTS).apply()
+        clearRecents()
+        clearSearches()
     }
 
     private fun readList(key: String): List<String> =
@@ -77,11 +143,22 @@ class UserPrefs(context: Context) {
         sp.edit().putString(key, list.joinToString("\n")).apply()
     }
 
-    private companion object {
-        const val KEY_THEME = "theme"
-        const val KEY_WRAP = "wrap"
-        const val KEY_FAVORITES = "favorites"
-        const val KEY_RECENTS = "recents"
-        const val MAX_RECENTS = 8
+    companion object {
+        const val MIN_FONT_SIZE = 10f
+        const val MAX_FONT_SIZE = 18f
+        const val DEFAULT_FONT_SIZE = 12.5f
+
+        private const val KEY_THEME = "theme"
+        private const val KEY_DYNAMIC = "dynamic"
+        private const val KEY_BLACK = "black"
+        private const val KEY_WRAP = "wrap"
+        private const val KEY_LINE_NUMBERS = "line_numbers"
+        private const val KEY_FONT_SIZE = "font_size"
+        private const val KEY_RENDER_MD = "render_md"
+        private const val KEY_START = "start_tab"
+        private const val KEY_RECENTS = "recents"
+        private const val KEY_SEARCHES = "searches"
+        private const val MAX_RECENTS = 10
+        private const val MAX_SEARCHES = 8
     }
 }

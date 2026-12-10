@@ -1,12 +1,56 @@
 package com.gitplay.app.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.text.format.DateUtils
 import android.util.Base64
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.gitplay.app.R
+import com.gitplay.app.data.model.GhOwner
+import com.gitplay.app.data.model.GhRepo
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/** Drawable ids for the icons that aren't in material-icons-core. */
+object Ic {
+    val Copy = R.drawable.ic_copy
+    val OpenNew = R.drawable.ic_open_new
+    val History = R.drawable.ic_history
+    val Explore = R.drawable.ic_explore
+    val Code = R.drawable.ic_code
+    val Wrap = R.drawable.ic_wrap
+    val Fork = R.drawable.ic_fork
+    val Issue = R.drawable.ic_issue
+    val IssueClosed = R.drawable.ic_issue_closed
+    val Pull = R.drawable.ic_pr
+    val StarOutline = R.drawable.ic_star_outline
+    val Send = R.drawable.ic_send
+    val Org = R.drawable.ic_org
+    val Tag = R.drawable.ic_tag
+    val Link = R.drawable.ic_link
+    val People = R.drawable.ic_people
+    val Eye = R.drawable.ic_eye
+    val Work = R.drawable.ic_work
+    val Play = R.drawable.ic_play
+    val Filter = R.drawable.ic_filter
+    val Commit = R.drawable.ic_commit
+    val Folder = R.drawable.ic_folder
+    val File = R.drawable.ic_file
+    val Book = R.drawable.ic_book
+    val Public = R.drawable.ic_public
+    val Logo = R.drawable.ic_logo
+    val Add = R.drawable.ic_file_add
+    val Download = R.drawable.ic_download
+    val HomeOutline = R.drawable.ic_home_outline
+}
 
 fun relativeTime(iso: String?): String {
     if (iso == null) return ""
@@ -60,6 +104,8 @@ fun languageColor(language: String): Color = when (language) {
     "Dart" -> Color(0xFF00B4AB)
     "Vue" -> Color(0xFF41B883)
     "Lua" -> Color(0xFF000080)
+    "Jupyter Notebook" -> Color(0xFFDA5B0B)
+    "Dockerfile" -> Color(0xFF384D54)
     else -> Color(0xFF8B8B9A)
 }
 
@@ -71,31 +117,48 @@ fun compactCount(n: Int): String {
     return s.removeSuffix(".0") + "k"
 }
 
-/** A minimal repository placeholder for entries (favorites, recents) that aren't in the loaded list. */
-fun stubRepo(fullName: String): com.gitplay.app.data.model.GhRepo {
+/** A minimal repository placeholder for entries (recents) that aren't in the loaded list. */
+fun stubRepo(fullName: String): GhRepo {
     val owner = fullName.substringBefore('/')
     val name = fullName.substringAfter('/', fullName)
-    return com.gitplay.app.data.model.GhRepo(
+    return GhRepo(
         id = fullName.lowercase().hashCode().toLong(),
         name = name,
         fullName = fullName,
-        owner = com.gitplay.app.data.model.GhOwner(login = owner),
+        owner = GhOwner(login = owner, avatarUrl = "https://github.com/$owner.png?size=96"),
     )
 }
 
-fun copyText(context: android.content.Context, label: String, text: String) {
-    val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-    manager.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
-    android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+/** Parses a GitHub label colour ("d73a4a") and picks a readable text colour for it. */
+fun labelColors(hex: String): Pair<Color, Color> {
+    val value = runCatching { hex.trim().trimStart('#').toLong(16) }.getOrDefault(0x8B8B9AL)
+    val bg = Color(0xFF000000 or value)
+    return bg to if (bg.luminance() > 0.5f) Color(0xFF111111) else Color.White
 }
 
-fun shareText(context: android.content.Context, text: String) {
-    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+/** True when every whitespace separated token of [query] appears (in order or not) inside [path]. */
+fun matchesQuery(path: String, query: String): Boolean {
+    val tokens = query.trim().lowercase().split(' ', '/').filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return true
+    val lower = path.lowercase()
+    return tokens.all { lower.contains(it) }
+}
+
+fun copyText(context: Context, label: String, text: String) {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    manager.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+}
+
+fun shareText(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(android.content.Intent.EXTRA_TEXT, text)
+        putExtra(Intent.EXTRA_TEXT, text)
     }
-    val chooser = android.content.Intent.createChooser(send, null).apply {
-        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+    val chooser = Intent.createChooser(send, null).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     context.startActivity(chooser)
 }
+
+/** Click handler without the ripple, for inline text links. */
+fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
+    this.clickable(interactionSource = null, indication = null, onClick = onClick)

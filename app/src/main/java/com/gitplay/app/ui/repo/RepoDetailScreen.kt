@@ -1,0 +1,429 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+
+package com.gitplay.app.ui.repo
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gitplay.app.data.UiState
+import com.gitplay.app.data.model.GhContent
+import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.ui.Actions
+import com.gitplay.app.ui.RepoDetailViewModel
+import com.gitplay.app.ui.components.*
+
+private enum class RepoTab(val label: String) {
+    CODE("Code"), README("README"), ISSUES("Issues"), PULLS("Pull requests"),
+    COMMITS("Commits"), RELEASES("Releases"), ACTIONS("Actions"),
+}
+
+@Composable
+fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions) {
+    val info by vm.info.collectAsStateWithLifecycle()
+    val starred by vm.starred.collectAsStateWithLifecycle()
+    val starDelta by vm.starDelta.collectAsStateWithLifecycle()
+    val creating by vm.creating.collectAsStateWithLifecycle()
+    val ref by vm.ref.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val snackbar = remember { SnackbarHostState() }
+    var tabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    var newIssue by remember { mutableStateOf(false) }
+    val tab = RepoTab.entries[tabIndex]
+    val repo = (info as? UiState.Success)?.data
+    val webUrl = repo?.htmlUrl?.ifBlank { null } ?: "https://github.com/${vm.owner}/${vm.name}"
+
+    LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(tab) {
+        when (tab) {
+            RepoTab.ISSUES -> vm.issues.ensureLoaded()
+            RepoTab.PULLS -> vm.pulls.ensureLoaded()
+            RepoTab.COMMITS -> vm.commits.ensureLoaded()
+            RepoTab.RELEASES -> vm.releases.ensureLoaded()
+            RepoTab.ACTIONS -> vm.runs.ensureLoaded()
+            else -> Unit
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            BackTopBar(
+                title = vm.name,
+                subtitle = vm.owner,
+                onBack = actions.back,
+                actions = {
+                    IconButton(onClick = { actions.find(vm.owner, vm.name, ref) }) { Icon(Icons.Default.Search, "Find in repository") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(webUrl) })
+                        DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, webUrl) })
+                        DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "Repository link", webUrl) })
+                        DropdownMenuItem(
+                            text = { Text("Copy clone URL") },
+                            onClick = { menu = false; copyText(context, "Clone URL", "$webUrl.git") },
+                        )
+                        DropdownMenuItem(text = { Text("View ${vm.owner}") }, onClick = { menu = false; actions.user(vm.owner) })
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            if (tab == RepoTab.ISSUES && repo?.hasIssues != false && repo != null) {
+                ExtendedFloatingActionButton(
+                    onClick = { newIssue = true },
+                    icon = { Icon(painterResource(Ic.Add), null) },
+                    text = { Text("New issue") },
+                )
+            }
+        },
+    ) { padding ->
+        when (val s = info) {
+            UiState.Loading -> LoadingState(Modifier.padding(padding))
+            is UiState.Error -> ErrorState(s.message, vm::loadInfo, Modifier.padding(padding))
+            is UiState.Success -> {
+                val r = s.data
+                LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    item(key = "header") { RepoHeader(r, vm, starred, starDelta, actions) }
+                    stickyHeader(key = "tabs") {
+                        PrimaryScrollableTabRow(
+                            selectedTabIndex = tabIndex,
+                            containerColor = MaterialTheme.colorScheme.background,
+                            edgePadding = 12.dp,
+                        ) {
+                            RepoTab.entries.forEachIndexed { i, t ->
+                                Tab(selected = tabIndex == i, onClick = { tabIndex = i }, text = { Text(t.label) })
+                            }
+                        }
+                    }
+                    when (tab) {
+                        RepoTab.CODE -> codeTab(vm, r, actions)
+                        RepoTab.README -> readmeTab(vm)
+                        RepoTab.ISSUES -> threadsTab(vm, r, pulls = false, actions = actions)
+                        RepoTab.PULLS -> threadsTab(vm, r, pulls = true, actions = actions)
+                        RepoTab.COMMITS -> commitsTab(vm, actions)
+                        RepoTab.RELEASES -> releasesTab(vm)
+                        RepoTab.ACTIONS -> actionsTab(vm)
+                    }
+                }
+            }
+        }
+    }
+
+    if (newIssue) {
+        NewIssueSheet(
+            creating = creating,
+            onDismiss = { newIssue = false },
+            onCreate = { title, body -> vm.createIssue(title, body) { newIssue = false } },
+        )
+    }
+}
+
+// ---------- Header ----------
+
+@Composable
+private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?, starDelta: Int, actions: Actions) {
+    val languages by vm.languages.collectAsStateWithLifecycle()
+    val contributors by vm.contributors.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+
+    Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar(
+                repo.owner.avatarUrl, 48.dp,
+                modifier = Modifier.clickable { actions.user(repo.owner.login) },
+                shape = MaterialTheme.shapes.medium,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(repo.fullName, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    VisibilityBadge(repo.isPrivate)
+                    if (repo.fork) Tag("FORK")
+                    if (repo.archived) Tag("ARCHIVED")
+                }
+            }
+        }
+        if (!repo.description.isNullOrBlank()) Text(repo.description, style = MaterialTheme.typography.bodyMedium)
+        if (repo.topics.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                repo.topics.take(8).forEach { TopicPill(it) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val isStarred = starred == true
+            val content: @Composable RowScope.() -> Unit = {
+                if (isStarred) Icon(Icons.Default.Star, null, Modifier.size(18.dp))
+                else Icon(painterResource(Ic.StarOutline), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (isStarred) "Starred" else "Star")
+            }
+            if (isStarred) {
+                FilledTonalButton(onClick = vm::toggleStar, modifier = Modifier.weight(1f), content = content)
+            } else {
+                Button(onClick = vm::toggleStar, enabled = starred != null, modifier = Modifier.weight(1f), content = content)
+            }
+            OutlinedButton(onClick = { actions.find(vm.owner, vm.name, vm.currentRef()) }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Find")
+            }
+        }
+        StatStrip(
+            listOf(
+                compactCount(repo.stars + starDelta) to "Stars",
+                compactCount(repo.forks) to "Forks",
+                compactCount(repo.openIssues) to "Open issues",
+                compactCount(repo.watchers) to "Watching",
+            )
+        )
+        (languages as? UiState.Success)?.data?.takeIf { it.isNotEmpty() }?.let { LanguageBar(it.toList()) }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            repo.license?.name?.let { MetaLine(Ic.Book, it) }
+            repo.homepage?.takeIf { it.isNotBlank() }?.let { site ->
+                val url = if (site.startsWith("http")) site else "https://$site"
+                MetaLine(Ic.Link, site, MaterialTheme.colorScheme.primary, Modifier.clickable { uriHandler.openUri(url) })
+            }
+            val updated = relativeTime(repo.pushedAt ?: repo.updatedAt)
+            if (updated.isNotEmpty()) MetaLine(Ic.History, "Updated $updated · ${formatSize(repo.size * 1024)}")
+        }
+        if (contributors.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Top contributors", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    contributors.forEach { c ->
+                        Avatar(c.avatarUrl, 34.dp, Modifier.clickable { actions.user(c.login) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetaLine(icon: Int, text: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = color)
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
+    }
+}
+
+// ---------- Code ----------
+
+private fun LazyListScope.codeTab(vm: RepoDetailViewModel, repo: GhRepo, actions: Actions) {
+    item(key = "code-toolbar") { CodeToolbar(vm, repo) }
+    item(key = "code-list") {
+        val contents by vm.contents.collectAsStateWithLifecycle()
+        val path by vm.path.collectAsStateWithLifecycle()
+        when (val c = contents) {
+            UiState.Loading -> SkeletonList(rows = 4)
+            is UiState.Error -> ErrorState(c.message, vm::reloadContents)
+            is UiState.Success -> Column {
+                if (path.isNotEmpty()) FileRow("..", isDir = true, size = null) { vm.up() }
+                if (c.data.isEmpty() && path.isEmpty()) {
+                    MessageState(painterResource(Ic.Folder), "Empty repository", "There’s nothing here yet.")
+                }
+                c.data.forEach { item: GhContent ->
+                    FileRow(item.name, isDir = item.type == "dir", size = if (item.type == "file") item.size else null) {
+                        if (item.type == "dir") vm.open(item.path)
+                        else if (item.type == "file") actions.file(vm.owner, vm.name, item.path, vm.currentRef())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeToolbar(vm: RepoDetailViewModel, repo: GhRepo) {
+    val branches by vm.branches.collectAsStateWithLifecycle()
+    val ref by vm.ref.collectAsStateWithLifecycle()
+    val path by vm.path.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val current = ref ?: repo.defaultBranch
+
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box {
+            AssistChip(
+                onClick = { open = true },
+                label = { Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
+                leadingIcon = { Icon(painterResource(Ic.Fork), null, Modifier.size(16.dp)) },
+                trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+            )
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                when (val b = branches) {
+                    UiState.Loading -> DropdownMenuItem(text = { Text("Loading…") }, onClick = {})
+                    is UiState.Error -> DropdownMenuItem(text = { Text("Retry") }, onClick = { vm.loadBranches() })
+                    is UiState.Success -> b.data.forEach { branch ->
+                        DropdownMenuItem(
+                            text = { Text(branch.name) },
+                            leadingIcon = { if (branch.name == current) Icon(Icons.Default.Check, null) },
+                            onClick = { open = false; vm.selectBranch(branch.name) },
+                        )
+                    }
+                }
+            }
+        }
+        Mono(if (path.isEmpty()) "/" else "/$path", Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun FileRow(name: String, isDir: Boolean, size: Long?, onClick: () -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = ScreenPadding, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(
+                painterResource(if (isDir) Ic.Folder else Ic.File), null, Modifier.size(22.dp),
+                tint = if (isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (size != null) Text(formatSize(size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        RowDivider()
+    }
+}
+
+// ---------- README ----------
+
+private fun LazyListScope.readmeTab(vm: RepoDetailViewModel) {
+    item(key = "readme") {
+        val readme by vm.readme.collectAsStateWithLifecycle()
+        when (val r = readme) {
+            UiState.Loading -> SkeletonList(rows = 3)
+            is UiState.Error -> ErrorState(r.message, vm::loadReadme)
+            is UiState.Success -> if (r.data == null) {
+                MessageState(painterResource(Ic.Book), "No README", "This repository doesn’t have a README yet.")
+            } else {
+                MarkdownText(
+                    r.data,
+                    modifier = Modifier.padding(ScreenPadding),
+                    rawBase = "https://raw.githubusercontent.com/${vm.owner}/${vm.name}/${vm.currentRef() ?: "HEAD"}/",
+                )
+            }
+        }
+    }
+}
+
+// ---------- Issues & pull requests ----------
+
+private fun LazyListScope.threadsTab(vm: RepoDetailViewModel, repo: GhRepo, pulls: Boolean, actions: Actions) {
+    item(key = if (pulls) "pulls" else "issues") {
+        val open by (if (pulls) vm.pullOpen else vm.issueOpen).collectAsStateWithLifecycle()
+        val state by (if (pulls) vm.pulls else vm.issues).state.collectAsStateWithLifecycle()
+        val pager = if (pulls) vm.pulls else vm.issues
+        Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = open,
+                    onClick = { if (pulls) vm.setPullOpen(true) else vm.setIssueOpen(true) },
+                    label = { Text("Open") },
+                )
+                FilterChip(
+                    selected = !open,
+                    onClick = { if (pulls) vm.setPullOpen(false) else vm.setIssueOpen(false) },
+                    label = { Text("Closed") },
+                )
+                state.total?.let {
+                    Text("$it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            when {
+                !pulls && !repo.hasIssues -> MessageState(painterResource(Ic.Issue), "Issues are off", "The owner has disabled issues for this repository.")
+                state.loading || !state.loaded -> SkeletonList(rows = 3, modifier = Modifier.padding(horizontal = 0.dp))
+                state.error != null && state.items.isEmpty() -> ErrorState(state.error.orEmpty(), pager::refresh)
+                state.items.isEmpty() -> MessageState(
+                    painterResource(if (pulls) Ic.Pull else Ic.Issue),
+                    "Nothing ${if (open) "open" else "closed"}",
+                    if (pulls) "No ${if (open) "open" else "closed"} pull requests." else "No ${if (open) "open" else "closed"} issues.",
+                )
+                else -> {
+                    state.items.forEach { issue ->
+                        ThreadRow(issue, onClick = { actions.thread(vm.owner, vm.name, issue.number) })
+                    }
+                    if (state.error != null) {
+                        Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = pager::loadMore) { Text("Try again") }
+                    } else if (!state.endReached) {
+                        LaunchedEffect(state.items.size) { pager.loadMore() }
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewIssueSheet(creating: Boolean, onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = 24.dp).navigationBarsPadding().imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("New issue", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Title") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+            OutlinedTextField(
+                value = body,
+                onValueChange = { body = it },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                label = { Text("Description (Markdown)") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+            Button(
+                onClick = { onCreate(title, body) },
+                enabled = title.isNotBlank() && !creating,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (creating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Create issue")
+            }
+        }
+    }
+}

@@ -23,8 +23,8 @@ android {
         applicationId = "com.gitplay.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.0-beta"
+        versionCode = 2
+        versionName = "1.0.0"
 
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${config("GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${config("GITHUB_APP_SLUG")}\"")
@@ -61,7 +61,6 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons.core)
-    implementation("androidx.compose.animation:animation")
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.androidx.core.ktx)

@@ -1,0 +1,96 @@
+package com.gitplay.app.ui
+
+import com.gitplay.app.data.toUserMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** State of any paged list in the app (commits, issues, releases, followers …). */
+data class PageState<T>(
+    val items: List<T> = emptyList(),
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val loaded: Boolean = false,
+    val endReached: Boolean = false,
+    val error: String? = null,
+    /** Total matches when the API reports one (search endpoints). */
+    val total: Int? = null,
+)
+
+/**
+ * One paged list. [fetch] returns a page of items and, optionally, the server's total count.
+ * It may read mutable filters from its owner; call [refresh] after changing them.
+ */
+class Pager<T>(
+    private val scope: CoroutineScope,
+    private val pageSize: Int = 30,
+    private val fetch: suspend (page: Int) -> Pair<List<T>, Int?>,
+) {
+    private val _state = MutableStateFlow(PageState<T>())
+    val state: StateFlow<PageState<T>> = _state.asStateFlow()
+    private var page = 1
+    private var job: Job? = null
+
+    /** Loads the first page the first time it's needed. */
+    fun ensureLoaded() {
+        val s = _state.value
+        if (!s.loaded && !s.loading) refresh()
+    }
+
+    fun refresh() {
+        job?.cancel()
+        page = 1
+        _state.value = PageState(loading = true)
+        launchFetch(reset = true)
+    }
+
+    fun loadMore() {
+        val s = _state.value
+        if (!s.loaded || s.loading || s.loadingMore || s.endReached) return
+        _state.update { it.copy(loadingMore = true, error = null) }
+        launchFetch(reset = false)
+    }
+
+    fun reset() {
+        job?.cancel()
+        page = 1
+        _state.value = PageState()
+    }
+
+    /** Applies a local edit (for example prepending a freshly created issue). */
+    fun update(transform: (List<T>) -> List<T>) {
+        _state.update { it.copy(items = transform(it.items)) }
+    }
+
+    private fun launchFetch(reset: Boolean) {
+        val requested = page
+        job = scope.launch {
+            try {
+                val (items, total) = fetch(requested)
+                page = requested + 1
+                _state.update {
+                    it.copy(
+                        items = if (reset) items else it.items + items,
+                        loading = false,
+                        loadingMore = false,
+                        loaded = true,
+                        error = null,
+                        endReached = items.size < pageSize,
+                        total = total ?: it.total,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update {
+                    it.copy(loading = false, loadingMore = false, loaded = true, error = e.toUserMessage())
+                }
+            }
+        }
+    }
+}

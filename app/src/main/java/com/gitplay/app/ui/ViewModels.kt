@@ -5,22 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.gitplay.app.AppContainer
 import com.gitplay.app.data.AuthRepository
 import com.gitplay.app.data.GitHubRepository
-import com.gitplay.app.data.Page
 import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
-import com.gitplay.app.data.model.FileResult
-import com.gitplay.app.data.model.GhBranch
-import com.gitplay.app.data.model.GhCommit
-import com.gitplay.app.data.model.GhComment
-import com.gitplay.app.data.model.GhContent
 import com.gitplay.app.data.model.GhIssue
-import com.gitplay.app.data.model.GhPull
-import com.gitplay.app.data.model.GhPullFile
+import com.gitplay.app.data.model.GhRateLimit
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -31,10 +24,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-// ---------- Library filters ----------
+// ---------- Repository library filters ----------
 
 enum class RepoFilter(val label: String) {
-    ALL("All"), PUBLIC("Public"), PRIVATE("Private"), FORKS("Forks"), ARCHIVED("Archived")
+    ALL("All"), PUBLIC("Public"), PRIVATE("Private"), SOURCES("Sources"), FORKS("Forks"), ARCHIVED("Archived")
 }
 
 enum class RepoSort(val label: String) {
@@ -45,6 +38,7 @@ data class LibraryFilters(
     val query: String = "",
     val filter: RepoFilter = RepoFilter.ALL,
     val sort: RepoSort = RepoSort.UPDATED,
+    val language: String? = null,
 )
 
 fun List<GhRepo>.applyLibrary(f: LibraryFilters): List<GhRepo> {
@@ -54,10 +48,12 @@ fun List<GhRepo>.applyLibrary(f: LibraryFilters): List<GhRepo> {
             RepoFilter.ALL -> true
             RepoFilter.PUBLIC -> !repo.isPrivate
             RepoFilter.PRIVATE -> repo.isPrivate
+            RepoFilter.SOURCES -> !repo.fork
             RepoFilter.FORKS -> repo.fork
             RepoFilter.ARCHIVED -> repo.archived
         }
-        passesFilter && (q.isEmpty() ||
+        val passesLanguage = f.language == null || repo.language.equals(f.language, ignoreCase = true)
+        passesFilter && passesLanguage && (q.isEmpty() ||
             repo.name.contains(q, ignoreCase = true) ||
             (repo.description?.contains(q, ignoreCase = true) == true) ||
             repo.language.equals(q, ignoreCase = true) ||
@@ -70,7 +66,7 @@ fun List<GhRepo>.applyLibrary(f: LibraryFilters): List<GhRepo> {
     }
 }
 
-// ---------- Main (user + repositories) ----------
+// ---------- Main (account + repositories + work counters) ----------
 
 data class ReposState(
     val repos: List<GhRepo> = emptyList(),
@@ -78,6 +74,9 @@ data class ReposState(
     val refreshing: Boolean = false,
     val error: String? = null,
 )
+
+/** Numbers shown on the Home "Needs your attention" tiles. Null while loading or unavailable. */
+data class WorkCounts(val assigned: Int? = null, val pulls: Int? = null, val reviews: Int? = null)
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val gitHub = container.gitHub
@@ -89,6 +88,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val repos: StateFlow<ReposState> = _repos.asStateFlow()
     private val _library = MutableStateFlow(LibraryFilters())
     val library: StateFlow<LibraryFilters> = _library.asStateFlow()
+    private val _counts = MutableStateFlow(WorkCounts())
+    val counts: StateFlow<WorkCounts> = _counts.asStateFlow()
     private var job: Job? = null
 
     init {
@@ -104,6 +105,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         _user.value = UiState.Loading
         _repos.value = ReposState()
         _library.value = LibraryFilters()
+        _counts.value = WorkCounts()
+        viewModelScope.launch(Dispatchers.IO) { container.clearCache() }
     }
 
     fun refresh() = load(refresh = true)
@@ -114,6 +117,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             _repos.update { it.copy(loading = !refresh && it.repos.isEmpty(), refreshing = refresh, error = null) }
             val userCall = async { safeCall { gitHub.user() } }
             val reposCall = async { safeCall { gitHub.allRepos() } }
+            val assignedCall = async { safeCall { gitHub.searchIssues("is:issue is:open assignee:@me archived:false", 1, 1).second } }
+            val pullsCall = async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
+            val reviewCall = async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
 
             userCall.await().fold(
                 onSuccess = { _user.value = UiState.Success(it) },
@@ -123,14 +129,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 onSuccess = { list -> _repos.value = ReposState(repos = list, loading = false) },
                 onFailure = { e -> _repos.update { it.copy(loading = false, refreshing = false, error = e.toUserMessage()) } },
             )
+            _counts.value = WorkCounts(
+                assigned = assignedCall.await().getOrNull(),
+                pulls = pullsCall.await().getOrNull(),
+                reviews = reviewCall.await().getOrNull(),
+            )
         }
     }
 
     fun setQuery(query: String) = _library.update { it.copy(query = query) }
     fun setFilter(filter: RepoFilter) = _library.update { it.copy(filter = filter) }
     fun setSort(sort: RepoSort) = _library.update { it.copy(sort = sort) }
-
-    fun toggleFavorite(fullName: String) = prefs.toggleFavorite(fullName)
+    fun setLanguage(language: String?) = _library.update { it.copy(language = language) }
+    fun clearFilters() = _library.update { LibraryFilters(sort = it.sort) }
 
     fun signOut() {
         prefs.clearPersonal()
@@ -138,18 +149,49 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-// ---------- Explore (search public repositories) ----------
+// ---------- Explore (search GitHub) ----------
+
+enum class ExploreKind(val label: String) { REPOS("Repositories"), USERS("People") }
+
+enum class ExploreSort(val label: String, val api: String?) {
+    BEST("Best match", null), STARS("Most stars", "stars"), UPDATED("Recently updated", "updated")
+}
+
+enum class TrendingPeriod(val label: String, val days: Long) {
+    DAY("Today", 1), WEEK("This week", 7), MONTH("This month", 30)
+}
 
 data class ExploreState(
     val query: String = "",
+    val kind: ExploreKind = ExploreKind.REPOS,
     val language: String? = null,
-    val results: UiState<List<GhRepo>> = UiState.Loading,
+    val sort: ExploreSort = ExploreSort.BEST,
+    val period: TrendingPeriod = TrendingPeriod.WEEK,
 )
 
-class ExploreViewModel(private val gitHub: GitHubRepository) : ViewModel() {
+class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPrefs) : ViewModel() {
     private val _state = MutableStateFlow(ExploreState())
     val state: StateFlow<ExploreState> = _state.asStateFlow()
     private var job: Job? = null
+
+    val repos = Pager<GhRepo>(viewModelScope) { page ->
+        val s = _state.value
+        val trending = s.query.isBlank()
+        val base = if (trending) "created:>${LocalDate.now().minusDays(s.period.days)}" else s.query.trim()
+        val q = if (s.language != null) "$base language:\"${s.language}\"" else base
+        val (items, total) = gitHub.searchRepos(q, if (trending) "stars" else s.sort.api, page)
+        items to total
+    }
+
+    val users = Pager<GhUser>(viewModelScope) { page ->
+        val s = _state.value
+        if (s.query.isBlank()) {
+            emptyList<GhUser>() to 0
+        } else {
+            val (items, total) = gitHub.searchUsers(s.query.trim(), page)
+            items to total
+        }
+    }
 
     init { run(debounce = false) }
 
@@ -158,8 +200,35 @@ class ExploreViewModel(private val gitHub: GitHubRepository) : ViewModel() {
         run(debounce = true)
     }
 
+    /** Called when the user presses search on the keyboard: remember the query and search right away. */
+    fun submit() {
+        prefs.rememberSearch(_state.value.query)
+        run(debounce = false)
+    }
+
+    fun useSearch(query: String) {
+        _state.update { it.copy(query = query) }
+        prefs.rememberSearch(query)
+        run(debounce = false)
+    }
+
+    fun setKind(kind: ExploreKind) {
+        _state.update { it.copy(kind = kind) }
+        run(debounce = false)
+    }
+
     fun setLanguage(language: String?) {
         _state.update { it.copy(language = language) }
+        run(debounce = false)
+    }
+
+    fun setSort(sort: ExploreSort) {
+        _state.update { it.copy(sort = sort) }
+        run(debounce = false)
+    }
+
+    fun setPeriod(period: TrendingPeriod) {
+        _state.update { it.copy(period = period) }
         run(debounce = false)
     }
 
@@ -169,17 +238,79 @@ class ExploreViewModel(private val gitHub: GitHubRepository) : ViewModel() {
         job?.cancel()
         job = viewModelScope.launch {
             if (debounce) delay(450)
-            _state.update { it.copy(results = UiState.Loading) }
-            val s = _state.value
-            val trending = s.query.isBlank()
-            val base = if (trending) "created:>${LocalDate.now().minusDays(7)}" else s.query.trim()
-            val q = if (s.language != null) "$base language:${s.language}" else base
-            val result = safeCall { gitHub.search(q, if (trending) "stars" else null) }.fold(
-                onSuccess = { list -> UiState.Success(list) },
-                onFailure = { e -> UiState.Error(e.toUserMessage()) },
-            )
-            _state.update { it.copy(results = result) }
+            when (_state.value.kind) {
+                ExploreKind.REPOS -> repos.refresh()
+                ExploreKind.USERS -> users.refresh()
+            }
         }
+    }
+}
+
+// ---------- Work (my issues and pull requests) ----------
+
+enum class WorkKind(val label: String) { ISSUES("Issues"), PULLS("Pull requests") }
+
+enum class WorkRole(val label: String, val qualifier: String) {
+    ASSIGNED("Assigned", "assignee:@me"),
+    CREATED("Created", "author:@me"),
+    MENTIONED("Mentioned", "mentions:@me"),
+    REVIEW("Review requests", "review-requested:@me"),
+}
+
+data class WorkFilters(
+    val kind: WorkKind = WorkKind.ISSUES,
+    val role: WorkRole = WorkRole.ASSIGNED,
+    val open: Boolean = true,
+)
+
+class WorkViewModel(private val container: AppContainer) : ViewModel() {
+    private val gitHub = container.gitHub
+    private val _filters = MutableStateFlow(WorkFilters())
+    val filters: StateFlow<WorkFilters> = _filters.asStateFlow()
+
+    val items = Pager<GhIssue>(viewModelScope) { page ->
+        val f = _filters.value
+        val type = if (f.kind == WorkKind.ISSUES) "is:issue" else "is:pr"
+        val state = if (f.open) "is:open" else "is:closed"
+        val (list, total) = gitHub.searchIssues("$type $state ${f.role.qualifier} archived:false", page)
+        list to total
+    }
+
+    init {
+        viewModelScope.launch {
+            container.tokenStore.tokenFlow.collect { token ->
+                if (token == null) {
+                    items.reset()
+                    _filters.value = WorkFilters()
+                }
+            }
+        }
+    }
+
+    fun ensureLoaded() = items.ensureLoaded()
+
+    fun setKind(kind: WorkKind) {
+        _filters.update {
+            val role = if (kind == WorkKind.ISSUES && it.role == WorkRole.REVIEW) WorkRole.ASSIGNED else it.role
+            it.copy(kind = kind, role = role)
+        }
+        items.refresh()
+    }
+
+    fun setRole(role: WorkRole) {
+        _filters.update { it.copy(role = role) }
+        items.refresh()
+    }
+
+    fun setOpen(open: Boolean) {
+        _filters.update { it.copy(open = open) }
+        items.refresh()
+    }
+
+    /** Jump to a preset, used by the Home tiles. */
+    fun show(kind: WorkKind, role: WorkRole) {
+        _filters.value = WorkFilters(kind = kind, role = role, open = true)
+        items.refresh()
     }
 }
 
@@ -241,406 +372,37 @@ class AuthViewModel(private val auth: AuthRepository) : ViewModel() {
     }
 }
 
-// ---------- Paging helper (issues, pull requests) ----------
+// ---------- Settings ----------
 
-data class PagedState<T>(
-    val items: List<T> = emptyList(),
-    val loading: Boolean = false,
-    val loadingMore: Boolean = false,
-    val loaded: Boolean = false,
-    val endReached: Boolean = false,
-    val error: String? = null,
-)
-
-enum class ItemFilter(val api: String, val label: String) {
-    OPEN("open", "Open"), CLOSED("closed", "Closed")
-}
-
-class PagedLoader<T>(
-    private val scope: CoroutineScope,
-    private val fetch: suspend (page: Int) -> Page<T>,
-) {
-    private val _state = MutableStateFlow(PagedState<T>())
-    val state: StateFlow<PagedState<T>> = _state.asStateFlow()
-    private var job: Job? = null
-    private var next = 1
-
-    fun ensure() {
-        val s = _state.value
-        if (!s.loaded && !s.loading) reload()
-    }
-
-    fun reload() = start(reset = true)
-
-    fun more() {
-        val s = _state.value
-        if (!s.loaded || s.loading || s.loadingMore || s.endReached) return
-        start(reset = false)
-    }
-
-    private fun start(reset: Boolean) {
-        job?.cancel()
-        if (reset) {
-            next = 1
-            _state.value = PagedState(loading = true)
-        } else {
-            _state.update { it.copy(loadingMore = true, error = null) }
-        }
-        val page = next
-        job = scope.launch {
-            safeCall { fetch(page) }.fold(
-                onSuccess = { result ->
-                    next = page + 1
-                    _state.update {
-                        it.copy(
-                            items = it.items + result.items,
-                            loading = false,
-                            loadingMore = false,
-                            loaded = true,
-                            error = null,
-                            endReached = !result.hasMore,
-                        )
-                    }
-                },
-                onFailure = { e ->
-                    _state.update {
-                        it.copy(loading = false, loadingMore = false, loaded = true, error = e.toUserMessage())
-                    }
-                },
-            )
-        }
-    }
-}
-
-// ---------- Repository detail ----------
-
-data class CommitsState(
-    val items: List<GhCommit> = emptyList(),
-    val loading: Boolean = false,
-    val loadingMore: Boolean = false,
-    val loaded: Boolean = false,
-    val endReached: Boolean = false,
-    val error: String? = null,
-)
-
-class RepoDetailViewModel(
-    private val gitHub: GitHubRepository,
-    private val prefs: UserPrefs,
-    val owner: String,
-    val name: String,
-) : ViewModel() {
-    private val _info = MutableStateFlow<UiState<GhRepo>>(UiState.Loading)
-    val info: StateFlow<UiState<GhRepo>> = _info.asStateFlow()
-
-    /** The selected branch; null means the repository's default branch. */
-    private val _ref = MutableStateFlow<String?>(null)
-    val ref: StateFlow<String?> = _ref.asStateFlow()
-
-    private val _path = MutableStateFlow("")
-    val path: StateFlow<String> = _path.asStateFlow()
-    private val _contents = MutableStateFlow<UiState<List<GhContent>>>(UiState.Loading)
-    val contents: StateFlow<UiState<List<GhContent>>> = _contents.asStateFlow()
-    private val _readme = MutableStateFlow<UiState<String?>>(UiState.Loading)
-    val readme: StateFlow<UiState<String?>> = _readme.asStateFlow()
-    private val _branches = MutableStateFlow<UiState<List<GhBranch>>>(UiState.Loading)
-    val branches: StateFlow<UiState<List<GhBranch>>> = _branches.asStateFlow()
-    private val _languages = MutableStateFlow<UiState<Map<String, Long>>>(UiState.Loading)
-    val languages: StateFlow<UiState<Map<String, Long>>> = _languages.asStateFlow()
-    private val _commits = MutableStateFlow(CommitsState())
-    val commits: StateFlow<CommitsState> = _commits.asStateFlow()
-
-    val favorites: StateFlow<List<String>> = prefs.favorites
-
-    private val _issueFilter = MutableStateFlow(ItemFilter.OPEN)
-    val issueFilter: StateFlow<ItemFilter> = _issueFilter.asStateFlow()
-    private val issueLoader = PagedLoader(viewModelScope) { page -> gitHub.issues(owner, name, _issueFilter.value.api, page) }
-    val issues: StateFlow<PagedState<GhIssue>> = issueLoader.state
-
-    private val _pullFilter = MutableStateFlow(ItemFilter.OPEN)
-    val pullFilter: StateFlow<ItemFilter> = _pullFilter.asStateFlow()
-    private val pullLoader = PagedLoader(viewModelScope) { page -> gitHub.pulls(owner, name, _pullFilter.value.api, page) }
-    val pulls: StateFlow<PagedState<GhPull>> = pullLoader.state
-
-    private val cache = mutableMapOf<String, List<GhContent>>()
-    private var contentsJob: Job? = null
-    private var readmeJob: Job? = null
-    private var commitsJob: Job? = null
-    private var commitPage = 1
+class SettingsViewModel(private val container: AppContainer) : ViewModel() {
+    private val _rate = MutableStateFlow<UiState<GhRateLimit>>(UiState.Loading)
+    val rate: StateFlow<UiState<GhRateLimit>> = _rate.asStateFlow()
+    private val _cacheBytes = MutableStateFlow(0L)
+    val cacheBytes: StateFlow<Long> = _cacheBytes.asStateFlow()
 
     init {
-        prefs.markViewed("$owner/$name")
-        loadInfo()
-        loadLanguages()
-        loadBranches()
-        open("")
-        loadReadme()
+        loadRate()
+        refreshCache()
     }
 
-    fun ensureIssues() = issueLoader.ensure()
-    fun reloadIssues() = issueLoader.reload()
-    fun moreIssues() = issueLoader.more()
-    fun setIssueFilter(filter: ItemFilter) {
-        if (filter == _issueFilter.value) return
-        _issueFilter.value = filter
-        issueLoader.reload()
-    }
-
-    fun ensurePulls() = pullLoader.ensure()
-    fun reloadPulls() = pullLoader.reload()
-    fun morePulls() = pullLoader.more()
-    fun setPullFilter(filter: ItemFilter) {
-        if (filter == _pullFilter.value) return
-        _pullFilter.value = filter
-        pullLoader.reload()
-    }
-
-    fun fullName(): String = (_info.value as? UiState.Success)?.data?.fullName ?: "$owner/$name"
-
-    fun toggleFavorite() = prefs.toggleFavorite(fullName())
-
-    /** The branch actually being shown (explicit selection, otherwise the default branch). */
-    fun currentRef(): String? = _ref.value ?: (_info.value as? UiState.Success)?.data?.defaultBranch
-
-    fun loadInfo() {
+    fun loadRate() {
         viewModelScope.launch {
-            _info.value = UiState.Loading
-            _info.value = safeCall { gitHub.repo(owner, name) }.fold(
+            _rate.value = UiState.Loading
+            _rate.value = safeCall { container.gitHub.rateLimit() }.fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.toUserMessage()) },
             )
         }
     }
 
-    fun loadLanguages() {
-        viewModelScope.launch {
-            _languages.value = safeCall { gitHub.languages(owner, name) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
+    fun refreshCache() {
+        viewModelScope.launch(Dispatchers.IO) { _cacheBytes.value = container.cacheSize() }
     }
 
-    fun loadBranches() {
-        viewModelScope.launch {
-            _branches.value = UiState.Loading
-            _branches.value = safeCall { gitHub.branches(owner, name) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-    }
-
-    fun loadReadme() {
-        readmeJob?.cancel()
-        readmeJob = viewModelScope.launch {
-            _readme.value = UiState.Loading
-            _readme.value = safeCall { gitHub.readme(owner, name, _ref.value) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-    }
-
-    fun open(path: String) {
-        _path.value = path
-        contentsJob?.cancel()
-        cache[path]?.let {
-            _contents.value = UiState.Success(it)
-            return
-        }
-        contentsJob = viewModelScope.launch {
-            _contents.value = UiState.Loading
-            _contents.value = safeCall { gitHub.contents(owner, name, path, _ref.value) }.fold(
-                onSuccess = { cache[path] = it; UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-    }
-
-    fun up() = open(_path.value.substringBeforeLast('/', ""))
-
-    fun reloadContents() {
-        cache.remove(_path.value)
-        open(_path.value)
-    }
-
-    fun selectBranch(branch: String) {
-        if (branch == currentRef()) return
-        _ref.value = branch
-        cache.clear()
-        open("")
-        loadReadme()
-        if (_commits.value.loaded || _commits.value.loading) loadCommits(reset = true)
-    }
-
-    fun ensureCommits() {
-        val s = _commits.value
-        if (!s.loaded && !s.loading) loadCommits(reset = true)
-    }
-
-    fun reloadCommits() = loadCommits(reset = true)
-
-    fun loadMoreCommits() {
-        val s = _commits.value
-        if (s.loading || s.loadingMore || s.endReached) return
-        loadCommits(reset = false)
-    }
-
-    private fun loadCommits(reset: Boolean) {
-        commitsJob?.cancel()
-        if (reset) {
-            commitPage = 1
-            _commits.value = CommitsState(loading = true)
-        } else {
-            _commits.update { it.copy(loadingMore = true, error = null) }
-        }
-        val page = commitPage
-        val ref = _ref.value
-        commitsJob = viewModelScope.launch {
-            safeCall { gitHub.commits(owner, name, ref, page) }.fold(
-                onSuccess = { list ->
-                    commitPage = page + 1
-                    _commits.update {
-                        it.copy(
-                            items = it.items + list,
-                            loading = false,
-                            loadingMore = false,
-                            loaded = true,
-                            error = null,
-                            endReached = list.size < 30,
-                        )
-                    }
-                },
-                onFailure = { e ->
-                    _commits.update {
-                        it.copy(loading = false, loadingMore = false, loaded = true, error = e.toUserMessage())
-                    }
-                },
-            )
-        }
-    }
-}
-
-class FileViewModel(
-    private val gitHub: GitHubRepository,
-    private val owner: String,
-    private val name: String,
-    val path: String,
-    private val ref: String?,
-) : ViewModel() {
-    private val _state = MutableStateFlow<UiState<FileResult>>(UiState.Loading)
-    val state: StateFlow<UiState<FileResult>> = _state.asStateFlow()
-
-    /** Link to this file on github.com. */
-    val webUrl: String = buildString {
-        append("https://github.com/").append(owner).append('/').append(name)
-        append("/blob/").append(ref ?: "HEAD").append('/')
-        append(path.split('/').joinToString("/") { android.net.Uri.encode(it) })
-    }
-
-    init { load() }
-
-    fun load() {
-        viewModelScope.launch {
-            _state.value = UiState.Loading
-            _state.value = safeCall { gitHub.file(owner, name, path, ref) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-    }
-}
-
-// ---------- Issue & pull request detail ----------
-
-class IssueDetailViewModel(
-    private val gitHub: GitHubRepository,
-    private val owner: String,
-    private val name: String,
-    val number: Int,
-) : ViewModel() {
-    private val _info = MutableStateFlow<UiState<GhIssue>>(UiState.Loading)
-    val info: StateFlow<UiState<GhIssue>> = _info.asStateFlow()
-    private val _comments = MutableStateFlow<UiState<List<GhComment>>>(UiState.Loading)
-    val comments: StateFlow<UiState<List<GhComment>>> = _comments.asStateFlow()
-
-    val webUrl = "https://github.com/$owner/$name/issues/$number"
-
-    init { load() }
-
-    fun load() {
-        viewModelScope.launch {
-            _info.value = UiState.Loading
-            _info.value = safeCall { gitHub.issue(owner, name, number) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-        loadComments()
-    }
-
-    fun loadComments() {
-        viewModelScope.launch {
-            _comments.value = UiState.Loading
-            _comments.value = safeCall { gitHub.comments(owner, name, number) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-    }
-}
-
-class PullDetailViewModel(
-    private val gitHub: GitHubRepository,
-    private val owner: String,
-    private val name: String,
-    val number: Int,
-) : ViewModel() {
-    private val _info = MutableStateFlow<UiState<GhPull>>(UiState.Loading)
-    val info: StateFlow<UiState<GhPull>> = _info.asStateFlow()
-    private val _comments = MutableStateFlow<UiState<List<GhComment>>>(UiState.Loading)
-    val comments: StateFlow<UiState<List<GhComment>>> = _comments.asStateFlow()
-    private val _files = MutableStateFlow<UiState<List<GhPullFile>>>(UiState.Loading)
-    val files: StateFlow<UiState<List<GhPullFile>>> = _files.asStateFlow()
-    private var filesRequested = false
-
-    val webUrl = "https://github.com/$owner/$name/pull/$number"
-
-    init { load() }
-
-    fun load() {
-        viewModelScope.launch {
-            _info.value = UiState.Loading
-            _info.value = safeCall { gitHub.pull(owner, name, number) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-        loadComments()
-    }
-
-    fun loadComments() {
-        viewModelScope.launch {
-            _comments.value = UiState.Loading
-            _comments.value = safeCall { gitHub.comments(owner, name, number) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
-    }
-
-    fun ensureFiles() {
-        if (!filesRequested) loadFiles()
-    }
-
-    fun loadFiles() {
-        filesRequested = true
-        viewModelScope.launch {
-            _files.value = UiState.Loading
-            _files.value = safeCall { gitHub.pullFiles(owner, name, number) }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { filesRequested = false; UiState.Error(it.toUserMessage()) },
-            )
+    fun clearCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.clearCache()
+            _cacheBytes.value = container.cacheSize()
         }
     }
 }

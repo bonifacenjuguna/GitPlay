@@ -2,58 +2,74 @@
 
 package com.gitplay.app.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.data.ThemeMode
 
 /*
- * GitPlay palette — "paper & moss".
- * Warm paper neutrals (light) / deep green-black ink (dark), one confident accent (moss green),
- * amber reserved for "private". No default Material indigo, no pastel stat cards.
+ * GitPlay palette — "Azure".
+ * Cool paper-white (light) / deep navy ink (dark), one confident blue, a quiet slate secondary.
+ * Amber is reserved for "private", and status colours (open / merged / closed) live in [StatusColors].
  */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0B6B57), onPrimary = Color.White,
-    primaryContainer = Color(0xFFCFEFE4), onPrimaryContainer = Color(0xFF00382C),
-    secondary = Color(0xFF4A635A), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE1EAE5), onSecondaryContainer = Color(0xFF0F2019),
+    primary = Color(0xFF1558D6), onPrimary = Color.White,
+    primaryContainer = Color(0xFFDCE6FF), onPrimaryContainer = Color(0xFF001A4D),
+    inversePrimary = Color(0xFF9DBBFF),
+    secondary = Color(0xFF515F7C), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDDE5F8), onSecondaryContainer = Color(0xFF0D1A33),
     tertiary = Color(0xFF8A5A00), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFE6BA), onTertiaryContainer = Color(0xFF2D1B00),
-    error = Color(0xFFB3261E), onError = Color.White,
-    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
-    background = Color(0xFFFAF9F6), onBackground = Color(0xFF15191A),
-    surface = Color(0xFFFAF9F6), onSurface = Color(0xFF15191A),
-    surfaceVariant = Color(0xFFECEBE6), onSurfaceVariant = Color(0xFF55605C),
-    outline = Color(0xFF8A938E), outlineVariant = Color(0xFFDAD9D2),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF4F3EE),
-    surfaceContainer = Color(0xFFEFEEE8), surfaceContainerHigh = Color(0xFFE9E8E2),
-    surfaceContainerHighest = Color(0xFFE3E2DC),
+    error = Color(0xFFBA1A1A), onError = Color.White,
+    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+    background = Color(0xFFF7F9FF), onBackground = Color(0xFF14181F),
+    surface = Color(0xFFF7F9FF), onSurface = Color(0xFF14181F),
+    surfaceVariant = Color(0xFFE0E6F2), onSurfaceVariant = Color(0xFF444C5B),
+    outline = Color(0xFF747D8E), outlineVariant = Color(0xFFC6CDDB),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF0F4FC),
+    surfaceContainer = Color(0xFFEAEFF9), surfaceContainerHigh = Color(0xFFE4EAF5),
+    surfaceContainerHighest = Color(0xFFDDE4F1),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF5CD6B3), onPrimary = Color(0xFF00382C),
-    primaryContainer = Color(0xFF0F4F40), onPrimaryContainer = Color(0xFFBFF2E2),
-    secondary = Color(0xFFB3CCC2), onSecondary = Color(0xFF1F352D),
-    secondaryContainer = Color(0xFF2E403A), onSecondaryContainer = Color(0xFFCFE9DE),
+    primary = Color(0xFF9DBBFF), onPrimary = Color(0xFF00296E),
+    primaryContainer = Color(0xFF133F9C), onPrimaryContainer = Color(0xFFDCE6FF),
+    inversePrimary = Color(0xFF1558D6),
+    secondary = Color(0xFFB9C6E4), onSecondary = Color(0xFF233049),
+    secondaryContainer = Color(0xFF2F3B54), onSecondaryContainer = Color(0xFFDDE5F8),
     tertiary = Color(0xFFF2BE5E), onTertiary = Color(0xFF3F2A00),
     tertiaryContainer = Color(0xFF5B3F00), onTertiaryContainer = Color(0xFFFFE2B0),
-    error = Color(0xFFF2B8B5), onError = Color(0xFF601410),
-    errorContainer = Color(0xFF8C1D18), onErrorContainer = Color(0xFFF9DEDC),
-    background = Color(0xFF0E1211), onBackground = Color(0xFFE3E8E5),
-    surface = Color(0xFF0E1211), onSurface = Color(0xFFE3E8E5),
-    surfaceVariant = Color(0xFF232B28), onSurfaceVariant = Color(0xFFA4AFAA),
-    outline = Color(0xFF6E7A75), outlineVariant = Color(0xFF2D3733),
-    surfaceContainerLowest = Color(0xFF090D0C), surfaceContainerLow = Color(0xFF131817),
-    surfaceContainer = Color(0xFF171D1B), surfaceContainerHigh = Color(0xFF1E2523),
-    surfaceContainerHighest = Color(0xFF28302D),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+    background = Color(0xFF0B1120), onBackground = Color(0xFFE3E8F3),
+    surface = Color(0xFF0B1120), onSurface = Color(0xFFE3E8F3),
+    surfaceVariant = Color(0xFF232C3F), onSurfaceVariant = Color(0xFFA9B4C9),
+    outline = Color(0xFF727D93), outlineVariant = Color(0xFF283248),
+    surfaceContainerLowest = Color(0xFF070B15), surfaceContainerLow = Color(0xFF0F1626),
+    surfaceContainer = Color(0xFF131B2E), surfaceContainerHigh = Color(0xFF1A2339),
+    surfaceContainerHighest = Color(0xFF232D46),
+)
+
+/** Pure-black variant of the dark scheme for OLED screens. */
+private fun ColorScheme.asPureBlack(): ColorScheme = copy(
+    background = Color.Black, surface = Color.Black,
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080C16),
+    surfaceContainer = Color(0xFF0D1322), surfaceContainerHigh = Color(0xFF141C30),
+    surfaceContainerHighest = Color(0xFF1C2640),
 )
 
 private val GitPlayShapes = Shapes(
@@ -63,6 +79,22 @@ private val GitPlayShapes = Shapes(
     large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
+
+/** Semantic colours for issue / pull request / workflow state. They stay the same in both themes. */
+object StatusColors {
+    val Open = Color(0xFF1F883D)
+    val Merged = Color(0xFF8250DF)
+    val Closed = Color(0xFFCF222E)
+    val Draft = Color(0xFF6E7781)
+    val Pending = Color(0xFFBF8700)
+}
+
+/** Brand gradient used on the home hero, the login screen and the logo tile. */
+fun brandBrush(dark: Boolean): Brush = if (dark) {
+    Brush.linearGradient(listOf(Color(0xFF0E3A91), Color(0xFF1B6BFF)))
+} else {
+    Brush.linearGradient(listOf(Color(0xFF0F46B8), Color(0xFF3B8BFF)))
+}
 
 @Composable
 fun isDarkFor(mode: ThemeMode): Boolean = when (mode) {
@@ -74,10 +106,20 @@ fun isDarkFor(mode: ThemeMode): Boolean = when (mode) {
 @Composable
 fun GitPlayTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = false,
+    pureBlack: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val base = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+    val scheme = if (darkTheme && pureBlack) base.asPureBlack() else base
     MaterialExpressiveTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = scheme,
         motionScheme = MotionScheme.expressive(),
         shapes = GitPlayShapes,
         typography = GitPlayTypography,

@@ -4,18 +4,20 @@ import android.app.Application
 import android.content.Context
 import com.gitplay.app.data.AuthInterceptor
 import com.gitplay.app.data.AuthRepository
+import com.gitplay.app.data.DeepLink
 import com.gitplay.app.data.GitHubApi
 import com.gitplay.app.data.GitHubOAuthApi
 import com.gitplay.app.data.GitHubRepository
-import com.gitplay.app.data.RepoRef
+import com.gitplay.app.data.TokenStore
 import com.gitplay.app.data.UserPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
-import com.gitplay.app.data.TokenStore
 import kotlinx.serialization.json.Json
+import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 class GitPlayApp : Application() {
@@ -32,16 +34,21 @@ class AppContainer(context: Context) {
     val tokenStore = TokenStore(context)
     val prefs = UserPrefs(context)
 
-    /** Set when a github.com repository link is opened with GitPlay; consumed by the navigation host. */
-    val pendingRepo = MutableStateFlow<RepoRef?>(null)
+    /** Set when a github.com link is opened with GitPlay; consumed by the navigation host. */
+    val pendingLink = MutableStateFlow<DeepLink?>(null)
 
     private val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
+        encodeDefaults = false
     }
     private val converter = json.asConverterFactory("application/json".toMediaType())
 
+    /** GitHub answers conditional requests (ETag) for free, so a disk cache saves rate limit and data. */
+    private val httpCache = Cache(File(context.cacheDir, "http"), 24L * 1024 * 1024)
+
     private val apiClient = OkHttpClient.Builder()
+        .cache(httpCache)
         .addInterceptor(AuthInterceptor(tokenStore))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -68,4 +75,12 @@ class AppContainer(context: Context) {
 
     val gitHub = GitHubRepository(api)
     val auth = AuthRepository(oauthApi, tokenStore, context)
+
+    /** Disk size of cached responses, in bytes. */
+    fun cacheSize(): Long = runCatching { httpCache.size() }.getOrDefault(0L)
+
+    /** Wipes cached API responses (used on sign-out and from Settings). Call off the main thread. */
+    fun clearCache() {
+        runCatching { httpCache.evictAll() }
+    }
 }

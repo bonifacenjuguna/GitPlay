@@ -13,22 +13,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,10 +46,77 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.gitplay.app.BuildConfig
-import com.gitplay.app.R
+import com.gitplay.app.ui.PageState
+
+// ---------- Top bars ----------
+
+/** The one top bar used on every pushed screen: back arrow, title (+ optional subtitle) and actions. */
+@Composable
+fun BackTopBar(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        modifier = modifier,
+        title = { TitleBlock(title, subtitle) },
+        navigationIcon = {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        },
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+            scrolledContainerColor = MaterialTheme.colorScheme.background,
+        ),
+    )
+}
+
+/** Top bar for the four main tabs: hamburger on the left opens the navigation drawer. */
+@Composable
+fun MenuTopBar(
+    title: String,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        modifier = modifier,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        navigationIcon = {
+            IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") }
+        },
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+            scrolledContainerColor = MaterialTheme.colorScheme.background,
+        ),
+    )
+}
+
+@Composable
+private fun TitleBlock(title: String, subtitle: String?) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+// ---------- States ----------
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
@@ -61,9 +137,9 @@ fun MessageState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(72.dp)) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(72.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Icon(icon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
@@ -94,20 +170,20 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
 @Composable
 fun EmptyRepositories(modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
-    val url = if (BuildConfig.GITHUB_APP_SLUG.isNotBlank()) {
-        "https://github.com/apps/${BuildConfig.GITHUB_APP_SLUG}/installations/new"
-    } else {
-        "https://github.com/settings/applications"
-    }
     MessageState(
-        icon = painterResource(R.drawable.ic_book),
+        icon = painterResource(Ic.Book),
         title = "No repositories yet",
         message = "GitPlay shows repositories that the GitPlay GitHub App can access. Grant access on GitHub, then pull to refresh.",
         modifier = modifier,
         actionLabel = "Manage repository access",
-        onAction = { uriHandler.openUri(url) },
+        onAction = { uriHandler.openUri(installUrl()) },
     )
 }
+
+/** Where the user grants GitPlay access to repositories. */
+fun installUrl(): String =
+    if (BuildConfig.GITHUB_APP_SLUG.isNotBlank()) "https://github.com/apps/${BuildConfig.GITHUB_APP_SLUG}/installations/new"
+    else "https://github.com/settings/installations"
 
 @Composable
 fun GitPullToRefresh(
@@ -133,14 +209,40 @@ fun GitPullToRefresh(
     )
 }
 
+// ---------- Paging ----------
+
+/** Adds a "loading more" footer to a LazyColumn that triggers [onMore] as soon as it scrolls into view. */
+fun LazyListScope.pagerFooter(state: PageState<*>, onMore: () -> Unit, onRetry: () -> Unit) {
+    if (state.items.isEmpty()) return
+    if (state.error != null) {
+        item(key = "pager-error") {
+            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onRetry) { Text("Try again") }
+            }
+        }
+        return
+    }
+    if (!state.endReached) {
+        item(key = "pager-more-${state.items.size}") {
+            LaunchedEffect(Unit) { onMore() }
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            }
+        }
+    }
+}
+
+// ---------- Small pieces ----------
+
 @Composable
-fun Avatar(url: String, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+fun Avatar(url: String, size: Dp, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = CircleShape) {
     AsyncImage(
-        model = url,
+        model = url.ifBlank { null },
         contentDescription = "Avatar",
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     )
 }
@@ -152,7 +254,7 @@ fun VisibilityBadge(isPrivate: Boolean, modifier: Modifier = Modifier) {
     Surface(shape = MaterialTheme.shapes.small, color = container, modifier = modifier) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             if (isPrivate) Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = content)
-            else Icon(painterResource(R.drawable.ic_public), null, Modifier.size(12.dp), tint = content)
+            else Icon(painterResource(Ic.Public), null, Modifier.size(12.dp), tint = content)
             Spacer(Modifier.size(4.dp))
             Text(if (isPrivate) "Private" else "Public", style = MaterialTheme.typography.labelSmall, color = content)
         }
