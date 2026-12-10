@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.data.DeepLink
+import com.gitplay.app.notify.RunWatcher
 import com.gitplay.app.ui.GitPlayRoot
 import com.gitplay.app.ui.theme.GitPlayTheme
 import com.gitplay.app.ui.theme.isDarkFor
@@ -43,6 +44,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // The user may have allowed notifications (or signed in) while we were away.
+        RunWatcher.sync(applicationContext)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -58,6 +65,14 @@ class MainActivity : ComponentActivity() {
             data.scheme == "gitplay" && data.host == "auth" -> {
                 intent.data = null // consume it so a rotation doesn't process it twice
                 (application as GitPlayApp).container.auth.finishWebLogin(data.getQueryParameter("d"))
+            }
+            data.scheme == "gitplay" && data.host == "run" -> {
+                intent.data = null // opened from a workflow notification: gitplay://run/{owner}/{repo}/{runId}
+                val seg = data.pathSegments
+                val id = seg.getOrNull(2)?.toLongOrNull()
+                if (seg.size >= 3 && id != null) {
+                    (application as GitPlayApp).container.pendingLink.value = DeepLink.Run(seg[0], seg[1], id)
+                }
             }
             data.scheme == "https" && data.host in GITHUB_HOSTS -> {
                 intent.data = null

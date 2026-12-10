@@ -8,6 +8,9 @@ export const dynamic = "force-dynamic";
 // 32 random bytes from the app, base64url without padding = exactly 43 characters.
 const APP_KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 
+// Space separated. Covers repositories, workflows, gists, organizations, profile and repository deletion.
+const DEFAULT_SCOPES = "repo workflow gist read:org user delete_repo";
+
 const STATE_COOKIE = "gitplay_oauth_state";
 const PKCE_COOKIE = "gitplay_pkce_verifier";
 const APP_KEY_COOKIE = "gitplay_app_key";
@@ -40,6 +43,9 @@ export async function GET(request: NextRequest) {
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
+  // GitHub Apps ignore scopes (their permissions are set on the app itself). An OAuth App needs them
+  // to read and write; set GITHUB_OAUTH_SCOPES to override the default.
+  url.searchParams.set("scope", process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_SCOPES);
 
   const res = NextResponse.redirect(url, 302);
   res.headers.set("Cache-Control", "no-store");

@@ -54,7 +54,7 @@ fun StarredScreen(vm: StarredViewModel, actions: Actions) {
     ) { padding ->
         Column(Modifier.padding(padding)) {
             SearchField(query, vm::setQuery, "Filter starred repositories")
-            GitPullToRefresh(isRefreshing = false, onRefresh = vm.repos::refresh, modifier = Modifier.weight(1f)) {
+            GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = vm.repos::reload, modifier = Modifier.weight(1f)) {
                 when {
                     state.loading || !state.loaded -> SkeletonList()
                     state.error != null && state.items.isEmpty() ->

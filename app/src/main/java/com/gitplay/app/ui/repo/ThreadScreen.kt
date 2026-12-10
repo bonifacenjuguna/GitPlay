@@ -25,10 +25,14 @@ import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.ThreadViewModel
 import com.gitplay.app.ui.components.*
 import com.gitplay.app.ui.theme.StatusColors
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import com.gitplay.app.data.model.GhReview
 
 /** An issue or pull request: description, conversation, and (for pull requests) the changed files. */
 @Composable
-fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, actions: Actions) {
+fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, actions: Actions) {
     val issueState by vm.issue.collectAsStateWithLifecycle()
     val pull by vm.pull.collectAsStateWithLifecycle()
     val comments by vm.comments.state.collectAsStateWithLifecycle()
@@ -38,6 +42,12 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, actions: Acti
     val snackbar = remember { SnackbarHostState() }
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
+    val repo by vm.repo.collectAsStateWithLifecycle()
+    val reviews by vm.reviews.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var sheet by remember { mutableStateOf<ThreadSheet?>(null) }
+    var editingComment by remember { mutableStateOf<GhComment?>(null) }
+    var deletingComment by remember { mutableStateOf<GhComment?>(null) }
     val rawBase = "https://raw.githubusercontent.com/$owner/$name/HEAD/"
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -45,6 +55,9 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, actions: Acti
 
     val issue = (issueState as? UiState.Success)?.data
     val isPull = issue?.isPull == true
+    val canWrite = repo?.canWrite == true
+    val isAuthor = me != null && issue?.user?.login.equals(me, ignoreCase = true)
+    val canManage = canWrite || isAuthor
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -82,7 +95,16 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, actions: Acti
                     contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item { ThreadHeader(i, pull, onToggle = vm::toggleOpen, onUser = actions.user) }
+                    item {
+                        ThreadHeader(
+                            issue = i, pull = pull, reviews = reviews, busy = busy,
+                            canManage = canManage, canWrite = canWrite, isAuthor = isAuthor,
+                            onEdit = { sheet = ThreadSheet.EDIT }, onToggle = vm::toggleOpen,
+                            onNotPlanned = vm::closeAsNotPlanned,
+                            onMerge = { sheet = ThreadSheet.MERGE }, onReview = { sheet = ThreadSheet.REVIEW },
+                            onUpdate = vm::updateBranch, onUser = actions.user,
+                        )
+                    }
                     if (i.isPull) {
                         item {
                             PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
@@ -97,10 +119,14 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, actions: Acti
                     }
                     if (tab == 0 || !i.isPull) {
                         item {
-                            Bubble(i.user?.login, i.user?.avatarUrl.orEmpty(), i.createdAt, "Author", onUser = actions.user) {
+                            Bubble(
+                                i.user?.login, i.user?.avatarUrl.orEmpty(), i.createdAt, "Author", onUser = actions.user,
+                                menu = if (canManage) ({ BubbleMenu(onEdit = { sheet = ThreadSheet.EDIT }, onDelete = null) }) else null,
+                            ) {
                                 if (i.body.isNullOrBlank()) {
                                     Text("No description provided.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 } else MarkdownText(i.body, rawBase = rawBase)
+                                if (me != null) ReactionBar(i.reactions, onReact = { vm.react(null, it, me) })
                             }
                         }
                         if (comments.items.isEmpty()) {
@@ -116,7 +142,19 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, actions: Acti
                                 }
                             }
                         }
-                        items(comments.items, key = { it.id }) { c -> CommentBubble(c, rawBase, actions.user) }
+                        items(comments.items, key = { it.id }) { c ->
+                            val mine = me != null && c.user?.login.equals(me, ignoreCase = true)
+                            CommentBubble(
+                                c, rawBase, actions.user,
+                                menu = if (mine || canWrite) ({
+                                    BubbleMenu(
+                                        onEdit = if (mine) ({ editingComment = c }) else null,
+                                        onDelete = { deletingComment = c },
+                                    )
+                                }) else null,
+                                reactions = if (me != null) ({ ReactionBar(c.reactions, onReact = { vm.react(c.id, it, me) }) }) else null,
+                            )
+                        }
                         pagerFooter(comments, vm.comments::loadMore, vm.comments::loadMore)
                     } else {
                         if (files.items.isEmpty()) {
@@ -135,10 +173,55 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, actions: Acti
             }
         }
     }
+
+    when (sheet) {
+        ThreadSheet.EDIT -> issue?.let { EditThreadSheet(vm, it, canTriage = canWrite, onDismiss = { sheet = null }) }
+        ThreadSheet.MERGE -> MergeSheet(vm, repo, pull, onDismiss = { sheet = null })
+        ThreadSheet.REVIEW -> ReviewSheet(vm, onDismiss = { sheet = null })
+        null -> Unit
+    }
+    editingComment?.let { c ->
+        var text by remember(c.id) { mutableStateOf(c.body) }
+        AlertDialog(
+            onDismissRequest = { editingComment = null },
+            title = { Text("Edit comment") },
+            text = { OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp)) },
+            confirmButton = { TextButton(onClick = { vm.editComment(c.id, text) { editingComment = null } }, enabled = text.isNotBlank() && !busy) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editingComment = null }) { Text("Cancel") } },
+        )
+    }
+    deletingComment?.let { c ->
+        AlertDialog(
+            onDismissRequest = { deletingComment = null },
+            title = { Text("Delete this comment?") },
+            text = { Text("This can’t be undone.") },
+            confirmButton = { TextButton(onClick = { vm.deleteComment(c.id); deletingComment = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deletingComment = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private enum class ThreadSheet { EDIT, MERGE, REVIEW }
+
+@Composable
+private fun BubbleMenu(onEdit: (() -> Unit)?, onDelete: (() -> Unit)?) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onEdit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { open = false; onEdit() })
+            if (onDelete != null) DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
+        }
+    }
 }
 
 @Composable
-private fun ThreadHeader(issue: GhIssue, pull: GhPull?, onToggle: () -> Unit, onUser: (String) -> Unit) {
+private fun ThreadHeader(
+    issue: GhIssue, pull: GhPull?, reviews: List<GhReview>, busy: Boolean,
+    canManage: Boolean, canWrite: Boolean, isAuthor: Boolean,
+    onEdit: () -> Unit, onToggle: () -> Unit, onNotPlanned: () -> Unit,
+    onMerge: () -> Unit, onReview: () -> Unit, onUpdate: () -> Unit, onUser: (String) -> Unit,
+) {
     val status = issue.status()
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(issue.title, style = MaterialTheme.typography.titleLarge)
@@ -163,15 +246,71 @@ private fun ThreadHeader(issue: GhIssue, pull: GhPull?, onToggle: () -> Unit, on
                 issue.labels.forEach { LabelChip(it) }
             }
         }
+        if (issue.assignees.isNotEmpty()) {
+            Text(
+                "Assigned to " + issue.assignees.joinToString(", ") { "@${it.login}" },
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (pull != null && issue.isPull) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("${pull.commits} commits", style = MaterialTheme.typography.labelLarge)
                 Text("+${pull.additions}", style = MaterialTheme.typography.labelLarge, color = StatusColors.Open, fontWeight = FontWeight.SemiBold)
                 Text("−${pull.deletions}", style = MaterialTheme.typography.labelLarge, color = StatusColors.Closed, fontWeight = FontWeight.SemiBold)
             }
+            val latest = reviews.filter { it.state == "APPROVED" || it.state == "CHANGES_REQUESTED" }
+                .groupBy { it.user?.login.orEmpty() }.mapValues { it.value.last() }.values
+            if (latest.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    latest.forEach { r ->
+                        val ok = r.state == "APPROVED"
+                        Text(
+                            (if (ok) "✓ " else "✕ ") + "@${r.user?.login.orEmpty()} " + (if (ok) "approved" else "requested changes"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (ok) StatusColors.Open else StatusColors.Closed,
+                        )
+                    }
+                }
+            }
         }
         if (!issue.isMerged) {
-            OutlinedButton(onClick = onToggle) { Text(if (issue.isOpen) "Close ${if (issue.isPull) "pull request" else "issue"}" else "Reopen") }
+            var closeMenu by remember { mutableStateOf(false) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (issue.isPull && issue.isOpen && canWrite && !issue.draft) {
+                    Button(onClick = onMerge, enabled = !busy) { Text("Merge") }
+                }
+                if (canManage) {
+                    OutlinedButton(onClick = onEdit, enabled = !busy) {
+                        Icon(Icons.Default.Edit, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit")
+                    }
+                }
+                if (issue.isPull && issue.isOpen && !isAuthor) {
+                    OutlinedButton(onClick = onReview, enabled = !busy) { Text("Review") }
+                }
+                if (issue.isPull && issue.isOpen && canWrite && pull?.mergeableState == "behind") {
+                    OutlinedButton(onClick = onUpdate, enabled = !busy) { Text("Update branch") }
+                }
+                if (canManage) {
+                    if (issue.isOpen && !issue.isPull) {
+                        Box {
+                            OutlinedButton(onClick = { closeMenu = true }, enabled = !busy) { Text("Close issue") }
+                            DropdownMenu(expanded = closeMenu, onDismissRequest = { closeMenu = false }) {
+                                DropdownMenuItem(text = { Text("Close as completed") }, onClick = { closeMenu = false; onToggle() })
+                                DropdownMenuItem(text = { Text("Close as not planned") }, onClick = { closeMenu = false; onNotPlanned() })
+                            }
+                        }
+                    } else {
+                        OutlinedButton(onClick = onToggle, enabled = !busy) {
+                            Text(if (issue.isOpen) "Close pull request" else "Reopen")
+                        }
+                    }
+                }
+            }
+            if (issue.isPull && issue.draft) {
+                Text("This is a draft. Mark it ready for review on GitHub to merge it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -183,6 +322,7 @@ private fun Bubble(
     createdAt: String?,
     badge: String?,
     onUser: (String) -> Unit,
+    menu: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(shape = androidx.compose.ui.graphics.RectangleShape, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().rowRule()) {
@@ -198,6 +338,7 @@ private fun Bubble(
                     Text(relativeTime(createdAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (badge != null) Tag(badge.uppercase())
+                menu?.invoke()
             }
             content()
         }
@@ -205,7 +346,11 @@ private fun Bubble(
 }
 
 @Composable
-private fun CommentBubble(c: GhComment, rawBase: String, onUser: (String) -> Unit) {
+private fun CommentBubble(
+    c: GhComment, rawBase: String, onUser: (String) -> Unit,
+    menu: (@Composable () -> Unit)? = null,
+    reactions: (@Composable () -> Unit)? = null,
+) {
     val badge = when (c.authorAssociation) {
         "OWNER" -> "Owner"
         "MEMBER" -> "Member"
@@ -213,8 +358,9 @@ private fun CommentBubble(c: GhComment, rawBase: String, onUser: (String) -> Uni
         "CONTRIBUTOR" -> "Contributor"
         else -> null
     }
-    Bubble(c.user?.login, c.user?.avatarUrl.orEmpty(), c.createdAt, badge, onUser) {
+    Bubble(c.user?.login, c.user?.avatarUrl.orEmpty(), c.createdAt, badge, onUser, menu) {
         MarkdownText(c.body, rawBase = rawBase)
+        reactions?.invoke()
     }
 }
 

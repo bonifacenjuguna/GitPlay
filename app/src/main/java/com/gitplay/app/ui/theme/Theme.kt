@@ -58,21 +58,21 @@ private val DarkColors = darkColorScheme(
     tertiaryContainer = Color(0xFF5B3F00), onTertiaryContainer = Color(0xFFFFE2B0),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF0B1120), onBackground = Color(0xFFE3E8F3),
-    surface = Color(0xFF0B1120), onSurface = Color(0xFFE3E8F3),
-    surfaceVariant = Color(0xFF232C3F), onSurfaceVariant = Color(0xFFA9B4C9),
-    outline = Color(0xFF727D93), outlineVariant = Color(0xFF283248),
-    surfaceContainerLowest = Color(0xFF070B15), surfaceContainerLow = Color(0xFF0F1626),
-    surfaceContainer = Color(0xFF131B2E), surfaceContainerHigh = Color(0xFF1A2339),
-    surfaceContainerHighest = Color(0xFF232D46),
+    background = Color(0xFF111216), onBackground = Color(0xFFECEEF4),
+    surface = Color(0xFF111216), onSurface = Color(0xFFECEEF4),
+    surfaceVariant = Color(0xFF2A2D36), onSurfaceVariant = Color(0xFFB4BAC8),
+    outline = Color(0xFF7D8494), outlineVariant = Color(0xFF30333D),
+    surfaceContainerLowest = Color(0xFF0C0D10), surfaceContainerLow = Color(0xF21A1C23),
+    surfaceContainer = Color(0xF21F222A), surfaceContainerHigh = Color(0xF2272A34),
+    surfaceContainerHighest = Color(0xF230343F),
 )
 
-/** Pure-black variant of the dark scheme for OLED screens. */
+/** AMOLED: pure black with smoked glass. */
 private fun ColorScheme.asPureBlack(): ColorScheme = copy(
-    background = Color.Black, surface = Color.Black,
-    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080C16),
-    surfaceContainer = Color(0xFF0D1322), surfaceContainerHigh = Color(0xFF141C30),
-    surfaceContainerHighest = Color(0xFF1C2640),
+    background = Color.Black, surface = Color.Black, outlineVariant = Color(0xFF20242E),
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xF70A0C11),
+    surfaceContainer = Color(0xF70E1117), surfaceContainerHigh = Color(0xF7141820),
+    surfaceContainerHighest = Color(0xF71C212C),
 )
 
 private val GitPlayShapes = Shapes(
@@ -128,6 +128,8 @@ fun GitPlayTheme(
         typography = GitPlayTypography,
     ) {
         // Screens that don't sit inside a Scaffold (e.g. sign-in) would otherwise draw black text on dark backgrounds.
-        Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) { content() }
+        Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) {
+            androidx.compose.runtime.CompositionLocalProvider(com.gitplay.app.ui.components.LocalBase provides scheme.background) { content() }
+        }
     }
 }

@@ -2,6 +2,8 @@
 
 package com.gitplay.app.ui.home
 
+import com.gitplay.app.ui.components.liquidGlass
+import com.gitplay.app.ui.components.rememberAmbient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +28,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.data.UiState
@@ -60,6 +68,7 @@ import com.gitplay.app.ui.components.SectionHeader
 import com.gitplay.app.ui.components.SkeletonList
 import com.gitplay.app.ui.components.StatStrip
 import com.gitplay.app.ui.components.compactCount
+import com.gitplay.app.ui.components.rowRule
 import com.gitplay.app.ui.components.stubRepo
 import com.gitplay.app.ui.theme.brandBrush
 import java.util.Calendar
@@ -86,6 +95,10 @@ fun DashboardScreen(
     val repoState by vm.repos.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
     val recents by vm.prefs.recents.collectAsStateWithLifecycle()
+    val watching by vm.prefs.watchedRuns.collectAsStateWithLifecycle()
+    val finishedRuns by vm.prefs.recentRuns.collectAsStateWithLifecycle()
+    val seenAt by vm.prefs.inboxSeenAt.collectAsStateWithLifecycle()
+    val unreadRuns = remember(finishedRuns, seenAt) { finishedRuns.count { it.at > seenAt } }
     val user = (userState as? UiState.Success)?.data
 
     Column(Modifier.fillMaxSize()) {
@@ -93,7 +106,14 @@ fun DashboardScreen(
             title = "GitPlay",
             onMenu = onMenu,
             actions = {
-                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, "Search GitHub") }
+                IconButton(onClick = actions.inbox) {
+                    BadgedBox(badge = { if (unreadRuns > 0) Badge { Text(if (unreadRuns > 9) "9+" else unreadRuns.toString()) } }) {
+                        Icon(
+                            painterResource(Ic.BellOutline),
+                            if (unreadRuns > 0) "Notifications, $unreadRuns unread" else "Notifications",
+                        )
+                    }
+                }
             },
         )
         GitPullToRefresh(isRefreshing = repoState.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
@@ -106,6 +126,9 @@ fun DashboardScreen(
                     )
                 user == null && repoState.loading -> SkeletonList(rows = 4)
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = navBarClearance())) {
+                    // A real search field (not a bare icon): it reads as "type here", and opens Explore.
+                    item { SearchPill(onClick = onSearch) }
+
                     // Identity header: plain, left-aligned, no gradient slab
                     item {
                         val stars = repoState.repos.sumOf { it.stars }
@@ -127,6 +150,41 @@ fun DashboardScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                        }
+                    }
+
+                    // Runs the user is watching right now
+                    if (watching.isNotEmpty()) {
+                        item { SectionHeader("Running now") }
+                        items(watching, key = { "watch-${it.runId}" }) { w ->
+                            Surface(
+                                onClick = { actions.run(w.owner, w.repo, w.runId) },
+                                shape = androidx.compose.ui.graphics.RectangleShape,
+                                color = Color.Transparent,
+                                modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().rowRule(),
+                            ) {
+                                Row(
+                                    Modifier.padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(w.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            listOfNotNull(
+                                                w.fullName,
+                                                w.branch,
+                                                if (w.jobsTotal > 0) "${w.jobsDone}/${w.jobsTotal} jobs" else null,
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -198,6 +256,31 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchPill(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth().heightIn(min = 52.dp).liquidGlass(CircleShape, 40.dp, rememberAmbient()),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Search repositories and people",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

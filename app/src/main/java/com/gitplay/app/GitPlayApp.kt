@@ -10,6 +10,8 @@ import com.gitplay.app.data.GitHubOAuthApi
 import com.gitplay.app.data.GitHubRepository
 import com.gitplay.app.data.TokenStore
 import com.gitplay.app.data.UserPrefs
+import com.gitplay.app.notify.RunNotifier
+import com.gitplay.app.notify.RunWatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
@@ -27,10 +29,13 @@ class GitPlayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        RunNotifier.ensureChannels(this)
+        RunWatcher.sync(this) // picks the watching back up after a reboot or an app update
     }
 }
 
 class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
     val tokenStore = TokenStore(context)
     val prefs = UserPrefs(context)
 
@@ -73,7 +78,10 @@ class AppContainer(context: Context) {
         .build()
         .create(GitHubOAuthApi::class.java)
 
-    val gitHub = GitHubRepository(api)
+    val gitHub = GitHubRepository(api).also { repo ->
+        // After any write, drop cached reads (GitHub allows caching for 60 s) so edits show up immediately.
+        repo.onWrite = { runCatching { httpCache.evictAll() } }
+    }
     val auth = AuthRepository(oauthApi, tokenStore, context)
 
     /** Disk size of cached responses, in bytes. */

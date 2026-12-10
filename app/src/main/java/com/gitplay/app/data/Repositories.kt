@@ -17,6 +17,7 @@ import com.gitplay.app.data.model.GhContributor
 import com.gitplay.app.data.model.GhFileChange
 import com.gitplay.app.data.model.GhInstallation
 import com.gitplay.app.data.model.GhIssue
+import com.gitplay.app.data.model.GhJob
 import com.gitplay.app.data.model.GhPull
 import com.gitplay.app.data.model.GhRateLimit
 import com.gitplay.app.data.model.GhRelease
@@ -29,11 +30,34 @@ import com.gitplay.app.data.model.NewIssue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import com.gitplay.app.data.model.GhCompare
+import com.gitplay.app.data.model.GhFileWrite
+import com.gitplay.app.data.model.GhGist
+import com.gitplay.app.data.model.GhLabel
+import com.gitplay.app.data.model.GhActor
+import com.gitplay.app.data.model.GhMergeResult
+import com.gitplay.app.data.model.GhReview
+import com.gitplay.app.data.model.GhWorkflow
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -63,17 +87,48 @@ fun Throwable.toUserMessage(): String = when (this) {
     is AuthException -> message ?: "Sign-in failed."
     is UnknownHostException -> "No internet connection."
     is SocketTimeoutException -> "The request timed out. Try again."
-    is HttpException -> when (code()) {
-        401 -> "Your session expired. Sign in again."
-        403 -> "Access denied or rate limit reached."
-        404 -> "Not found."
-        410 -> "This feature is disabled for the repository."
-        422 -> "GitHub couldn’t process that request."
-        else -> "GitHub returned an error (${code()})."
-    }
+    is HttpException -> httpMessage(this)
     is SerializationException -> "Unexpected response from GitHub."
     is IOException -> "Network error. Check your connection."
     else -> message ?: "Something went wrong."
+}
+
+/** GitHub's own explanation of a failed request ("Validation Failed", "Protected branch…"), when it sent one. */
+private fun errorDetail(e: HttpException): String? {
+    val text = runCatching { e.response()?.errorBody()?.source()?.peek()?.readUtf8() }.getOrNull().orEmpty()
+    if (text.isBlank()) return null
+    return runCatching {
+        val root = Json.parseToJsonElement(text).jsonObject
+        val top = root["message"]?.jsonPrimitive?.contentOrNull
+        val inner = (root["errors"] as? JsonArray)?.mapNotNull { el ->
+            when (el) {
+                is JsonPrimitive -> el.contentOrNull
+                is JsonObject -> el["message"]?.jsonPrimitive?.contentOrNull
+                else -> null
+            }
+        }?.firstOrNull()
+        inner ?: top
+    }.getOrNull()?.take(240)
+}
+
+private fun httpMessage(e: HttpException): String {
+    val detail = errorDetail(e)
+    return when (e.code()) {
+        401 -> "Your session expired. Sign in again."
+        403 -> when {
+            detail?.contains("not accessible by integration", ignoreCase = true) == true ->
+                "GitPlay isn’t allowed to do that here. Check the GitHub App’s permissions, make sure it’s installed on this repository, then sign out and back in."
+            detail?.contains("rate limit", ignoreCase = true) == true -> "GitHub rate limit reached. Try again in a few minutes."
+            detail != null -> "Access denied: $detail"
+            else -> "Access denied or rate limit reached."
+        }
+        404 -> "Not found, or GitPlay doesn’t have access to it."
+        405 -> detail ?: "GitHub won’t allow that right now."
+        409 -> detail ?: "Conflict. The file or branch changed on GitHub. Reload and try again."
+        410 -> "This feature is disabled for the repository."
+        422 -> detail ?: "GitHub couldn’t process that request."
+        else -> "GitHub returned an error (${e.code()})."
+    }
 }
 
 private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
@@ -239,6 +294,19 @@ class GitHubRepository(private val api: GitHubApi) {
         return r.runs to r.totalCount
     }
 
+    suspend fun run(owner: String, name: String, runId: Long, fresh: Boolean = false): GhRun =
+        api.getRun(owner, name, runId, if (fresh) "no-cache" else null)
+
+    suspend fun runJobs(owner: String, name: String, runId: Long, fresh: Boolean = false): List<GhJob> =
+        api.getRunJobs(owner, name, runId, cacheControl = if (fresh) "no-cache" else null).jobs
+
+    /** Newest runs of a repository, revalidated against the server (see [GitHubApi.pollRuns]). */
+    suspend fun pollRuns(owner: String, name: String): List<GhRun> = try {
+        api.pollRuns(owner, name).runs
+    } catch (e: HttpException) {
+        if (e.code() == 404) emptyList() else throw e
+    }
+
     // ----- Search -----
 
     suspend fun searchRepos(query: String, sort: String?, page: Int): Pair<List<GhRepo>, Int> {
@@ -255,6 +323,353 @@ class GitHubRepository(private val api: GitHubApi) {
         val r = api.searchCode(query, page = page)
         return r.items to r.totalCount
     }
+
+    /** Called (off the main thread) after every successful write so cached reads can't show stale data. */
+    var onWrite: (() -> Unit)? = null
+
+    private val _writes = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+
+    /** Emits after every successful write, so open screens can refresh what they show. */
+    val writes: SharedFlow<Unit> = _writes.asSharedFlow()
+
+    private suspend fun <T> write(block: suspend () -> T): T {
+        val result = block()
+        withContext(Dispatchers.IO) { runCatching { onWrite?.invoke() } }
+        _writes.tryEmit(Unit)
+        return result
+    }
+
+    private fun ensureOk(r: retrofit2.Response<*>) {
+        if (!r.isSuccessful) throw HttpException(r)
+    }
+
+    // =====================================================================
+    // Writing
+    // =====================================================================
+
+    // ----- Profile -----
+
+    suspend fun updateProfile(
+        name: String, bio: String, company: String, location: String, blog: String, twitter: String,
+    ): GhUser = write {
+        api.updateProfile(
+            buildJsonObject {
+                put("name", name.trim())
+                put("bio", bio.trim())
+                put("company", company.trim())
+                put("location", location.trim())
+                put("blog", blog.trim())
+                put("twitter_username", twitter.trim().removePrefix("@").ifBlank { null })
+            }
+        )
+    }
+
+    // ----- Repositories -----
+
+    /** Creates a repository for the signed-in user, or for [org] when given. */
+    suspend fun createRepo(
+        org: String?,
+        name: String,
+        description: String,
+        isPrivate: Boolean,
+        addReadme: Boolean,
+        gitignore: String?,
+        license: String?,
+    ): GhRepo = write {
+        val body = buildJsonObject {
+            put("name", name.trim())
+            if (description.isNotBlank()) put("description", description.trim())
+            put("private", isPrivate)
+            put("auto_init", addReadme)
+            if (!gitignore.isNullOrBlank()) put("gitignore_template", gitignore)
+            if (!license.isNullOrBlank()) put("license_template", license)
+        }
+        if (org.isNullOrBlank()) api.createUserRepo(body) else api.createOrgRepo(org, body)
+    }
+
+    suspend fun updateRepo(
+        owner: String,
+        name: String,
+        newName: String,
+        description: String,
+        homepage: String,
+        isPrivate: Boolean,
+        hasIssues: Boolean,
+        hasWiki: Boolean,
+        hasProjects: Boolean,
+        defaultBranch: String,
+        archived: Boolean,
+    ): GhRepo = write {
+        api.updateRepo(
+            owner, name,
+            buildJsonObject {
+                put("name", newName.trim())
+                put("description", description.trim())
+                put("homepage", homepage.trim())
+                put("private", isPrivate)
+                put("has_issues", hasIssues)
+                put("has_wiki", hasWiki)
+                put("has_projects", hasProjects)
+                put("default_branch", defaultBranch)
+                put("archived", archived)
+            },
+        )
+    }
+
+    suspend fun setTopics(owner: String, name: String, topics: List<String>) = write {
+        ensureOk(
+            api.setTopics(
+                owner, name,
+                buildJsonObject { putJsonArray("names") { topics.forEach { add(JsonPrimitive(it)) } } },
+            )
+        )
+    }
+
+    suspend fun deleteRepo(owner: String, name: String) = write { ensureOk(api.deleteRepo(owner, name)) }
+
+    suspend fun fork(owner: String, name: String): GhRepo = write { api.forkRepo(owner, name, buildJsonObject { }) }
+
+    suspend fun isWatching(owner: String, name: String): Boolean {
+        val r = api.getSubscription(owner, name)
+        return when (r.code()) {
+            200 -> true
+            404 -> false
+            else -> throw HttpException(r)
+        }
+    }
+
+    suspend fun setWatching(owner: String, name: String, watching: Boolean) = write {
+        if (watching) {
+            ensureOk(api.subscribe(owner, name, buildJsonObject { put("subscribed", true); put("ignored", false) }))
+        } else {
+            ensureOk(api.unsubscribe(owner, name))
+        }
+    }
+
+    // ----- Files -----
+
+    /** Fresh metadata (never cached) including the blob sha required to update or delete a file. */
+    suspend fun fileInfo(owner: String, name: String, path: String, ref: String?) =
+        api.getFileInfo(owner, name, encodePath(path), ref, "no-cache")
+
+    /** Creates a file, or updates it when [sha] (its current blob sha) is given. */
+    suspend fun saveFile(
+        owner: String, name: String, path: String, message: String,
+        content: ByteArray, sha: String?, branch: String?,
+    ): GhFileWrite = write {
+        api.putFile(
+            owner, name, encodePath(path),
+            buildJsonObject {
+                put("message", message)
+                put("content", Base64.encodeToString(content, Base64.NO_WRAP))
+                if (!sha.isNullOrBlank()) put("sha", sha)
+                if (!branch.isNullOrBlank()) put("branch", branch)
+            },
+        )
+    }
+
+    suspend fun removeFile(
+        owner: String, name: String, path: String, message: String, sha: String, branch: String?,
+    ): GhFileWrite = write {
+        api.deleteFile(
+            owner, name, encodePath(path),
+            buildJsonObject {
+                put("message", message)
+                put("sha", sha)
+                if (!branch.isNullOrBlank()) put("branch", branch)
+            },
+        )
+    }
+
+    // ----- Branches -----
+
+    suspend fun createBranch(owner: String, name: String, newBranch: String, from: String) = write {
+        val sha = api.getBranchRef(owner, name, encodePath(from)).obj?.sha
+            ?: throw AuthException("Couldn’t find the branch “$from”.")
+        api.createRef(
+            owner, name,
+            buildJsonObject {
+                put("ref", "refs/heads/${newBranch.trim()}")
+                put("sha", sha)
+            },
+        )
+    }
+
+    suspend fun deleteBranch(owner: String, name: String, branch: String) =
+        write { ensureOk(api.deleteBranch(owner, name, encodePath(branch))) }
+
+    suspend fun compare(owner: String, name: String, base: String, head: String): GhCompare =
+        api.compare(owner, name, "${encodePath(base)}...${encodePath(head)}")
+
+    // ----- Issues & comments -----
+
+    suspend fun updateIssue(
+        owner: String, name: String, number: Int,
+        title: String, body: String, labels: List<String>, assignees: List<String>,
+    ): GhIssue = write {
+        api.updateIssue(
+            owner, name, number,
+            buildJsonObject {
+                put("title", title.trim())
+                put("body", body)
+                putJsonArray("labels") { labels.forEach { add(JsonPrimitive(it)) } }
+                putJsonArray("assignees") { assignees.forEach { add(JsonPrimitive(it)) } }
+            },
+        )
+    }
+
+    suspend fun closeIssue(owner: String, name: String, number: Int, notPlanned: Boolean): GhIssue = write {
+        api.updateIssue(
+            owner, name, number,
+            buildJsonObject {
+                put("state", "closed")
+                put("state_reason", if (notPlanned) "not_planned" else "completed")
+            },
+        )
+    }
+
+    suspend fun editComment(owner: String, name: String, id: Long, body: String): GhComment =
+        write { api.editComment(owner, name, id, buildJsonObject { put("body", body) }) }
+
+    suspend fun deleteComment(owner: String, name: String, id: Long) =
+        write { ensureOk(api.deleteComment(owner, name, id)) }
+
+    suspend fun labels(owner: String, name: String): List<GhLabel> = api.getLabels(owner, name)
+
+    suspend fun assignableUsers(owner: String, name: String): List<GhActor> = api.getAssignees(owner, name)
+
+    /**
+     * Adds [content] (+1, heart, …) to an issue ([target] = "12") or a comment ([target] = "comments/99").
+     * If you already reacted this way, the reaction is removed. Returns true when it is now added.
+     */
+    suspend fun toggleReaction(owner: String, name: String, target: String, content: String, me: String): Boolean {
+        val r = api.addReaction(owner, name, target, buildJsonObject { put("content", content) })
+        if (r.code() == 201) return true
+        if (r.code() != 200) throw HttpException(r)
+        // 200: it already existed, which means it was ours. Take it back.
+        val mine = api.getReactions(owner, name, target, content).firstOrNull { it.user?.login.equals(me, ignoreCase = true) }
+        if (mine != null) ensureOk(api.deleteReaction(owner, name, target, mine.id))
+        return false
+    }
+
+    // ----- Pull requests -----
+
+    suspend fun createPull(
+        owner: String, name: String, title: String, body: String, head: String, base: String, draft: Boolean,
+    ): GhPull = write {
+        api.createPull(
+            owner, name,
+            buildJsonObject {
+                put("title", title.trim())
+                if (body.isNotBlank()) put("body", body)
+                put("head", head)
+                put("base", base)
+                put("draft", draft)
+            },
+        )
+    }
+
+    /** [method] is "merge", "squash" or "rebase". */
+    suspend fun mergePull(
+        owner: String, name: String, number: Int, method: String, title: String?, message: String?,
+    ): GhMergeResult = write {
+        api.mergePull(
+            owner, name, number,
+            buildJsonObject {
+                put("merge_method", method)
+                if (!title.isNullOrBlank()) put("commit_title", title)
+                if (!message.isNullOrBlank()) put("commit_message", message)
+            },
+        )
+    }
+
+    suspend fun updatePullBranch(owner: String, name: String, number: Int) =
+        write { ensureOk(api.updatePullBranch(owner, name, number)) }
+
+    suspend fun reviews(owner: String, name: String, number: Int): List<GhReview> = api.getReviews(owner, name, number)
+
+    /** [event] is APPROVE, REQUEST_CHANGES or COMMENT. */
+    suspend fun submitReview(owner: String, name: String, number: Int, event: String, body: String): GhReview = write {
+        api.submitReview(
+            owner, name, number,
+            buildJsonObject {
+                put("event", event)
+                if (body.isNotBlank()) put("body", body)
+            },
+        )
+    }
+
+    // ----- Actions -----
+
+    suspend fun rerunRun(owner: String, name: String, runId: Long, failedOnly: Boolean) = write {
+        ensureOk(if (failedOnly) api.rerunFailedJobs(owner, name, runId) else api.rerunRun(owner, name, runId))
+    }
+
+    suspend fun cancelRun(owner: String, name: String, runId: Long) = write { ensureOk(api.cancelRun(owner, name, runId)) }
+
+    suspend fun workflows(owner: String, name: String): List<GhWorkflow> =
+        api.getWorkflows(owner, name).workflows.filter { it.state == "active" }
+
+    suspend fun dispatchWorkflow(owner: String, name: String, workflowId: Long, ref: String) = write {
+        ensureOk(api.dispatchWorkflow(owner, name, workflowId, buildJsonObject { put("ref", ref) }))
+    }
+
+    // ----- Releases -----
+
+    suspend fun createRelease(
+        owner: String, name: String, tag: String, target: String?, title: String, notes: String,
+        draft: Boolean, prerelease: Boolean, generateNotes: Boolean,
+    ): GhRelease = write {
+        api.createRelease(
+            owner, name,
+            buildJsonObject {
+                put("tag_name", tag.trim())
+                if (!target.isNullOrBlank()) put("target_commitish", target)
+                if (title.isNotBlank()) put("name", title.trim())
+                if (notes.isNotBlank()) put("body", notes)
+                put("draft", draft)
+                put("prerelease", prerelease)
+                put("generate_release_notes", generateNotes)
+            },
+        )
+    }
+
+    suspend fun deleteRelease(owner: String, name: String, id: Long) = write { ensureOk(api.deleteRelease(owner, name, id)) }
+
+    // ----- Gists -----
+
+    suspend fun gists(page: Int): List<GhGist> = api.getGists(page = page)
+
+    suspend fun gist(id: String): GhGist = api.getGist(id)
+
+    suspend fun createGist(description: String, isPublic: Boolean, files: Map<String, String>): GhGist = write {
+        api.createGist(
+            buildJsonObject {
+                put("description", description.trim())
+                put("public", isPublic)
+                putJsonObject("files") {
+                    files.forEach { (fileName, content) -> putJsonObject(fileName) { put("content", content) } }
+                }
+            }
+        )
+    }
+
+    /** [edits]: file name → new content, or null to delete that file. */
+    suspend fun updateGist(id: String, description: String, edits: Map<String, String?>): GhGist = write {
+        api.updateGist(
+            id,
+            buildJsonObject {
+                put("description", description.trim())
+                putJsonObject("files") {
+                    edits.forEach { (fileName, content) ->
+                        if (content == null) put(fileName, JsonNull) else putJsonObject(fileName) { put("content", content) }
+                    }
+                }
+            },
+        )
+    }
+
+    suspend fun deleteGist(id: String) = write { ensureOk(api.deleteGist(id)) }
 
     private fun encodePath(path: String) = path.split('/').joinToString("/") { Uri.encode(it) }
 
@@ -322,7 +737,7 @@ class AuthRepository(
             throw AuthException("GitHub client ID is missing. Add GITHUB_CLIENT_ID to local.properties.")
         }
         return try {
-            api.requestDeviceCode(BuildConfig.GITHUB_CLIENT_ID)
+            api.requestDeviceCode(BuildConfig.GITHUB_CLIENT_ID, BuildConfig.GITHUB_SCOPES.ifBlank { null })
         } catch (e: HttpException) {
             val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull().orEmpty().take(300)
             throw AuthException("GitHub returned ${e.code()}: $body")

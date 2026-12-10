@@ -1,6 +1,8 @@
 package com.gitplay.app.data
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +20,8 @@ sealed interface DeepLink {
     data class User(val login: String) : DeepLink
     data class Thread(val owner: String, val name: String, val number: Int) : DeepLink
     data class Commit(val owner: String, val name: String, val sha: String) : DeepLink
+    /** A workflow run, opened from a notification. */
+    data class Run(val owner: String, val name: String, val runId: Long) : DeepLink
 }
 
 /** Small on-device preferences: appearance, reading options, recent repositories and search history. */
@@ -91,6 +95,290 @@ class UserPrefs(context: Context) {
         _startTab.value = tab
     }
 
+    // ----- Workflow notifications -----
+
+    private val notifyLock = Any()
+
+    /** Master switch. When off, nothing is polled and nothing is posted. */
+    private val _notifyEnabled = MutableStateFlow(sp.getBoolean(KEY_NOTIFY, true))
+    val notificationsEnabled: StateFlow<Boolean> = _notifyEnabled.asStateFlow()
+    fun setNotificationsEnabled(on: Boolean) {
+        sp.edit().putBoolean(KEY_NOTIFY, on).apply()
+        _notifyEnabled.value = on
+    }
+
+    private val _watched = MutableStateFlow(readWatched())
+    /** Unfinished runs being watched, oldest first. */
+    val watchedRuns: StateFlow<List<WatchedRun>> = _watched.asStateFlow()
+
+    fun watch(run: WatchedRun) = synchronized(notifyLock) {
+        commitWatched(_watched.value.filterNot { it.runId == run.runId } + run)
+    }
+
+    fun unwatch(runId: Long) = synchronized(notifyLock) {
+        commitWatched(_watched.value.filterNot { it.runId == runId })
+    }
+
+    fun updateWatched(runId: Long, transform: (WatchedRun) -> WatchedRun) = synchronized(notifyLock) {
+        commitWatched(_watched.value.map { if (it.runId == runId) transform(it) else it })
+    }
+
+    fun clearWatched() = synchronized(notifyLock) { commitWatched(emptyList()) }
+
+    private fun commitWatched(list: List<WatchedRun>) {
+        _watched.value = list
+        sp.edit().putString(KEY_WATCHED, JSONArray().also { arr -> list.forEach { arr.put(it.toJson()) } }.toString()).apply()
+        if (list.isEmpty()) liveDismissed = false
+    }
+
+    private fun readWatched(): List<WatchedRun> = runCatching {
+        val arr = JSONArray(sp.getString(KEY_WATCHED, "[]"))
+        (0 until arr.length()).mapNotNull { runCatching { arr.getJSONObject(it).toWatched() }.getOrNull() }
+    }.getOrDefault(emptyList())
+
+    private val _notifyRepos = MutableStateFlow(readRepoMap())
+    /** Repositories switched on with "Notify me for this repo": lower-case "owner/name" to the time it was switched on. */
+    val notifyRepos: StateFlow<Map<String, Long>> = _notifyRepos.asStateFlow()
+
+    fun setRepoNotify(fullName: String, on: Boolean) {
+        synchronized(notifyLock) {
+            val key = fullName.lowercase()
+            val next = if (on) _notifyRepos.value + (key to System.currentTimeMillis()) else _notifyRepos.value - key
+            _notifyRepos.value = next
+            sp.edit().putString(KEY_NOTIFY_REPOS, next.entries.joinToString("\n") { "${it.key}|${it.value}" }).apply()
+            if (!on) { // runs that only a repository switch was watching go with it
+                commitWatched(_watched.value.filterNot { it.auto && it.fullName.equals(fullName, true) })
+            }
+        }
+    }
+
+    private fun readRepoMap(): Map<String, Long> = readList(KEY_NOTIFY_REPOS).mapNotNull {
+        val i = it.lastIndexOf('|')
+        if (i <= 0) null else it.substring(0, i) to (it.substring(i + 1).toLongOrNull() ?: 0L)
+    }.toMap()
+
+    private val _scope = MutableStateFlow(
+        runCatching { RepoScope.valueOf(sp.getString(KEY_SCOPE, null) ?: "OFF") }.getOrDefault(RepoScope.OFF)
+    )
+    /** "Notify me for every repository" with a limit: only the user's own, or everything they can access. */
+    val repoScope: StateFlow<RepoScope> = _scope.asStateFlow()
+    /** When the scope was switched on; only runs created after this notify, like a single repository switch. */
+    var scopeSince: Long
+        get() = sp.getLong(KEY_SCOPE_SINCE, 0L)
+        private set(value) { sp.edit().putLong(KEY_SCOPE_SINCE, value).apply() }
+
+    fun setRepoScope(scope: RepoScope) {
+        if (scope != RepoScope.OFF && _scope.value == RepoScope.OFF) scopeSince = System.currentTimeMillis()
+        sp.edit().putString(KEY_SCOPE, scope.name).apply()
+        _scope.value = scope
+        if (scope == RepoScope.OFF) synchronized(notifyLock) { commitWatched(_watched.value.filterNot { it.auto && it.fullName.lowercase() !in _notifyRepos.value }) }
+    }
+
+    private val _muted = MutableStateFlow(readList(KEY_MUTED).toSet())
+    /** Repositories excluded from the scope (lower-case "owner/name"). */
+    val mutedRepos: StateFlow<Set<String>> = _muted.asStateFlow()
+
+    fun muteRepo(fullName: String) {
+        synchronized(notifyLock) {
+            val next = _muted.value + fullName.lowercase()
+            _muted.value = next
+            writeList(KEY_MUTED, next.toList())
+        }
+    }
+
+    fun unmuteRepo(fullName: String) {
+        synchronized(notifyLock) {
+            val next = _muted.value - fullName.lowercase()
+            _muted.value = next
+            writeList(KEY_MUTED, next.toList())
+        }
+    }
+
+    /** Does a repository currently notify, either switched on by itself or through the scope? */
+    fun notifiesRepo(owner: String, repo: String): Boolean {
+        val key = "$owner/$repo".lowercase()
+        if (key in _muted.value) return false
+        if (key in _notifyRepos.value) return true
+        return when (_scope.value) {
+            RepoScope.OFF -> false
+            RepoScope.ALL -> true
+            RepoScope.MINE -> owner.equals(myLogin, ignoreCase = true)
+        }
+    }
+
+    /** One tap to stop everything: watched runs, repository switches, the scope and the mute list. */
+    fun stopAllWatching() {
+        synchronized(notifyLock) {
+            commitWatched(emptyList())
+            _notifyRepos.value = emptyMap()
+            sp.edit().remove(KEY_NOTIFY_REPOS).apply()
+        }
+        _scope.value = RepoScope.OFF
+        sp.edit().putString(KEY_SCOPE, RepoScope.OFF.name).apply()
+        synchronized(notifyLock) { _muted.value = emptySet(); writeList(KEY_MUTED, emptyList()) }
+    }
+
+    private val _notifyFilter = MutableStateFlow(
+        NotifyFilter(
+            succeeded = sp.getBoolean(KEY_ON_SUCCESS, true),
+            failed = sp.getBoolean(KEY_ON_FAILURE, true),
+            cancelled = sp.getBoolean(KEY_ON_CANCEL, false),
+            onlyMine = sp.getBoolean(KEY_ONLY_MINE, false),
+        )
+    )
+    val notifyFilter: StateFlow<NotifyFilter> = _notifyFilter.asStateFlow()
+    fun setNotifyFilter(filter: NotifyFilter) {
+        sp.edit()
+            .putBoolean(KEY_ON_SUCCESS, filter.succeeded)
+            .putBoolean(KEY_ON_FAILURE, filter.failed)
+            .putBoolean(KEY_ON_CANCEL, filter.cancelled)
+            .putBoolean(KEY_ONLY_MINE, filter.onlyMine)
+            .apply()
+        _notifyFilter.value = filter
+    }
+
+    private val _quiet = MutableStateFlow(
+        QuietHours(
+            enabled = sp.getBoolean(KEY_QUIET_ON, false),
+            startMinute = sp.getInt(KEY_QUIET_START, 22 * 60),
+            endMinute = sp.getInt(KEY_QUIET_END, 7 * 60),
+        )
+    )
+    val quietHours: StateFlow<QuietHours> = _quiet.asStateFlow()
+    fun setQuietHours(q: QuietHours) {
+        sp.edit().putBoolean(KEY_QUIET_ON, q.enabled).putInt(KEY_QUIET_START, q.startMinute).putInt(KEY_QUIET_END, q.endMinute).apply()
+        _quiet.value = q
+    }
+
+    private val _liveProgress = MutableStateFlow(sp.getBoolean(KEY_LIVE, true))
+    /** Show a quiet, ongoing notification with job progress while watched runs are in progress. */
+    val liveProgress: StateFlow<Boolean> = _liveProgress.asStateFlow()
+    fun setLiveProgress(on: Boolean) {
+        sp.edit().putBoolean(KEY_LIVE, on).apply()
+        _liveProgress.value = on
+    }
+
+    /** True once the user swiped the live notification away; it stays away until the next batch of watches. */
+    var liveDismissed: Boolean
+        get() = sp.getBoolean(KEY_LIVE_DISMISSED, false)
+        set(value) { sp.edit().putBoolean(KEY_LIVE_DISMISSED, value).apply() }
+
+    private val _frequency = MutableStateFlow(
+        runCatching { CheckFrequency.valueOf(sp.getString(KEY_FREQUENCY, null) ?: "FAST") }.getOrDefault(CheckFrequency.FAST)
+    )
+    val checkFrequency: StateFlow<CheckFrequency> = _frequency.asStateFlow()
+    fun setCheckFrequency(f: CheckFrequency) {
+        sp.edit().putString(KEY_FREQUENCY, f.name).apply()
+        _frequency.value = f
+    }
+
+    /** Set after we explained, once, that Android is blocking notifications. Cleared when they work again. */
+    var notifyBlockExplained: Boolean
+        get() = sp.getBoolean(KEY_BLOCK_EXPLAINED, false)
+        set(value) { sp.edit().putBoolean(KEY_BLOCK_EXPLAINED, value).apply() }
+
+    /** The signed-in user's login, remembered so "only runs I trigger" needs no extra request per check. */
+    var myLogin: String?
+        get() = sp.getString(KEY_MY_LOGIN, null)
+        set(value) { sp.edit().putString(KEY_MY_LOGIN, value).apply() }
+
+    private var notified: List<String> = readList(KEY_NOTIFIED)
+
+    /** Records that a run (id#attempt) has been dealt with. Returns false if it already was: never notify twice. */
+    fun markNotified(key: String): Boolean = synchronized(notifyLock) {
+        if (key in notified) return false
+        notified = (notified + key).takeLast(MAX_NOTIFIED)
+        writeList(KEY_NOTIFIED, notified)
+        true
+    }
+
+    fun hasNotified(key: String): Boolean = synchronized(notifyLock) { key in notified }
+
+    private val _inboxSeen = MutableStateFlow(
+        sp.getLong(KEY_INBOX_SEEN, -1L).let {
+            // First launch with the inbox: start from now so old items don't all show up as unread.
+            if (it >= 0) it else System.currentTimeMillis().also { now -> sp.edit().putLong(KEY_INBOX_SEEN, now).apply() }
+        }
+    )
+    /** Everything in the notifications inbox newer than this is "unread". */
+    val inboxSeenAt: StateFlow<Long> = _inboxSeen.asStateFlow()
+    fun markInboxSeen() {
+        val now = System.currentTimeMillis()
+        sp.edit().putLong(KEY_INBOX_SEEN, now).apply()
+        _inboxSeen.value = now
+    }
+
+    private val _recentRuns = MutableStateFlow(readFinished())
+    /** Runs GitPlay recently notified about, newest first. */
+    val recentRuns: StateFlow<List<FinishedRun>> = _recentRuns.asStateFlow()
+
+    fun addRecentRun(run: FinishedRun) = synchronized(notifyLock) {
+        val next = (listOf(run) + _recentRuns.value.filterNot { it.runId == run.runId }).take(MAX_FINISHED)
+        _recentRuns.value = next
+        sp.edit().putString(KEY_FINISHED, JSONArray().also { arr -> next.forEach { arr.put(it.toJson()) } }.toString()).apply()
+    }
+
+    fun clearRecentRuns() = synchronized(notifyLock) {
+        _recentRuns.value = emptyList()
+        sp.edit().remove(KEY_FINISHED).apply()
+    }
+
+    private fun readFinished(): List<FinishedRun> = runCatching {
+        val arr = JSONArray(sp.getString(KEY_FINISHED, "[]"))
+        (0 until arr.length()).mapNotNull { runCatching { arr.getJSONObject(it).toFinished() }.getOrNull() }
+    }.getOrDefault(emptyList())
+
+    private val _requestLog = MutableStateFlow(readList(KEY_REQUEST_LOG).mapNotNull { it.toLongOrNull() })
+    /** When the background watcher asked GitHub something (epoch millis, last hour only). Feeds the Usage panel. */
+    val watchRequests: StateFlow<List<Long>> = _requestLog.asStateFlow()
+
+    fun recordWatchRequests(count: Int) {
+        if (count <= 0) return
+        synchronized(notifyLock) {
+            val now = System.currentTimeMillis()
+            val next = (_requestLog.value.filter { it > now - 3_600_000L } + List(count) { now }).takeLast(MAX_REQUEST_LOG)
+            _requestLog.value = next
+            writeList(KEY_REQUEST_LOG, next.map { it.toString() })
+        }
+    }
+
+    /** Drops everything tied to the signed-in account. Appearance-style notification settings stay. */
+    private fun clearWatching() = synchronized(notifyLock) {
+        commitWatched(emptyList())
+        _notifyRepos.value = emptyMap()
+        _recentRuns.value = emptyList()
+        _requestLog.value = emptyList()
+        notified = emptyList()
+        sp.edit()
+            .remove(KEY_NOTIFY_REPOS).remove(KEY_FINISHED).remove(KEY_REQUEST_LOG).remove(KEY_NOTIFIED)
+            .remove(KEY_MY_LOGIN).remove(KEY_BLOCK_EXPLAINED).remove(KEY_LIVE_DISMISSED)
+            .remove(KEY_SCOPE).remove(KEY_SCOPE_SINCE).remove(KEY_MUTED)
+            .apply()
+        _scope.value = RepoScope.OFF
+        _muted.value = emptySet()
+    }
+
+    private fun WatchedRun.toJson() = JSONObject()
+        .put("id", runId).put("o", owner).put("r", repo).put("w", workflow).put("t", title).put("n", runNumber)
+        .put("a", attempt).put("b", branch ?: JSONObject.NULL).put("s", status).put("u", auto).put("at", addedAt)
+        .put("jd", jobsDone).put("jt", jobsTotal)
+
+    private fun JSONObject.toWatched() = WatchedRun(
+        runId = getLong("id"), owner = getString("o"), repo = getString("r"), workflow = optString("w"),
+        title = optString("t"), runNumber = optInt("n"), attempt = optInt("a", 1),
+        branch = if (isNull("b")) null else getString("b"), status = optString("s", "queued"),
+        auto = optBoolean("u"), addedAt = optLong("at"), jobsDone = optInt("jd", -1), jobsTotal = optInt("jt", -1),
+    )
+
+    private fun FinishedRun.toJson() = JSONObject()
+        .put("o", owner).put("r", repo).put("id", runId).put("l", label).put("c", conclusion)
+        .put("b", branch ?: JSONObject.NULL).put("at", at)
+
+    private fun JSONObject.toFinished() = FinishedRun(
+        owner = getString("o"), repo = getString("r"), runId = getLong("id"), label = optString("l"),
+        conclusion = optString("c"), branch = if (isNull("b")) null else getString("b"), at = optLong("at"),
+    )
+
     // ----- History -----
 
     private val _recents = MutableStateFlow(readList(KEY_RECENTS))
@@ -134,6 +422,7 @@ class UserPrefs(context: Context) {
     fun clearPersonal() {
         clearRecents()
         clearSearches()
+        clearWatching()
         sp.edit().remove(KEY_INSTALL_PROMPTED).apply() // the next sign-in asks for repository access again
     }
 
@@ -165,6 +454,31 @@ class UserPrefs(context: Context) {
         private const val KEY_START = "start_tab"
         private const val KEY_RECENTS = "recents"
         private const val KEY_SEARCHES = "searches"
+        private const val KEY_NOTIFY = "notify"
+        private const val KEY_WATCHED = "watched_runs"
+        private const val KEY_NOTIFY_REPOS = "notify_repos"
+        private const val KEY_ON_SUCCESS = "notify_success"
+        private const val KEY_ON_FAILURE = "notify_failure"
+        private const val KEY_ON_CANCEL = "notify_cancel"
+        private const val KEY_ONLY_MINE = "notify_mine"
+        private const val KEY_QUIET_ON = "quiet_on"
+        private const val KEY_QUIET_START = "quiet_start"
+        private const val KEY_QUIET_END = "quiet_end"
+        private const val KEY_LIVE = "notify_live"
+        private const val KEY_LIVE_DISMISSED = "notify_live_dismissed"
+        private const val KEY_FREQUENCY = "notify_frequency"
+        private const val KEY_BLOCK_EXPLAINED = "notify_block_explained"
+        private const val KEY_MY_LOGIN = "my_login"
+        private const val KEY_NOTIFIED = "notified_runs"
+        private const val KEY_FINISHED = "finished_runs"
+        private const val KEY_SCOPE = "notify_scope"
+        private const val KEY_SCOPE_SINCE = "notify_scope_since"
+        private const val KEY_MUTED = "notify_muted"
+        private const val KEY_INBOX_SEEN = "inbox_seen"
+        private const val KEY_REQUEST_LOG = "watch_requests"
+        private const val MAX_NOTIFIED = 300
+        private const val MAX_FINISHED = 30
+        private const val MAX_REQUEST_LOG = 600
         private const val MAX_RECENTS = 10
         private const val MAX_SEARCHES = 8
     }

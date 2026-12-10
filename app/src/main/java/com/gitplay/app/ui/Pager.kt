@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 data class PageState<T>(
     val items: List<T> = emptyList(),
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val loaded: Boolean = false,
     val endReached: Boolean = false,
@@ -49,9 +50,17 @@ class Pager<T>(
         launchFetch(reset = true)
     }
 
+    /** Pull to refresh: keeps what is on screen until the new first page arrives. */
+    fun reload() {
+        if (!_state.value.loaded) return refresh()
+        job?.cancel()
+        _state.update { it.copy(refreshing = true, loading = false, loadingMore = false, error = null) }
+        launchFetch(reset = true)
+    }
+
     fun loadMore() {
         val s = _state.value
-        if (!s.loaded || s.loading || s.loadingMore || s.endReached) return
+        if (!s.loaded || s.loading || s.loadingMore || s.refreshing || s.endReached) return
         _state.update { it.copy(loadingMore = true, error = null) }
         launchFetch(reset = false)
     }
@@ -68,7 +77,7 @@ class Pager<T>(
     }
 
     private fun launchFetch(reset: Boolean) {
-        val requested = page
+        val requested = if (reset) 1 else page
         job = scope.launch {
             try {
                 val (items, total) = fetch(requested)
@@ -77,6 +86,7 @@ class Pager<T>(
                     it.copy(
                         items = if (reset) items else it.items + items,
                         loading = false,
+                        refreshing = false,
                         loadingMore = false,
                         loaded = true,
                         error = null,
@@ -88,7 +98,7 @@ class Pager<T>(
                 throw e
             } catch (e: Throwable) {
                 _state.update {
-                    it.copy(loading = false, loadingMore = false, loaded = true, error = e.toUserMessage())
+                    it.copy(loading = false, refreshing = false, loadingMore = false, loaded = true, error = e.toUserMessage())
                 }
             }
         }

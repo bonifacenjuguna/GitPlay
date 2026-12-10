@@ -18,6 +18,7 @@ data class GhUser(
     val location: String? = null,
     val blog: String? = null,
     val email: String? = null,
+    @SerialName("twitter_username") val twitter: String? = null,
     @SerialName("html_url") val htmlUrl: String = "",
     val type: String = "User",
     @SerialName("public_repos") val publicRepos: Int = 0,
@@ -73,6 +74,26 @@ data class GhRepo(
     val topics: List<String> = emptyList(),
     val license: GhLicense? = null,
     val owner: GhOwner,
+    @SerialName("has_wiki") val hasWiki: Boolean = true,
+    @SerialName("has_projects") val hasProjects: Boolean = true,
+    @SerialName("allow_merge_commit") val allowMergeCommit: Boolean = true,
+    @SerialName("allow_squash_merge") val allowSquashMerge: Boolean = true,
+    @SerialName("allow_rebase_merge") val allowRebaseMerge: Boolean = true,
+    @SerialName("delete_branch_on_merge") val deleteBranchOnMerge: Boolean = false,
+    val permissions: GhPermissions? = null,
+) {
+    /** What the signed-in user may do here. Unknown (null) is treated as allowed: GitHub rejects it if not. */
+    val canWrite: Boolean get() = permissions?.let { it.push || it.admin || it.maintain } ?: true
+    val canAdmin: Boolean get() = permissions?.admin ?: false
+}
+
+@Serializable
+data class GhPermissions(
+    val admin: Boolean = false,
+    val maintain: Boolean = false,
+    val push: Boolean = false,
+    val triage: Boolean = false,
+    val pull: Boolean = false,
 )
 
 @Serializable
@@ -81,6 +102,7 @@ data class GhContent(
     val path: String,
     val type: String,
     val size: Long = 0,
+    val sha: String = "",
 )
 
 /** Result of opening a file: text, an image, or neither (binary). */
@@ -159,7 +181,7 @@ data class GhCommitFull(
 // ---------- Issues & pull requests ----------
 
 @Serializable
-data class GhLabel(val name: String = "", val color: String = "8B8B9A")
+data class GhLabel(val name: String = "", val color: String = "8B8B9A", val description: String? = null)
 
 @Serializable
 data class GhPullMarker(@SerialName("merged_at") val mergedAt: String? = null)
@@ -182,6 +204,9 @@ data class GhIssue(
     @SerialName("html_url") val htmlUrl: String = "",
     @SerialName("repository_url") val repositoryUrl: String? = null,
     @SerialName("pull_request") val pullRequest: GhPullMarker? = null,
+    val assignees: List<GhActor> = emptyList(),
+    val reactions: GhReactions? = null,
+    @SerialName("state_reason") val stateReason: String? = null,
 ) {
     val isPull: Boolean get() = pullRequest != null
     val isMerged: Boolean get() = pullRequest?.mergedAt != null
@@ -200,10 +225,20 @@ data class GhComment(
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("author_association") val authorAssociation: String? = null,
     @SerialName("html_url") val htmlUrl: String = "",
+    @SerialName("updated_at") val updatedAt: String? = null,
+    val reactions: GhReactions? = null,
 )
 
 @Serializable
-data class GhRef(val ref: String = "", val label: String? = null)
+data class GhRefRepo(@SerialName("full_name") val fullName: String = "")
+
+@Serializable
+data class GhRef(
+    val ref: String = "",
+    val label: String? = null,
+    val sha: String? = null,
+    val repo: GhRefRepo? = null,
+)
 
 @Serializable
 data class GhPull(
@@ -221,6 +256,8 @@ data class GhPull(
     val commits: Int = 0,
     @SerialName("review_comments") val reviewComments: Int = 0,
     @SerialName("mergeable_state") val mergeableState: String? = null,
+    val mergeable: Boolean? = null,
+    val body: String? = null,
 ) {
     val isMerged: Boolean get() = merged || mergedAt != null
 }
@@ -296,9 +333,40 @@ data class GhRun(
     @SerialName("head_branch") val headBranch: String? = null,
     val event: String = "",
     @SerialName("run_number") val runNumber: Int = 0,
+    @SerialName("run_attempt") val runAttempt: Int = 1,
     @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("run_started_at") val runStartedAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("html_url") val htmlUrl: String = "",
     val actor: GhActor? = null,
+)
+
+@Serializable
+data class GhStep(
+    val name: String = "",
+    val status: String? = null,
+    val conclusion: String? = null,
+    val number: Int = 0,
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("completed_at") val completedAt: String? = null,
+)
+
+@Serializable
+data class GhJob(
+    val id: Long = 0,
+    val name: String = "",
+    val status: String? = null,
+    val conclusion: String? = null,
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val steps: List<GhStep> = emptyList(),
+)
+
+@Serializable
+data class GhJobs(
+    @SerialName("total_count") val totalCount: Int = 0,
+    val jobs: List<GhJob> = emptyList(),
 )
 
 @Serializable
@@ -359,3 +427,138 @@ data class GhInstallations(
     @SerialName("total_count") val totalCount: Int = 0,
     val installations: List<GhInstallation> = emptyList(),
 )
+
+
+// ---------- Write support ----------
+
+@Serializable
+data class GhReactions(
+    @SerialName("total_count") val total: Int = 0,
+    @SerialName("+1") val plusOne: Int = 0,
+    @SerialName("-1") val minusOne: Int = 0,
+    val laugh: Int = 0,
+    val hooray: Int = 0,
+    val confused: Int = 0,
+    val heart: Int = 0,
+    val rocket: Int = 0,
+    val eyes: Int = 0,
+) {
+    fun count(content: String): Int = when (content) {
+        "+1" -> plusOne
+        "-1" -> minusOne
+        "laugh" -> laugh
+        "hooray" -> hooray
+        "confused" -> confused
+        "heart" -> heart
+        "rocket" -> rocket
+        "eyes" -> eyes
+        else -> 0
+    }
+
+    fun adjusted(content: String, delta: Int): GhReactions = when (content) {
+        "+1" -> copy(plusOne = (plusOne + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        "-1" -> copy(minusOne = (minusOne + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        "laugh" -> copy(laugh = (laugh + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        "hooray" -> copy(hooray = (hooray + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        "confused" -> copy(confused = (confused + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        "heart" -> copy(heart = (heart + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        "rocket" -> copy(rocket = (rocket + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        "eyes" -> copy(eyes = (eyes + delta).coerceAtLeast(0), total = (total + delta).coerceAtLeast(0))
+        else -> this
+    }
+}
+
+@Serializable
+data class GhReaction(
+    val id: Long = 0,
+    val content: String = "",
+    val user: GhActor? = null,
+)
+
+@Serializable
+data class GhCommitRef(
+    val sha: String = "",
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+/** What GitHub returns after creating, updating or deleting a file. */
+@Serializable
+data class GhFileWrite(
+    val content: GhContent? = null,
+    val commit: GhCommitRef? = null,
+)
+
+@Serializable
+data class GhGitObject(val sha: String = "")
+
+@Serializable
+data class GhGitRef(
+    val ref: String = "",
+    @SerialName("object") val obj: GhGitObject? = null,
+)
+
+@Serializable
+data class GhCompare(
+    val status: String = "",
+    @SerialName("ahead_by") val aheadBy: Int = 0,
+    @SerialName("behind_by") val behindBy: Int = 0,
+    @SerialName("total_commits") val totalCommits: Int = 0,
+    val files: List<GhFileChange> = emptyList(),
+)
+
+@Serializable
+data class GhReview(
+    val id: Long = 0,
+    val user: GhActor? = null,
+    val body: String? = null,
+    /** APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING. */
+    val state: String = "",
+    @SerialName("submitted_at") val submittedAt: String? = null,
+)
+
+@Serializable
+data class GhMergeResult(
+    val merged: Boolean = false,
+    val message: String? = null,
+    val sha: String? = null,
+)
+
+@Serializable
+data class GhWorkflow(
+    val id: Long = 0,
+    val name: String = "",
+    val path: String = "",
+    val state: String = "active",
+)
+
+@Serializable
+data class GhWorkflows(
+    @SerialName("total_count") val totalCount: Int = 0,
+    val workflows: List<GhWorkflow> = emptyList(),
+)
+
+@Serializable
+data class GhGistFile(
+    val filename: String = "",
+    val language: String? = null,
+    val size: Long = 0,
+    val content: String? = null,
+    val truncated: Boolean = false,
+    @SerialName("raw_url") val rawUrl: String = "",
+)
+
+@Serializable
+data class GhGist(
+    val id: String = "",
+    val description: String? = null,
+    @SerialName("public") val isPublic: Boolean = true,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val files: Map<String, GhGistFile> = emptyMap(),
+    val owner: GhActor? = null,
+    val comments: Int = 0,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+) {
+    val title: String
+        get() = description?.takeIf { it.isNotBlank() } ?: files.keys.firstOrNull() ?: "Untitled gist"
+}

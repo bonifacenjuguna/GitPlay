@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +98,11 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
                 subtitle = if (user?.name != null) "@${vm.login}" else null,
                 onBack = actions.back,
                 actions = {
+                    if (user != null && vm.isMe) {
+                        IconButton(onClick = actions.editProfile) {
+                            Icon(androidx.compose.material.icons.Icons.Default.Edit, "Edit profile")
+                        }
+                    }
                     if (user != null) {
                         IconButton(onClick = { shareText(context, "https://github.com/${user.login}") }) {
                             Icon(painterResource(Ic.Link), "Share profile")

@@ -23,11 +23,14 @@ android {
         applicationId = "com.gitplay.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.1.0-beta"
 
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${config("GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${config("GITHUB_APP_SLUG")}\"")
+        // Only used for the device-flow fallback. GitHub Apps ignore scopes (their permissions come from the app's settings);
+        // an OAuth App needs them. Space separated, e.g. "repo workflow gist read:org user delete_repo".
+        buildConfigField("String", "GITHUB_SCOPES", "\"${config("GITHUB_SCOPES").ifBlank { "repo workflow gist read:org user delete_repo" }}\"")
     }
 
     buildTypes {
@@ -68,6 +71,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.work.runtime)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit)

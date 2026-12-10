@@ -50,6 +50,8 @@ object Ic {
     val Add = R.drawable.ic_file_add
     val Download = R.drawable.ic_download
     val HomeOutline = R.drawable.ic_home_outline
+    val BellOutline = R.drawable.ic_bell_outline
+    val BellFilled = R.drawable.ic_bell_filled
 }
 
 fun relativeTime(iso: String?): String {

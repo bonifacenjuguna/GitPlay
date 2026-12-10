@@ -31,6 +31,12 @@ import com.gitplay.app.ui.MainViewModel
 import com.gitplay.app.ui.SettingsViewModel
 import com.gitplay.app.ui.components.*
 import com.gitplay.app.ui.theme.MonoFont
+import com.gitplay.app.notify.RunNotifier
+import com.gitplay.app.notify.RunWatcher
+import com.gitplay.app.ui.notify.openSystemNotificationSettings
+import com.gitplay.app.ui.notify.rememberNotificationGate
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 
 @Composable
 fun SettingsScreen(
@@ -39,6 +45,7 @@ fun SettingsScreen(
     prefs: UserPrefs,
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    onOpenNotifications: () -> Unit,
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -55,6 +62,12 @@ fun SettingsScreen(
     val searches by prefs.searches.collectAsStateWithLifecycle()
     val rate by vm.rate.collectAsStateWithLifecycle()
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
+    val notifyOn by prefs.notificationsEnabled.collectAsStateWithLifecycle()
+    val watchRequests by prefs.watchRequests.collectAsStateWithLifecycle()
+    val gate = rememberNotificationGate(prefs)
+    var blocked by remember { mutableStateOf(!RunNotifier.canPost(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { blocked = !RunNotifier.canPost(context) }
+    gate.Dialogs()
     var confirmSignOut by remember { mutableStateOf(false) }
     var pickStart by remember { mutableStateOf(false) }
     val user = (userState as? UiState.Success)?.data
@@ -136,6 +149,36 @@ fun SettingsScreen(
             Section("General")
             ClickRow("Start screen", startTab.label) { pickStart = true }
 
+            Section("Notifications")
+            SwitchRow(
+                "Workflow notifications",
+                "Tell me when a GitHub Actions run I’m watching finishes",
+                notifyOn,
+                onChange = { on ->
+                    if (on) gate.ensurePermission {
+                        prefs.setNotificationsEnabled(true)
+                        RunWatcher.sync(context.applicationContext)
+                    } else {
+                        prefs.setNotificationsEnabled(false)
+                        RunWatcher.sync(context.applicationContext)
+                    }
+                },
+            )
+            Text(
+                "Android 13 and newer asks for permission to show notifications the first time you start watching a run. " +
+                    "GitPlay only uses it for the runs and repositories you pick. While this switch is off, the bell and " +
+                    "“Notify me for this repo” do nothing.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = ScreenPadding),
+            )
+            if (blocked) {
+                ClickRow("Android is blocking notifications", "Allow them for GitPlay in system settings", trailingIcon = Ic.OpenNew) {
+                    openSystemNotificationSettings(context)
+                }
+            }
+            ClickRow("Notification settings", "Watching now, filters, quiet hours, sounds") { onOpenNotifications() }
+
             Section("GitHub")
             ClickRow("Repository access", "Choose which repositories GitPlay can see", trailingIcon = Ic.OpenNew) {
                 uriHandler.openUri(installUrl())
@@ -156,6 +199,16 @@ fun SettingsScreen(
 
             Section("Usage")
             RateCard(rate, onRefresh = vm::loadRate)
+            val checks = remember(watchRequests) { watchRequests.count { it > System.currentTimeMillis() - 3_600_000L } }
+            if (checks > 0) {
+                Text(
+                    "Run watching made $checks check${if (checks == 1) "" else "s"} in the last hour. " +
+                        "Checks that find nothing new don’t use your quota.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp),
+                )
+            }
 
             Section("Data & privacy")
             ClickRow("Clear recently viewed", if (recents.isEmpty()) "Nothing to clear" else "${recents.size} repositories") {
@@ -217,7 +270,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Section(title: String) {
+internal fun Section(title: String) {
     Text(
         title,
         style = MaterialTheme.typography.titleSmall,
@@ -227,7 +280,7 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     ListItem(
         modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) },
         headlineContent = { Text(title) },
@@ -238,7 +291,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enable
 }
 
 @Composable
-private fun ClickRow(title: String, subtitle: String?, trailingIcon: Int? = null, onClick: () -> Unit) {
+internal fun ClickRow(title: String, subtitle: String?, trailingIcon: Int? = null, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         headlineContent = { Text(title) },

@@ -34,12 +34,14 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,9 +74,28 @@ fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: () -> Unit) {
     val history by vm.prefs.searches.collectAsStateWithLifecycle()
     val searching = state.query.isNotBlank()
 
+    // Arriving from Home's search bar: put the cursor in the field and bring up the keyboard.
+    val wantFocus by vm.focusSearch.collectAsStateWithLifecycle()
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(wantFocus) {
+        if (wantFocus) {
+            kotlinx.coroutines.delay(250) // let the tab transition finish so the field is on screen
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+            vm.consumeSearchFocus()
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(title = "Explore", onMenu = onMenu)
-        SearchField(state.query, vm::setQuery, "Search GitHub", onSearch = vm::submit)
+        SearchField(
+            state.query,
+            vm::setQuery,
+            "Search GitHub",
+            modifier = Modifier.focusRequester(focusRequester),
+            onSearch = vm::submit,
+        )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 10.dp)) {
             ExploreKind.entries.forEachIndexed { index, kind ->
                 SegmentedButton(

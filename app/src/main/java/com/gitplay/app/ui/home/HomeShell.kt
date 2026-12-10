@@ -2,6 +2,18 @@
 
 package com.gitplay.app.ui.home
 
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.unit.IntOffset
+import com.gitplay.app.ui.components.liquidGlass
+import com.gitplay.app.ui.components.rememberAmbient
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -120,15 +132,28 @@ fun HomeShell(
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && tabIndex != 0) { tabIndex = 0 }
 
+    val backdrop = rememberGraphicsLayer()
+    val tabState = rememberSaveableStateHolder()
+    val ambient = rememberAmbient()
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.fillMaxWidth(0.8f).widthIn(max = 300.dp)) {
+            ModalDrawerSheet(
+                modifier = Modifier.fillMaxWidth(0.82f).widthIn(max = 310.dp).padding(8.dp).liquidGlass(
+                    RoundedCornerShape(36.dp), 36.dp,
+                    { ambient(it); translate(-it.x, -it.y) { drawLayer(backdrop) } },
+                    blur = 14.dp, tint = 0.52f,
+                ),
+                drawerContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            ) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     DrawerHeader(me, onClick = { me?.let { u -> fromMenu { actions.user(u.login) } } })
                     Spacer(Modifier.height(4.dp))
                     DrawerItem("Starred", rememberVectorPainter(Icons.Default.Star)) { fromMenu(actions.starred) }
                     DrawerItem("Organizations", painterResource(Ic.Org)) { fromMenu(actions.orgs) }
+                    DrawerItem("Gists", painterResource(Ic.Code)) { fromMenu(actions.gists) }
+                    DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
+                    DrawerItem("Notifications", painterResource(Ic.BellOutline)) { fromMenu(actions.notifications) }
                     DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
                     HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
                     DrawerItem("Repository access", painterResource(Ic.OpenNew)) {
@@ -152,19 +177,28 @@ fun HomeShell(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
+            Box(Modifier.fillMaxSize().padding(padding).drawBehind { ambient(androidx.compose.ui.geometry.Offset.Zero) }) {
+                MaterialTheme(
+                    colorScheme = MaterialTheme.colorScheme.copy(
+                        background = androidx.compose.ui.graphics.Color.Transparent,
+                        surface = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
+                ) {
                 AnimatedContent(
+                    modifier = Modifier.fillMaxSize().drawWithContent {
+                        backdrop.record { this@drawWithContent.drawContent() }
+                        drawLayer(backdrop)
+                    },
                     targetState = tabIndex,
                     transitionSpec = {
-                        // Slide a touch in the direction of travel so the page and the nav pill move together.
                         val dir = if (targetState > initialState) 1 else -1
-                        (fadeIn(tween(280, delayMillis = 70)) +
-                            slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { full -> dir * full / 12 }) togetherWith
-                            fadeOut(tween(110))
+                        val glide = spring(dampingRatio = 0.9f, stiffness = 320f, visibilityThreshold = IntOffset(1, 1))
+                        (fadeIn(tween(260)) + slideInHorizontally(glide) { it * dir / 7 }) togetherWith
+                            (fadeOut(tween(180)) + slideOutHorizontally(glide) { -it * dir / 7 })
                     },
                     label = "tabs",
                 ) { index ->
-                    when (Tab.entries[index]) {
+                    tabState.SaveableStateProvider(index) { when (Tab.entries[index]) {
                         Tab.HOME -> DashboardScreen(
                             vm = main,
                             actions = actions,
@@ -173,16 +207,21 @@ fun HomeShell(
                                 work.show(kind, role)
                                 tabIndex = Tab.WORK.ordinal
                             },
-                            onSearch = { tabIndex = Tab.EXPLORE.ordinal },
+                            onSearch = {
+                                explore.requestSearchFocus()
+                                tabIndex = Tab.EXPLORE.ordinal
+                            },
                         )
                         Tab.REPOS -> ReposScreen(vm = main, actions = actions, onMenu = openMenu, onManageAccess = openAccess)
                         Tab.WORK -> WorkScreen(vm = work, actions = actions, onMenu = openMenu)
                         Tab.EXPLORE -> ExploreScreen(vm = explore, actions = actions, onMenu = openMenu)
-                    }
+                    } }
+                }
                 }
                 // Overlaid, not a Scaffold bottom bar: lists scroll behind the floating pill.
                 FloatingNavBar(
                     items = navItems,
+                    backdrop = backdrop,
                     selectedIndex = tabIndex,
                     onSelect = { tabIndex = it },
                     modifier = Modifier.align(Alignment.BottomCenter),

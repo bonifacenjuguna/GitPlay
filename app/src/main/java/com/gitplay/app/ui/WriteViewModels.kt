@@ -1,0 +1,774 @@
+package com.gitplay.app.ui
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.gitplay.app.data.GitHubRepository
+import com.gitplay.app.data.UiState
+import com.gitplay.app.data.model.GhBranch
+import com.gitplay.app.data.model.GhCompare
+import com.gitplay.app.data.model.GhGist
+import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.data.model.GhUser
+import com.gitplay.app.data.safeCall
+import com.gitplay.app.data.toUserMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// =====================================================================
+// Shared: where a change gets committed
+// =====================================================================
+
+/** The "commit message + commit to this branch / open a new branch" part shared by the editor and upload screens. */
+data class CommitForm(
+    val message: String = "",
+    val newBranch: Boolean = false,
+    val branchName: String = "",
+    val openPr: Boolean = true,
+)
+
+fun suggestBranchName(prefix: String): String {
+    val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+    val suffix = (1..5).map { chars.random() }.joinToString("")
+    return "gitplay/$prefix-$suffix"
+}
+
+// =====================================================================
+// File editor: create, edit, rename
+// =====================================================================
+
+data class EditorForm(
+    val path: String = "",
+    val text: String = "",
+    val commit: CommitForm = CommitForm(),
+)
+
+sealed interface EditorEvent {
+    /** [branch] is where the commit landed; [openPr] asks the screen to continue to a pull request. */
+    data class Saved(val branch: String, val openPr: Boolean, val path: String) : EditorEvent
+}
+
+class FileEditorViewModel(
+    private val gitHub: GitHubRepository,
+    val owner: String,
+    val name: String,
+    private val originalPath: String,
+    ref: String?,
+    dir: String,
+) : ViewModel() {
+    val isNew: Boolean = originalPath.isEmpty()
+
+    private var baseBranch: String? = ref
+    private var originalSha: String = ""
+    private var originalText: String = ""
+
+    private val _form = MutableStateFlow(
+        EditorForm(
+            path = if (isNew) dir.trim('/').let { if (it.isEmpty()) "" else "$it/" } else originalPath,
+            commit = CommitForm(branchName = suggestBranchName(if (isNew) "add" else "edit")),
+        )
+    )
+    val form: StateFlow<EditorForm> = _form.asStateFlow()
+
+    /** Loading the existing file (edit mode only). */
+    private val _load = MutableStateFlow<UiState<Unit>>(if (isNew) UiState.Success(Unit) else UiState.Loading)
+    val load: StateFlow<UiState<Unit>> = _load.asStateFlow()
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _branch = MutableStateFlow(ref)
+    /** The branch the change is based on; null until the default branch is known. */
+    val branch: StateFlow<String?> = _branch.asStateFlow()
+    private val _events = MutableSharedFlow<EditorEvent>(extraBufferCapacity = 2)
+    val events: SharedFlow<EditorEvent> = _events.asSharedFlow()
+
+    init { loadOriginal() }
+
+    fun loadOriginal() {
+        viewModelScope.launch {
+            if (baseBranch == null) {
+                safeCall { gitHub.repo(owner, name) }.onSuccess {
+                    baseBranch = it.defaultBranch
+                    _branch.value = it.defaultBranch
+                }
+            }
+            if (isNew) return@launch
+            _load.value = UiState.Loading
+            val result = safeCall {
+                val info = gitHub.fileInfo(owner, name, originalPath, baseBranch)
+                val file = gitHub.file(owner, name, originalPath, baseBranch)
+                val text = file.text
+                if (file.image != null || text == null) {
+                    throw IllegalStateException("This looks like a binary file. GitPlay can only edit text files.")
+                }
+                if (file.truncated) throw IllegalStateException("This file is too large to edit safely in GitPlay.")
+                info.sha to text
+            }
+            result.fold(
+                onSuccess = { (sha, text) ->
+                    originalSha = sha
+                    originalText = text
+                    _form.update { it.copy(text = text) }
+                    _load.value = UiState.Success(Unit)
+                },
+                onFailure = { _load.value = UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun setPath(path: String) = _form.update { it.copy(path = path) }
+    fun setText(text: String) = _form.update { it.copy(text = text) }
+    fun setCommit(commit: CommitForm) = _form.update { it.copy(commit = commit) }
+    fun clearError() { _error.value = null }
+
+    val hasChanges: Boolean
+        get() {
+            val f = _form.value
+            return if (isNew) f.text.isNotEmpty() || f.path.trim('/').isNotEmpty() else f.text != originalText || f.path.trim().trim('/') != originalPath
+        }
+
+    fun save() {
+        if (_saving.value) return
+        val f = _form.value
+        val path = f.path.trim().trim('/')
+        when {
+            path.isEmpty() || path.endsWith("/") -> { _error.value = "Enter a file name, for example docs/notes.md."; return }
+            f.commit.newBranch && f.commit.branchName.isBlank() -> { _error.value = "Enter a name for the new branch."; return }
+            !isNew && path == originalPath && f.text == originalText -> { _error.value = "There’s nothing to commit yet."; return }
+        }
+        _saving.value = true
+        _error.value = null
+        viewModelScope.launch {
+            val result = safeCall {
+                val base = baseBranch ?: gitHub.repo(owner, name).defaultBranch
+                val target = if (f.commit.newBranch) f.commit.branchName.trim() else base
+                if (f.commit.newBranch) gitHub.createBranch(owner, name, target, base)
+                val message = f.commit.message.trim().ifBlank {
+                    when {
+                        isNew -> "Create $path"
+                        path != originalPath -> "Rename $originalPath to $path"
+                        else -> "Update $path"
+                    }
+                }
+                val bytes = f.text.toByteArray(Charsets.UTF_8)
+                when {
+                    isNew -> gitHub.saveFile(owner, name, path, message, bytes, null, target)
+                    path == originalPath -> gitHub.saveFile(owner, name, path, message, bytes, originalSha, target)
+                    else -> {
+                        // Renaming is a create at the new path followed by a delete at the old one.
+                        gitHub.saveFile(owner, name, path, message, bytes, null, target)
+                        gitHub.removeFile(owner, name, originalPath, message, originalSha, target)
+                    }
+                }
+                target
+            }
+            result.fold(
+                onSuccess = { target -> _events.tryEmit(EditorEvent.Saved(target, f.commit.newBranch && f.commit.openPr, path)) },
+                onFailure = { _error.value = it.toUserMessage() },
+            )
+            _saving.value = false
+        }
+    }
+}
+
+// =====================================================================
+// Upload files from the phone
+// =====================================================================
+
+data class PickedFile(val uri: Uri, val name: String, val size: Long)
+
+class UploadViewModel(
+    private val gitHub: GitHubRepository,
+    private val context: Context,
+    val owner: String,
+    val name: String,
+    ref: String?,
+    dir: String,
+) : ViewModel() {
+    private var baseBranch: String? = ref
+
+    private val _files = MutableStateFlow<List<PickedFile>>(emptyList())
+    val files: StateFlow<List<PickedFile>> = _files.asStateFlow()
+    private val _dir = MutableStateFlow(dir.trim('/'))
+    val dir: StateFlow<String> = _dir.asStateFlow()
+    private val _commit = MutableStateFlow(CommitForm(branchName = suggestBranchName("upload")))
+    val commit: StateFlow<CommitForm> = _commit.asStateFlow()
+    private val _branch = MutableStateFlow(ref)
+    val branch: StateFlow<String?> = _branch.asStateFlow()
+    private val _progress = MutableStateFlow<Pair<Int, Int>?>(null)
+    /** (done, total) while uploading. */
+    val progress: StateFlow<Pair<Int, Int>?> = _progress.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _events = MutableSharedFlow<EditorEvent>(extraBufferCapacity = 2)
+    val events: SharedFlow<EditorEvent> = _events.asSharedFlow()
+
+    init {
+        if (baseBranch == null) {
+            viewModelScope.launch {
+                safeCall { gitHub.repo(owner, name) }.onSuccess {
+                    baseBranch = it.defaultBranch
+                    _branch.value = it.defaultBranch
+                }
+            }
+        }
+    }
+
+    fun setDir(value: String) { _dir.value = value }
+    fun setCommit(value: CommitForm) { _commit.value = value }
+
+    fun add(uris: List<Uri>) {
+        viewModelScope.launch {
+            val picked = withContext(Dispatchers.IO) { uris.mapNotNull { describe(it) } }
+            _files.update { current -> current + picked.filter { p -> current.none { it.uri == p.uri } } }
+        }
+    }
+
+    fun remove(file: PickedFile) = _files.update { list -> list.filter { it.uri != file.uri } }
+
+    private fun describe(uri: Uri): PickedFile? {
+        var fileName: String? = null
+        var size = -1L
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val s = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (n >= 0) fileName = c.getString(n)
+                    if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
+                }
+            }
+        }
+        val resolved = fileName?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: return null
+        return PickedFile(uri, resolved, size)
+    }
+
+    fun upload() {
+        if (_progress.value != null) return
+        val list = _files.value
+        val c = _commit.value
+        if (list.isEmpty()) { _error.value = "Choose at least one file."; return }
+        if (c.newBranch && c.branchName.isBlank()) { _error.value = "Enter a name for the new branch."; return }
+        val folder = _dir.value.trim().trim('/')
+        _error.value = null
+        _progress.value = 0 to list.size
+        viewModelScope.launch {
+            val result = safeCall {
+                val base = baseBranch ?: gitHub.repo(owner, name).defaultBranch
+                val target = if (c.newBranch) c.branchName.trim() else base
+                if (c.newBranch) gitHub.createBranch(owner, name, target, base)
+                list.forEachIndexed { index, file ->
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() }
+                    } ?: throw IllegalStateException("Couldn’t read ${file.name}.")
+                    if (bytes.size > MAX_UPLOAD_BYTES) throw IllegalStateException("${file.name} is larger than 20 MB.")
+                    val path = if (folder.isEmpty()) file.name else "$folder/${file.name}"
+                    // Replace the file when it already exists (its current sha is required for that).
+                    val sha = runCatching { gitHub.fileInfo(owner, name, path, target) }.getOrNull()?.sha
+                    val message = if (list.size == 1 && c.message.isNotBlank()) c.message.trim()
+                    else if (c.message.isNotBlank()) "${c.message.trim()} (${file.name})"
+                    else if (sha != null) "Update ${file.name}" else "Add ${file.name}"
+                    gitHub.saveFile(owner, name, path, message, bytes, sha, target)
+                    _progress.value = (index + 1) to list.size
+                }
+                target
+            }
+            result.fold(
+                onSuccess = { target -> _events.tryEmit(EditorEvent.Saved(target, c.newBranch && c.openPr, folder)) },
+                onFailure = { _error.value = it.toUserMessage() },
+            )
+            _progress.value = null
+        }
+    }
+
+    private companion object {
+        const val MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+    }
+}
+
+// =====================================================================
+// New pull request
+// =====================================================================
+
+data class PullForm(
+    val head: String = "",
+    val base: String = "",
+    val title: String = "",
+    val body: String = "",
+    val draft: Boolean = false,
+)
+
+class NewPullViewModel(
+    private val gitHub: GitHubRepository,
+    val owner: String,
+    val name: String,
+    initialHead: String?,
+) : ViewModel() {
+    private val _branches = MutableStateFlow<UiState<List<GhBranch>>>(UiState.Loading)
+    val branches: StateFlow<UiState<List<GhBranch>>> = _branches.asStateFlow()
+    private val _form = MutableStateFlow(PullForm(head = initialHead.orEmpty()))
+    val form: StateFlow<PullForm> = _form.asStateFlow()
+    private val _compare = MutableStateFlow<UiState<GhCompare>?>(null)
+    /** null when head and base are the same branch or not chosen yet. */
+    val compare: StateFlow<UiState<GhCompare>?> = _compare.asStateFlow()
+    private val _creating = MutableStateFlow(false)
+    val creating: StateFlow<Boolean> = _creating.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+    private var titleTouched = false
+    private var compareJob: Job? = null
+
+    init { load() }
+
+    fun load() {
+        viewModelScope.launch {
+            _branches.value = UiState.Loading
+            val repo = safeCall { gitHub.repo(owner, name) }.getOrNull()
+            val result = safeCall { gitHub.branches(owner, name) }
+            result.fold(
+                onSuccess = { list ->
+                    _branches.value = UiState.Success(list)
+                    val base = repo?.defaultBranch ?: list.firstOrNull()?.name.orEmpty()
+                    val current = _form.value
+                    val head = current.head.ifBlank { list.map { it.name }.firstOrNull { it != base }.orEmpty() }
+                    _form.update { it.copy(base = base, head = head) }
+                    if (!titleTouched) _form.update { it.copy(title = humanize(head)) }
+                    refreshCompare()
+                },
+                onFailure = { _branches.value = UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    private fun humanize(branch: String): String =
+        branch.substringAfterLast('/').replace('-', ' ').replace('_', ' ').trim()
+            .replaceFirstChar { it.uppercase() }
+
+    fun setHead(value: String) {
+        _form.update { it.copy(head = value) }
+        if (!titleTouched) _form.update { it.copy(title = humanize(value)) }
+        refreshCompare()
+    }
+
+    fun setBase(value: String) {
+        _form.update { it.copy(base = value) }
+        refreshCompare()
+    }
+
+    fun setTitle(value: String) { titleTouched = true; _form.update { it.copy(title = value) } }
+    fun setBody(value: String) = _form.update { it.copy(body = value) }
+    fun setDraft(value: Boolean) = _form.update { it.copy(draft = value) }
+
+    private fun refreshCompare() {
+        compareJob?.cancel()
+        val f = _form.value
+        if (f.head.isBlank() || f.base.isBlank() || f.head == f.base) {
+            _compare.value = null
+            return
+        }
+        compareJob = viewModelScope.launch {
+            _compare.value = UiState.Loading
+            _compare.value = safeCall { gitHub.compare(owner, name, f.base, f.head) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun create(onDone: (Int) -> Unit) {
+        val f = _form.value
+        if (_creating.value) return
+        if (f.title.isBlank()) { _error.value = "Add a title."; return }
+        if (f.head.isBlank() || f.base.isBlank() || f.head == f.base) { _error.value = "Choose two different branches."; return }
+        _creating.value = true
+        _error.value = null
+        viewModelScope.launch {
+            safeCall { gitHub.createPull(owner, name, f.title, f.body, f.head, f.base, f.draft) }.fold(
+                onSuccess = { onDone(it.number) },
+                onFailure = { _error.value = it.toUserMessage() },
+            )
+            _creating.value = false
+        }
+    }
+}
+
+// =====================================================================
+// Repository settings
+// =====================================================================
+
+data class RepoForm(
+    val name: String = "",
+    val description: String = "",
+    val homepage: String = "",
+    val topics: String = "",
+    val isPrivate: Boolean = false,
+    val hasIssues: Boolean = true,
+    val hasWiki: Boolean = true,
+    val hasProjects: Boolean = true,
+    val defaultBranch: String = "",
+    val archived: Boolean = false,
+)
+
+class RepoSettingsViewModel(
+    private val gitHub: GitHubRepository,
+    val owner: String,
+    val name: String,
+) : ViewModel() {
+    private val _repo = MutableStateFlow<UiState<GhRepo>>(UiState.Loading)
+    val repo: StateFlow<UiState<GhRepo>> = _repo.asStateFlow()
+    private val _form = MutableStateFlow(RepoForm())
+    val form: StateFlow<RepoForm> = _form.asStateFlow()
+    private val _branches = MutableStateFlow<List<String>>(emptyList())
+    val branches: StateFlow<List<String>> = _branches.asStateFlow()
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private var original = RepoForm()
+
+    init { load() }
+
+    fun load() {
+        viewModelScope.launch {
+            _repo.value = UiState.Loading
+            safeCall { gitHub.repo(owner, name) }.fold(
+                onSuccess = { r ->
+                    val f = RepoForm(
+                        name = r.name,
+                        description = r.description.orEmpty(),
+                        homepage = r.homepage.orEmpty(),
+                        topics = r.topics.joinToString(" "),
+                        isPrivate = r.isPrivate,
+                        hasIssues = r.hasIssues,
+                        hasWiki = r.hasWiki,
+                        hasProjects = r.hasProjects,
+                        defaultBranch = r.defaultBranch,
+                        archived = r.archived,
+                    )
+                    original = f
+                    _form.value = f
+                    _repo.value = UiState.Success(r)
+                },
+                onFailure = { _repo.value = UiState.Error(it.toUserMessage()) },
+            )
+            _branches.value = safeCall { gitHub.branches(owner, name) }.getOrNull()?.map { it.name }.orEmpty()
+        }
+    }
+
+    fun update(transform: (RepoForm) -> RepoForm) = _form.update(transform)
+
+    val isDirty: Boolean get() = _form.value != original
+
+    private fun parseTopics(raw: String): List<String> =
+        raw.split(' ', ',', '\n').map { it.trim().lowercase().removePrefix("#") }.filter { it.isNotEmpty() }.distinct()
+
+    /** [onSaved] receives the repository name after saving (it changes when the repository is renamed). */
+    fun save(onSaved: (String) -> Unit) {
+        val f = _form.value
+        if (_saving.value) return
+        if (f.name.isBlank()) { _messages.tryEmit("A repository needs a name."); return }
+        _saving.value = true
+        viewModelScope.launch {
+            val result = safeCall {
+                val updated = gitHub.updateRepo(
+                    owner, name, f.name, f.description, f.homepage, f.isPrivate,
+                    f.hasIssues, f.hasWiki, f.hasProjects, f.defaultBranch.ifBlank { original.defaultBranch }, f.archived,
+                )
+                val topics = parseTopics(f.topics)
+                if (topics != parseTopics(original.topics)) {
+                    gitHub.setTopics(updated.owner.login, updated.name, topics)
+                }
+                updated
+            }
+            result.fold(
+                onSuccess = {
+                    original = f
+                    _messages.tryEmit("Repository updated")
+                    onSaved(it.name)
+                },
+                onFailure = { _messages.tryEmit("Couldn’t save. ${it.toUserMessage()}") },
+            )
+            _saving.value = false
+        }
+    }
+
+    fun delete(onDone: () -> Unit) {
+        if (_saving.value) return
+        _saving.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.deleteRepo(owner, name) }.fold(
+                onSuccess = { onDone() },
+                onFailure = { _messages.tryEmit("Couldn’t delete. ${it.toUserMessage()}") },
+            )
+            _saving.value = false
+        }
+    }
+}
+
+// =====================================================================
+// New repository
+// =====================================================================
+
+data class NewRepoForm(
+    val org: String? = null,
+    val name: String = "",
+    val description: String = "",
+    val isPrivate: Boolean = true,
+    val readme: Boolean = true,
+    val gitignore: String? = null,
+    val license: String? = null,
+)
+
+class NewRepoViewModel(private val gitHub: GitHubRepository) : ViewModel() {
+    private val _form = MutableStateFlow(NewRepoForm())
+    val form: StateFlow<NewRepoForm> = _form.asStateFlow()
+    private val _orgs = MutableStateFlow<List<GhUser>>(emptyList())
+    val orgs: StateFlow<List<GhUser>> = _orgs.asStateFlow()
+    private val _creating = MutableStateFlow(false)
+    val creating: StateFlow<Boolean> = _creating.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    init {
+        viewModelScope.launch { _orgs.value = safeCall { gitHub.orgs() }.getOrDefault(emptyList()) }
+    }
+
+    fun update(transform: (NewRepoForm) -> NewRepoForm) = _form.update(transform)
+
+    fun create(onDone: (GhRepo) -> Unit) {
+        val f = _form.value
+        if (_creating.value) return
+        if (f.name.isBlank()) { _error.value = "Give the repository a name."; return }
+        _creating.value = true
+        _error.value = null
+        viewModelScope.launch {
+            safeCall { gitHub.createRepo(f.org, f.name, f.description, f.isPrivate, f.readme, f.gitignore, f.license) }.fold(
+                onSuccess = { onDone(it) },
+                onFailure = { _error.value = it.toUserMessage() },
+            )
+            _creating.value = false
+        }
+    }
+}
+
+// =====================================================================
+// Edit profile
+// =====================================================================
+
+data class ProfileForm(
+    val name: String = "",
+    val bio: String = "",
+    val company: String = "",
+    val location: String = "",
+    val blog: String = "",
+    val twitter: String = "",
+)
+
+class EditProfileViewModel(private val gitHub: GitHubRepository) : ViewModel() {
+    private val _user = MutableStateFlow<UiState<GhUser>>(UiState.Loading)
+    val user: StateFlow<UiState<GhUser>> = _user.asStateFlow()
+    private val _form = MutableStateFlow(ProfileForm())
+    val form: StateFlow<ProfileForm> = _form.asStateFlow()
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+    private var original = ProfileForm()
+
+    init { load() }
+
+    fun load() {
+        viewModelScope.launch {
+            _user.value = UiState.Loading
+            safeCall { gitHub.user() }.fold(
+                onSuccess = {
+                    val f = ProfileForm(
+                        name = it.name.orEmpty(),
+                        bio = it.bio.orEmpty(),
+                        company = it.company.orEmpty(),
+                        location = it.location.orEmpty(),
+                        blog = it.blog.orEmpty(),
+                        twitter = it.twitter.orEmpty(),
+                    )
+                    original = f
+                    _form.value = f
+                    _user.value = UiState.Success(it)
+                },
+                onFailure = { _user.value = UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun update(transform: (ProfileForm) -> ProfileForm) = _form.update(transform)
+
+    val isDirty: Boolean get() = _form.value != original
+
+    fun save(onDone: () -> Unit) {
+        val f = _form.value
+        if (_saving.value) return
+        _saving.value = true
+        _error.value = null
+        viewModelScope.launch {
+            safeCall { gitHub.updateProfile(f.name, f.bio, f.company, f.location, f.blog, f.twitter) }.fold(
+                onSuccess = { onDone() },
+                onFailure = { _error.value = it.toUserMessage() },
+            )
+            _saving.value = false
+        }
+    }
+}
+
+// =====================================================================
+// Gists
+// =====================================================================
+
+class GistsViewModel(private val gitHub: GitHubRepository) : ViewModel() {
+    val gists = Pager<GhGist>(viewModelScope) { page -> gitHub.gists(page) to null }
+
+    init {
+        gists.ensureLoaded()
+        // Creating, editing or deleting a gist anywhere in the app refreshes this list.
+        viewModelScope.launch { gitHub.writes.collect { gists.refresh() } }
+    }
+}
+
+class GistViewModel(private val gitHub: GitHubRepository, val id: String) : ViewModel() {
+    private val _gist = MutableStateFlow<UiState<GhGist>>(UiState.Loading)
+    val gist: StateFlow<UiState<GhGist>> = _gist.asStateFlow()
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    init {
+        load()
+        viewModelScope.launch { gitHub.writes.collect { quietReload() } }
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            _gist.value = UiState.Loading
+            _gist.value = safeCall { gitHub.gist(id) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    private fun quietReload() {
+        viewModelScope.launch { safeCall { gitHub.gist(id) }.onSuccess { _gist.value = UiState.Success(it) } }
+    }
+
+    fun delete(onDone: () -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.deleteGist(id) }.fold(
+                onSuccess = { onDone() },
+                onFailure = { _messages.tryEmit("Couldn’t delete the gist. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+}
+
+/** One file being edited inside the gist editor. [existing] files keep their name. */
+data class GistDraftFile(val key: Int, val filename: String, val content: String, val existing: Boolean)
+
+class GistEditorViewModel(private val gitHub: GitHubRepository, private val id: String?) : ViewModel() {
+    val isNew: Boolean = id == null
+
+    private val _load = MutableStateFlow<UiState<Unit>>(if (id == null) UiState.Success(Unit) else UiState.Loading)
+    val load: StateFlow<UiState<Unit>> = _load.asStateFlow()
+    private val _description = MutableStateFlow("")
+    val description: StateFlow<String> = _description.asStateFlow()
+    private val _public = MutableStateFlow(false)
+    val isPublic: StateFlow<Boolean> = _public.asStateFlow()
+    private var nextKey = 1
+    private val _files = MutableStateFlow(
+        if (id == null) listOf(GistDraftFile(0, "", "", existing = false)) else emptyList()
+    )
+    val files: StateFlow<List<GistDraftFile>> = _files.asStateFlow()
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+    private var removedExisting = emptySet<String>()
+
+    init { if (id != null) loadExisting(id) }
+
+    fun loadExisting(gistId: String) {
+        viewModelScope.launch {
+            _load.value = UiState.Loading
+            safeCall { gitHub.gist(gistId) }.fold(
+                onSuccess = { g ->
+                    _description.value = g.description.orEmpty()
+                    _public.value = g.isPublic
+                    _files.value = g.files.values.map { f ->
+                        GistDraftFile(nextKey++, f.filename, f.content.orEmpty(), existing = true)
+                    }
+                    _load.value = if (g.files.values.any { it.truncated }) {
+                        UiState.Error("This gist has files that are too large to edit in GitPlay.")
+                    } else UiState.Success(Unit)
+                },
+                onFailure = { _load.value = UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun setDescription(value: String) { _description.value = value }
+    fun setPublic(value: Boolean) { _public.value = value }
+
+    fun setFileName(key: Int, value: String) = _files.update { list -> list.map { if (it.key == key) it.copy(filename = value) else it } }
+    fun setContent(key: Int, value: String) = _files.update { list -> list.map { if (it.key == key) it.copy(content = value) else it } }
+
+    fun addFile() = _files.update { it + GistDraftFile(nextKey++, "", "", existing = false) }
+
+    fun removeFile(key: Int) {
+        val target = _files.value.firstOrNull { it.key == key } ?: return
+        if (target.existing) removedExisting = removedExisting + target.filename
+        _files.update { list -> list.filter { it.key != key } }
+    }
+
+    fun clearError() { _error.value = null }
+
+    fun save(onDone: (String) -> Unit) {
+        if (_saving.value) return
+        val list = _files.value
+        if (list.isEmpty()) { _error.value = "A gist needs at least one file."; return }
+        if (list.any { it.filename.isBlank() }) { _error.value = "Every file needs a name."; return }
+        if (list.any { it.content.isEmpty() }) { _error.value = "GitHub doesn’t allow empty gist files."; return }
+        if (list.map { it.filename.trim() }.toSet().size != list.size) { _error.value = "File names must be different."; return }
+        _saving.value = true
+        _error.value = null
+        viewModelScope.launch {
+            val result = safeCall {
+                if (id == null) {
+                    gitHub.createGist(_description.value, _public.value, list.associate { it.filename.trim() to it.content })
+                } else {
+                    val edits = LinkedHashMap<String, String?>()
+                    removedExisting.forEach { edits[it] = null }
+                    list.forEach { edits[it.filename.trim()] = it.content }
+                    gitHub.updateGist(id, _description.value, edits)
+                }
+            }
+            result.fold(
+                onSuccess = { onDone(it.id) },
+                onFailure = { _error.value = it.toUserMessage() },
+            )
+            _saving.value = false
+        }
+    }
+}

@@ -84,7 +84,7 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: () -> Unit) {
                 FilterChip(selected = !filters.open, onClick = { vm.setOpen(false) }, label = { Text("Closed") })
             }
         }
-        GitPullToRefresh(isRefreshing = false, onRefresh = vm.items::refresh, modifier = Modifier.weight(1f)) {
+        GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = vm.items::reload, modifier = Modifier.weight(1f)) {
             when {
                 state.loading || (!state.loaded && state.error == null) -> SkeletonList()
                 state.error != null && state.items.isEmpty() ->

@@ -82,6 +82,10 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
     var goToLine by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(renderMd) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleteMessage by remember { mutableStateOf("") }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    val deleting by vm.deleting.collectAsStateWithLifecycle()
 
     val fileName = vm.path.substringAfterLast('/')
     val folder = vm.path.substringBeforeLast('/', "")
@@ -139,6 +143,16 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
                                 )
                                 DropdownMenuItem(text = { Text("Go to line…") }, onClick = { menu = false; goToLine = true })
                             }
+                            if (text != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit file") },
+                                    onClick = { menu = false; actions.editor(vm.repoOwner, vm.repoName, vm.path, vm.refName, "") },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Delete file") },
+                                onClick = { menu = false; deleteMessage = ""; deleteError = null; confirmDelete = true },
+                            )
                             DropdownMenuItem(
                                 text = { Text("File history") },
                                 onClick = { menu = false; showHistory = true; vm.history.ensureLoaded() },
@@ -224,6 +238,30 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
                 goToLine = false
                 scope.launch { listState.scrollToItem((line - 1).coerceAtLeast(0)) }
             },
+        )
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!deleting) confirmDelete = false },
+            title = { Text("Delete $fileName?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This commits the deletion to ${vm.refName ?: "the default branch"}.")
+                    OutlinedTextField(
+                        deleteMessage, { deleteMessage = it }, label = { Text("Commit message") },
+                        placeholder = { Text("Delete ${vm.path}") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = { vm.delete(deleteMessage, onDone = { confirmDelete = false; actions.back() }, onError = { deleteError = it }) },
+                ) { Text(if (deleting) "Deleting…" else "Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }, enabled = !deleting) { Text("Cancel") } },
         )
     }
 

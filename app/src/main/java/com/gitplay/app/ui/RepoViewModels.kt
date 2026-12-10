@@ -18,7 +18,15 @@ import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.model.GhPull
 import com.gitplay.app.data.model.GhRelease
 import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.data.model.GhJob
 import com.gitplay.app.data.model.GhRun
+import com.gitplay.app.data.model.GhActor
+import com.gitplay.app.data.model.GhReactions
+import com.gitplay.app.data.model.GhLabel
+import com.gitplay.app.data.model.GhReview
+import com.gitplay.app.data.model.GhWorkflow
+import com.gitplay.app.notify.RunEvents
+import com.gitplay.app.notify.isFinished
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
 import kotlinx.coroutines.Job
@@ -76,6 +84,15 @@ class RepoDetailViewModel(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    /** null until GitHub tells us whether the signed-in user watches this repository. */
+    private val _watching = MutableStateFlow<Boolean?>(null)
+    val watching: StateFlow<Boolean?> = _watching.asStateFlow()
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    private val _workflows = MutableStateFlow<UiState<List<GhWorkflow>>>(UiState.Loading)
+    val workflows: StateFlow<UiState<List<GhWorkflow>>> = _workflows.asStateFlow()
+    private var changeJob: Job? = null
+
     val commits = Pager<GhCommit>(viewModelScope) { page ->
         gitHub.commits(owner, name, _ref.value, null, page) to null
     }
@@ -107,11 +124,30 @@ class RepoDetailViewModel(
         loadLanguages()
         loadBranches()
         loadStarred()
+        loadWatching()
+        // Anything written from this app (a file, a comment, a merge …) refreshes what this screen shows.
+        viewModelScope.launch {
+            gitHub.writes.collect {
+                changeJob?.cancel()
+                changeJob = viewModelScope.launch {
+                    delay(500)
+                    onRemoteChange()
+                }
+            }
+        }
         viewModelScope.launch {
             _contributors.value = safeCall { gitHub.contributors(owner, name) }.getOrDefault(emptyList())
         }
         open("")
         loadReadme()
+        // The background watcher already fetched fresh copies of watched runs: patch the visible rows with them.
+        viewModelScope.launch {
+            RunEvents.updates.collect { u ->
+                if (u.owner.equals(owner, true) && u.name.equals(name, true)) {
+                    runs.update { list -> list.map { if (it.id == u.run.id) u.run else it } }
+                }
+            }
+        }
     }
 
     fun fullName(): String = (_info.value as? UiState.Success)?.data?.fullName ?: "$owner/$name"
@@ -221,6 +257,143 @@ class RepoDetailViewModel(
         pulls.refresh()
     }
 
+    // ----- Writing -----
+
+    fun defaultBranch(): String = (_info.value as? UiState.Success)?.data?.defaultBranch ?: "main"
+
+    private fun loadWatching() {
+        viewModelScope.launch { _watching.value = safeCall { gitHub.isWatching(owner, name) }.getOrNull() }
+    }
+
+    private fun onRemoteChange() {
+        cache.clear()
+        open(_path.value)
+        loadReadme()
+        loadBranches()
+        viewModelScope.launch { safeCall { gitHub.repo(owner, name) }.onSuccess { _info.value = UiState.Success(it) } }
+        if (commits.state.value.loaded) commits.refresh()
+        if (releases.state.value.loaded) releases.refresh()
+        if (issues.state.value.loaded) issues.refresh()
+        if (pulls.state.value.loaded) pulls.refresh()
+    }
+
+    fun toggleWatch() {
+        val current = _watching.value ?: return
+        _watching.value = !current
+        viewModelScope.launch {
+            safeCall { gitHub.setWatching(owner, name, !current) }.fold(
+                onSuccess = { _messages.tryEmit(if (!current) "You’re now watching $owner/$name" else "You stopped watching") },
+                onFailure = {
+                    _watching.value = current
+                    _messages.tryEmit("Couldn’t update watching. ${it.toUserMessage()}")
+                },
+            )
+        }
+    }
+
+    fun fork(onDone: (GhRepo) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.fork(owner, name) }.fold(
+                onSuccess = {
+                    _messages.tryEmit("Forked to ${it.fullName}")
+                    onDone(it)
+                },
+                onFailure = { _messages.tryEmit("Couldn’t fork. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
+    fun createBranch(newName: String, from: String, onDone: () -> Unit) {
+        val branch = newName.trim()
+        if (_busy.value || branch.isEmpty()) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.createBranch(owner, name, branch, from) }.fold(
+                onSuccess = {
+                    loadBranches()
+                    selectBranch(branch)
+                    _messages.tryEmit("Branch $branch created")
+                    onDone()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t create the branch. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
+    fun deleteBranch(branch: String) {
+        viewModelScope.launch {
+            safeCall { gitHub.deleteBranch(owner, name, branch) }.fold(
+                onSuccess = {
+                    if (currentRef() == branch) selectBranch(defaultBranch())
+                    loadBranches()
+                    _messages.tryEmit("Deleted branch $branch")
+                },
+                onFailure = { _messages.tryEmit("Couldn’t delete the branch. ${it.toUserMessage()}") },
+            )
+        }
+    }
+
+    fun loadWorkflows() {
+        viewModelScope.launch {
+            _workflows.value = UiState.Loading
+            _workflows.value = safeCall { gitHub.workflows(owner, name) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun runWorkflow(workflow: GhWorkflow, branch: String, onDone: () -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.dispatchWorkflow(owner, name, workflow.id, branch) }.fold(
+                onSuccess = {
+                    _messages.tryEmit("Started “${workflow.name}” on $branch")
+                    onDone()
+                    delay(2500) // GitHub needs a moment to create the run
+                    runs.refresh()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t start the workflow. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
+    fun createRelease(
+        tag: String, target: String?, title: String, notes: String,
+        draft: Boolean, prerelease: Boolean, generateNotes: Boolean, onDone: () -> Unit,
+    ) {
+        if (_busy.value || tag.isBlank()) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.createRelease(owner, name, tag, target, title, notes, draft, prerelease, generateNotes) }.fold(
+                onSuccess = {
+                    _messages.tryEmit(if (draft) "Draft release saved" else "Release ${it.tagName} published")
+                    onDone()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t create the release. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
+    fun deleteRelease(release: GhRelease) {
+        viewModelScope.launch {
+            safeCall { gitHub.deleteRelease(owner, name, release.id) }.fold(
+                onSuccess = {
+                    releases.update { list -> list.filter { it.id != release.id } }
+                    _messages.tryEmit("Release deleted")
+                },
+                onFailure = { _messages.tryEmit("Couldn’t delete the release. ${it.toUserMessage()}") },
+            )
+        }
+    }
+
     fun createIssue(title: String, body: String, onDone: () -> Unit) {
         if (_creating.value || title.isBlank()) return
         _creating.value = true
@@ -258,6 +431,7 @@ class FileViewModel(
 
     val repoOwner: String get() = owner
     val repoName: String get() = name
+    val refName: String? get() = ref
 
     /** Link to this file on github.com. */
     val webUrl: String = buildString {
@@ -274,7 +448,26 @@ class FileViewModel(
         if (dir.isNotEmpty()) append(dir.split('/').joinToString("/") { android.net.Uri.encode(it) }).append('/')
     }
 
+    private val _deleting = MutableStateFlow(false)
+    val deleting: StateFlow<Boolean> = _deleting.asStateFlow()
+
     init { load() }
+
+    /** Deletes this file with a commit on the branch being viewed (the default branch when none was chosen). */
+    fun delete(message: String, onDone: () -> Unit, onError: (String) -> Unit) {
+        if (_deleting.value) return
+        _deleting.value = true
+        viewModelScope.launch {
+            safeCall {
+                val info = gitHub.fileInfo(owner, name, path, ref)
+                gitHub.removeFile(owner, name, path, message.trim().ifBlank { "Delete $path" }, info.sha, ref)
+            }.fold(
+                onSuccess = { onDone() },
+                onFailure = { onError(it.toUserMessage()) },
+            )
+            _deleting.value = false
+        }
+    }
 
     fun load() {
         viewModelScope.launch {
@@ -311,6 +504,100 @@ class CommitViewModel(
     }
 }
 
+// ---------- Workflow run detail ----------
+
+class RunViewModel(
+    private val gitHub: GitHubRepository,
+    val owner: String,
+    val name: String,
+    val runId: Long,
+) : ViewModel() {
+    private val _run = MutableStateFlow<UiState<GhRun>>(UiState.Loading)
+    val run: StateFlow<UiState<GhRun>> = _run.asStateFlow()
+    private val _jobs = MutableStateFlow<UiState<List<GhJob>>>(UiState.Loading)
+    val jobs: StateFlow<UiState<List<GhJob>>> = _jobs.asStateFlow()
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    init {
+        load()
+        viewModelScope.launch {
+            RunEvents.updates.collect { u ->
+                if (u.run.id == runId && u.owner.equals(owner, true) && u.name.equals(name, true)) {
+                    val wasFinished = (_run.value as? UiState.Success)?.data?.isFinished == true
+                    _run.value = UiState.Success(u.run)
+                    if (u.run.isFinished && !wasFinished) loadJobs(fresh = true, quiet = true)
+                }
+            }
+        }
+    }
+
+    fun load() {
+        loadRun(quiet = false, fresh = false)
+        loadJobs(fresh = false, quiet = false)
+    }
+
+    fun rerun(failedOnly: Boolean) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.rerunRun(owner, name, runId, failedOnly) }.fold(
+                onSuccess = {
+                    _messages.tryEmit(if (failedOnly) "Re-running the failed jobs" else "Re-running all jobs")
+                    delay(2000)
+                    refreshQuietly()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t re-run. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
+    fun cancel() {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.cancelRun(owner, name, runId) }.fold(
+                onSuccess = {
+                    _messages.tryEmit("Cancelling the run")
+                    delay(2000)
+                    refreshQuietly()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t cancel. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
+    /** Used while the run is in progress and the screen is visible. Keeps what is on screen if the request fails. */
+    fun refreshQuietly() {
+        loadRun(quiet = true, fresh = true)
+        loadJobs(fresh = true, quiet = true)
+    }
+
+    private fun loadRun(quiet: Boolean, fresh: Boolean) {
+        viewModelScope.launch {
+            if (!quiet) _run.value = UiState.Loading
+            safeCall { gitHub.run(owner, name, runId, fresh) }.fold(
+                onSuccess = { _run.value = UiState.Success(it) },
+                onFailure = { if (!quiet) _run.value = UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    private fun loadJobs(fresh: Boolean, quiet: Boolean) {
+        viewModelScope.launch {
+            if (!quiet) _jobs.value = UiState.Loading
+            safeCall { gitHub.runJobs(owner, name, runId, fresh) }.fold(
+                onSuccess = { _jobs.value = UiState.Success(it) },
+                onFailure = { if (!quiet) _jobs.value = UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+}
+
 // ---------- Issue / pull request detail ----------
 
 class ThreadViewModel(
@@ -327,6 +614,16 @@ class ThreadViewModel(
     val sending: StateFlow<Boolean> = _sending.asStateFlow()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private val _repo = MutableStateFlow<GhRepo?>(null)
+    val repo: StateFlow<GhRepo?> = _repo.asStateFlow()
+    private val _reviews = MutableStateFlow<List<GhReview>>(emptyList())
+    val reviews: StateFlow<List<GhReview>> = _reviews.asStateFlow()
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    private val _labels = MutableStateFlow<UiState<List<GhLabel>>>(UiState.Loading)
+    val labels: StateFlow<UiState<List<GhLabel>>> = _labels.asStateFlow()
+    private val _assignable = MutableStateFlow<UiState<List<GhActor>>>(UiState.Loading)
+    val assignable: StateFlow<UiState<List<GhActor>>> = _assignable.asStateFlow()
 
     val comments = Pager<GhComment>(viewModelScope) { page ->
         gitHub.comments(owner, name, number, page) to null
@@ -338,6 +635,7 @@ class ThreadViewModel(
     init {
         load()
         comments.ensureLoaded()
+        viewModelScope.launch { _repo.value = safeCall { gitHub.repo(owner, name) }.getOrNull() }
     }
 
     fun load() {
@@ -355,6 +653,142 @@ class ThreadViewModel(
 
     private suspend fun loadPull() {
         _pull.value = safeCall { gitHub.pull(owner, name, number) }.getOrNull()
+        _reviews.value = safeCall { gitHub.reviews(owner, name, number) }.getOrDefault(emptyList())
+    }
+
+    // ----- Writing -----
+
+    private fun <T> launchWrite(failure: String, block: suspend () -> T, onSuccess: (T) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall(block).fold(
+                onSuccess = { onSuccess(it) },
+                onFailure = { _messages.tryEmit("$failure ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
+    fun loadLabels() {
+        if (_labels.value is UiState.Success) return
+        viewModelScope.launch {
+            _labels.value = UiState.Loading
+            _labels.value = safeCall { gitHub.labels(owner, name) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun loadAssignable() {
+        if (_assignable.value is UiState.Success) return
+        viewModelScope.launch {
+            _assignable.value = UiState.Loading
+            _assignable.value = safeCall { gitHub.assignableUsers(owner, name) }.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.toUserMessage()) },
+            )
+        }
+    }
+
+    fun edit(title: String, body: String, labels: List<String>, assignees: List<String>, onDone: () -> Unit) {
+        if (title.isBlank()) return
+        launchWrite("Couldn’t save the changes.", { gitHub.updateIssue(owner, name, number, title, body, labels, assignees) }) {
+            _issue.value = UiState.Success(it)
+            _messages.tryEmit("Saved")
+            onDone()
+        }
+    }
+
+    fun closeAsNotPlanned() {
+        launchWrite("Couldn’t close it.", { gitHub.closeIssue(owner, name, number, notPlanned = true) }) {
+            _issue.value = UiState.Success(it)
+        }
+    }
+
+    fun merge(method: String, title: String, message: String, deleteBranch: Boolean, onDone: () -> Unit) {
+        val head = _pull.value?.head
+        val defaultBranch = _repo.value?.defaultBranch
+        launchWrite(
+            "Couldn’t merge.",
+            {
+                val result = gitHub.mergePull(owner, name, number, method, title.ifBlank { null }, message.ifBlank { null })
+                if (!result.merged) throw IllegalStateException(result.message ?: "GitHub didn’t merge this pull request.")
+                // Tidy up the source branch when it lives in this repository and isn't the default branch.
+                val sameRepo = head?.repo?.fullName.equals("$owner/$name", ignoreCase = true)
+                if (deleteBranch && sameRepo && head?.ref != null && head.ref != defaultBranch) {
+                    safeCall { gitHub.deleteBranch(owner, name, head.ref) }
+                }
+            },
+        ) {
+            _messages.tryEmit("Pull request merged")
+            onDone()
+            reloadAll()
+        }
+    }
+
+    fun updateBranch() {
+        launchWrite("Couldn’t update the branch.", { gitHub.updatePullBranch(owner, name, number) }) {
+            _messages.tryEmit("Branch update started. It can take a moment.")
+            viewModelScope.launch {
+                delay(2500)
+                loadPull()
+            }
+        }
+    }
+
+    fun review(event: String, body: String, onDone: () -> Unit) {
+        launchWrite("Couldn’t submit the review.", { gitHub.submitReview(owner, name, number, event, body.trim()) }) {
+            _reviews.value = _reviews.value + it
+            _messages.tryEmit(
+                when (event) {
+                    "APPROVE" -> "Approved"
+                    "REQUEST_CHANGES" -> "Changes requested"
+                    else -> "Review submitted"
+                }
+            )
+            onDone()
+        }
+    }
+
+    fun editComment(id: Long, text: String, onDone: () -> Unit) {
+        if (text.isBlank()) return
+        launchWrite("Couldn’t edit the comment.", { gitHub.editComment(owner, name, id, text.trim()) }) { updated ->
+            comments.update { list -> list.map { if (it.id == id) updated else it } }
+            onDone()
+        }
+    }
+
+    fun deleteComment(id: Long) {
+        launchWrite("Couldn’t delete the comment.", { gitHub.deleteComment(owner, name, id) }) {
+            comments.update { list -> list.filter { it.id != id } }
+            _messages.tryEmit("Comment deleted")
+        }
+    }
+
+    /** Adds or removes the signed-in user's reaction. [commentId] null means the issue / pull request itself. */
+    fun react(commentId: Long?, content: String, me: String) {
+        viewModelScope.launch {
+            val target = if (commentId == null) "$number" else "comments/$commentId"
+            safeCall { gitHub.toggleReaction(owner, name, target, content, me) }.fold(
+                onSuccess = { added ->
+                    val delta = if (added) 1 else -1
+                    if (commentId == null) {
+                        (_issue.value as? UiState.Success)?.data?.let { i ->
+                            _issue.value = UiState.Success(i.copy(reactions = (i.reactions ?: GhReactions()).adjusted(content, delta)))
+                        }
+                    } else {
+                        comments.update { list ->
+                            list.map { c ->
+                                if (c.id == commentId) c.copy(reactions = (c.reactions ?: GhReactions()).adjusted(content, delta)) else c
+                            }
+                        }
+                    }
+                },
+                onFailure = { _messages.tryEmit("Couldn’t react. ${it.toUserMessage()}") },
+            )
+        }
     }
 
     fun reloadAll() {

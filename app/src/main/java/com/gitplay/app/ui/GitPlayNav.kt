@@ -1,5 +1,9 @@
 package com.gitplay.app.ui
 
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import com.gitplay.app.ui.components.GlassPage
 import android.net.Uri
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
@@ -31,6 +35,19 @@ import com.gitplay.app.ui.repo.FileViewerScreen
 import com.gitplay.app.ui.repo.RepoDetailScreen
 import com.gitplay.app.ui.repo.RepoSearchScreen
 import com.gitplay.app.ui.repo.ThreadScreen
+import com.gitplay.app.ui.notify.InboxScreen
+import com.gitplay.app.ui.notify.rememberWatchController
+import com.gitplay.app.ui.repo.RunScreen
+import com.gitplay.app.ui.settings.NotificationSettingsScreen
+import com.gitplay.app.ui.edit.EditProfileScreen
+import com.gitplay.app.ui.edit.FileEditorScreen
+import com.gitplay.app.ui.edit.NewPullScreen
+import com.gitplay.app.ui.edit.NewRepoScreen
+import com.gitplay.app.ui.edit.RepoSettingsScreen
+import com.gitplay.app.ui.edit.UploadScreen
+import com.gitplay.app.ui.gists.GistEditorScreen
+import com.gitplay.app.ui.gists.GistScreen
+import com.gitplay.app.ui.gists.GistsScreen
 import com.gitplay.app.ui.settings.SettingsScreen
 import com.gitplay.app.ui.user.OrgsScreen
 import com.gitplay.app.ui.user.StarredScreen
@@ -46,7 +63,19 @@ private const val ORGS = "orgs"
 private const val SETTINGS = "settings"
 private const val THREAD = "thread/{owner}/{name}/{number}"
 private const val COMMIT = "commit/{owner}/{name}/{sha}"
+private const val RUN = "run/{owner}/{name}/{runId}"
+private const val INBOX = "inbox"
+private const val NOTIFICATIONS = "settings/notifications"
 private const val FIND = "find/{owner}/{name}?ref={ref}"
+private const val NEW_REPO = "new-repo"
+private const val REPO_SETTINGS = "repo-settings/{owner}/{name}"
+private const val EDITOR = "editor/{owner}/{name}?path={path}&ref={ref}&dir={dir}"
+private const val UPLOAD = "upload/{owner}/{name}?ref={ref}&dir={dir}"
+private const val NEW_PULL = "new-pr/{owner}/{name}?head={head}"
+private const val EDIT_PROFILE = "settings/profile"
+private const val GISTS = "gists"
+private const val GIST = "gist/{id}"
+private const val GIST_EDIT = "gist-edit?id={id}"
 
 private fun e(s: String) = Uri.encode(s)
 
@@ -62,6 +91,30 @@ class Actions(
     val starred: () -> Unit,
     val orgs: () -> Unit,
     val settings: () -> Unit,
+    val run: (owner: String, name: String, runId: Long) -> Unit,
+    val notifications: () -> Unit,
+    val inbox: () -> Unit,
+    // ----- writing -----
+    val newRepo: () -> Unit,
+    val repoSettings: (owner: String, name: String) -> Unit,
+    val editor: (owner: String, name: String, path: String, ref: String?, dir: String) -> Unit,
+    val upload: (owner: String, name: String, ref: String?, dir: String) -> Unit,
+    val newPull: (owner: String, name: String, head: String?) -> Unit,
+    val editProfile: () -> Unit,
+    val gists: () -> Unit,
+    val gist: (id: String) -> Unit,
+    val newGist: () -> Unit,
+    val editGist: (id: String) -> Unit,
+    /** Close the editor or upload screen and continue to a new pull request for [head]. */
+    val pullFromEditor: (owner: String, name: String, head: String) -> Unit,
+    /** Close the new-PR screen and open the pull request that was just created. */
+    val threadFromEditor: (owner: String, name: String, number: Int) -> Unit,
+    /** Close the gist editor and show the gist. */
+    val gistFromEditor: (id: String) -> Unit,
+    /** Replace the current repository screens with another repository (after create or rename). */
+    val replaceRepo: (owner: String, name: String) -> Unit,
+    /** Leave the repository screens entirely (after delete). */
+    val leaveRepo: () -> Unit,
 )
 
 private fun actionsFor(nav: NavHostController) = Actions(
@@ -77,6 +130,40 @@ private fun actionsFor(nav: NavHostController) = Actions(
     starred = { nav.navigate(STARRED) },
     orgs = { nav.navigate(ORGS) },
     settings = { nav.navigate(SETTINGS) },
+    run = { o, n, id -> nav.navigate("run/${e(o)}/${e(n)}/$id") },
+    notifications = { nav.navigate(NOTIFICATIONS) },
+    inbox = { nav.navigate(INBOX) },
+    newRepo = { nav.navigate(NEW_REPO) },
+    repoSettings = { o, n -> nav.navigate("repo-settings/${e(o)}/${e(n)}") },
+    editor = { o, n, path, ref, dir ->
+        nav.navigate("editor/${e(o)}/${e(n)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}&dir=${encodePathArg(dir)}")
+    },
+    upload = { o, n, ref, dir ->
+        nav.navigate("upload/${e(o)}/${e(n)}?ref=${encodePathArg(ref.orEmpty())}&dir=${encodePathArg(dir)}")
+    },
+    newPull = { o, n, head -> nav.navigate("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head.orEmpty())}") },
+    editProfile = { nav.navigate(EDIT_PROFILE) },
+    gists = { nav.navigate(GISTS) },
+    gist = { id -> nav.navigate("gist/${e(id)}") },
+    newGist = { nav.navigate("gist-edit?id=") },
+    editGist = { id -> nav.navigate("gist-edit?id=${e(id)}") },
+    pullFromEditor = { o, n, head ->
+        nav.popBackStack()
+        nav.navigate("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head)}")
+    },
+    threadFromEditor = { o, n, num ->
+        nav.popBackStack()
+        nav.navigate("thread/${e(o)}/${e(n)}/$num")
+    },
+    gistFromEditor = { id ->
+        nav.popBackStack()
+        nav.navigate("gist/${e(id)}")
+    },
+    replaceRepo = { o, n ->
+        nav.popBackStack(REPO, inclusive = true)
+        nav.navigate("repo/${e(o)}/${e(n)}")
+    },
+    leaveRepo = { nav.popBackStack(REPO, inclusive = true) },
 )
 
 @Composable
@@ -115,6 +202,7 @@ fun GitPlayRoot(container: AppContainer) {
             is DeepLink.User -> actions.user(link.login)
             is DeepLink.Thread -> actions.thread(link.owner, link.name, link.number)
             is DeepLink.Commit -> actions.commit(link.owner, link.name, link.sha)
+            is DeepLink.Run -> actions.run(link.owner, link.name, link.runId)
         }
     }
 
@@ -125,30 +213,30 @@ fun GitPlayRoot(container: AppContainer) {
         nav,
         startDestination = startDestination,
         enterTransition = {
-            slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(slide)) + fadeIn(tween(slide))
+            slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeIn(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         },
-        exitTransition = { fadeOut(tween(slide / 2)) },
-        popEnterTransition = { fadeIn(tween(slide)) },
+        exitTransition = { fadeOut(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) },
+        popEnterTransition = { fadeIn(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) },
         popExitTransition = {
-            slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(slide)) + fadeOut(tween(slide))
+            slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeOut(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         },
     ) {
-        composable(LOGIN) { LoginScreen(authVm) }
+        page(LOGIN) { LoginScreen(authVm) }
 
-        composable(HOME) {
+        page(HOME) {
             HomeShell(main = mainVm, explore = exploreVm, work = workVm, prefs = container.prefs, actions = actions)
         }
 
-        composable(REPO, arguments = listOf(stringArg("owner"), stringArg("name"))) { entry ->
+        page(REPO, arguments = listOf(stringArg("owner"), stringArg("name"))) { entry ->
             val owner = entry.arguments?.getString("owner").orEmpty()
             val name = entry.arguments?.getString("name").orEmpty()
             val vm: RepoDetailViewModel = viewModel(
                 factory = viewModelFactory { initializer { RepoDetailViewModel(container.gitHub, container.prefs, owner, name) } }
             )
-            RepoDetailScreen(vm = vm, actions = actions)
+            RepoDetailScreen(vm = vm, actions = actions, prefs = container.prefs)
         }
 
-        composable(
+        page(
             FILE,
             arguments = listOf(
                 stringArg("owner"),
@@ -167,7 +255,7 @@ fun GitPlayRoot(container: AppContainer) {
             FileViewerScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
 
-        composable(USER, arguments = listOf(stringArg("login"))) { entry ->
+        page(USER, arguments = listOf(stringArg("login"))) { entry ->
             val login = entry.arguments?.getString("login").orEmpty()
             val vm: UserViewModel = viewModel(
                 factory = viewModelFactory {
@@ -178,22 +266,46 @@ fun GitPlayRoot(container: AppContainer) {
             UserScreen(vm = vm, actions = actions, myRepos = mainRepos.repos.takeIf { !mainRepos.loading })
         }
 
-        composable(STARRED) {
+        page(STARRED) {
             val vm: StarredViewModel = viewModel(factory = viewModelFactory { initializer { StarredViewModel(container.gitHub) } })
             StarredScreen(vm = vm, actions = actions)
         }
 
-        composable(ORGS) {
+        page(ORGS) {
             val vm: OrgsViewModel = viewModel(factory = viewModelFactory { initializer { OrgsViewModel(container.gitHub) } })
             OrgsScreen(vm = vm, actions = actions)
         }
 
-        composable(SETTINGS) {
+        page(SETTINGS) {
             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(container) } })
-            SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user)
+            SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user, onOpenNotifications = actions.notifications)
         }
 
-        composable(
+        page(INBOX) {
+            val vm: InboxViewModel = viewModel(factory = viewModelFactory { initializer { InboxViewModel(container) } })
+            InboxScreen(vm = vm, prefs = container.prefs, actions = actions)
+        }
+
+        page(NOTIFICATIONS) {
+            NotificationSettingsScreen(prefs = container.prefs, onBack = actions.back, actions = actions)
+        }
+
+        page(
+            RUN,
+            arguments = listOf(stringArg("owner"), stringArg("name"), navArgument("runId") { type = NavType.LongType }),
+        ) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty()
+            val name = entry.arguments?.getString("name").orEmpty()
+            val runId = entry.arguments?.getLong("runId") ?: 0L
+            val vm: RunViewModel = viewModel(
+                factory = viewModelFactory { initializer { RunViewModel(container.gitHub, owner, name, runId) } }
+            )
+            val watch = rememberWatchController(container.prefs)
+            watch.gate.Dialogs()
+            RunScreen(vm = vm, watch = watch, actions = actions)
+        }
+
+        page(
             THREAD,
             arguments = listOf(stringArg("owner"), stringArg("name"), navArgument("number") { type = NavType.IntType }),
         ) { entry ->
@@ -203,10 +315,10 @@ fun GitPlayRoot(container: AppContainer) {
             val vm: ThreadViewModel = viewModel(
                 factory = viewModelFactory { initializer { ThreadViewModel(container.gitHub, owner, name, number) } }
             )
-            ThreadScreen(vm = vm, owner = owner, name = name, actions = actions)
+            ThreadScreen(vm = vm, owner = owner, name = name, me = me, actions = actions)
         }
 
-        composable(COMMIT, arguments = listOf(stringArg("owner"), stringArg("name"), stringArg("sha"))) { entry ->
+        page(COMMIT, arguments = listOf(stringArg("owner"), stringArg("name"), stringArg("sha"))) { entry ->
             val owner = entry.arguments?.getString("owner").orEmpty()
             val name = entry.arguments?.getString("name").orEmpty()
             val sha = entry.arguments?.getString("sha").orEmpty()
@@ -216,7 +328,96 @@ fun GitPlayRoot(container: AppContainer) {
             CommitScreen(vm = vm, owner = owner, name = name, actions = actions)
         }
 
-        composable(
+        page(NEW_REPO) {
+            val vm: NewRepoViewModel = viewModel(factory = viewModelFactory { initializer { NewRepoViewModel(container.gitHub) } })
+            NewRepoScreen(vm = vm, actions = actions, onCreated = { mainVm.refresh() })
+        }
+
+        page(REPO_SETTINGS, arguments = listOf(stringArg("owner"), stringArg("name"))) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty()
+            val name = entry.arguments?.getString("name").orEmpty()
+            val vm: RepoSettingsViewModel = viewModel(
+                factory = viewModelFactory { initializer { RepoSettingsViewModel(container.gitHub, owner, name) } }
+            )
+            RepoSettingsScreen(vm = vm, actions = actions, onReposChanged = { mainVm.refresh() })
+        }
+
+        page(
+            EDITOR,
+            arguments = listOf(
+                stringArg("owner"),
+                stringArg("name"),
+                navArgument("path") { type = NavType.StringType; defaultValue = "" },
+                navArgument("ref") { type = NavType.StringType; defaultValue = "" },
+                navArgument("dir") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty()
+            val name = entry.arguments?.getString("name").orEmpty()
+            val path = decodePathArg(entry.arguments?.getString("path").orEmpty())
+            val ref = decodePathArg(entry.arguments?.getString("ref").orEmpty()).ifEmpty { null }
+            val dir = decodePathArg(entry.arguments?.getString("dir").orEmpty())
+            val vm: FileEditorViewModel = viewModel(
+                factory = viewModelFactory { initializer { FileEditorViewModel(container.gitHub, owner, name, path, ref, dir) } }
+            )
+            FileEditorScreen(vm = vm, actions = actions)
+        }
+
+        page(
+            UPLOAD,
+            arguments = listOf(
+                stringArg("owner"),
+                stringArg("name"),
+                navArgument("ref") { type = NavType.StringType; defaultValue = "" },
+                navArgument("dir") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty()
+            val name = entry.arguments?.getString("name").orEmpty()
+            val ref = decodePathArg(entry.arguments?.getString("ref").orEmpty()).ifEmpty { null }
+            val dir = decodePathArg(entry.arguments?.getString("dir").orEmpty())
+            val vm: UploadViewModel = viewModel(
+                factory = viewModelFactory { initializer { UploadViewModel(container.gitHub, container.appContext, owner, name, ref, dir) } }
+            )
+            UploadScreen(vm = vm, actions = actions)
+        }
+
+        page(
+            NEW_PULL,
+            arguments = listOf(stringArg("owner"), stringArg("name"), navArgument("head") { type = NavType.StringType; defaultValue = "" }),
+        ) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty()
+            val name = entry.arguments?.getString("name").orEmpty()
+            val head = decodePathArg(entry.arguments?.getString("head").orEmpty()).ifEmpty { null }
+            val vm: NewPullViewModel = viewModel(
+                factory = viewModelFactory { initializer { NewPullViewModel(container.gitHub, owner, name, head) } }
+            )
+            NewPullScreen(vm = vm, actions = actions)
+        }
+
+        page(EDIT_PROFILE) {
+            val vm: EditProfileViewModel = viewModel(factory = viewModelFactory { initializer { EditProfileViewModel(container.gitHub) } })
+            EditProfileScreen(vm = vm, actions = actions, onSaved = { mainVm.refresh() })
+        }
+
+        page(GISTS) {
+            val vm: GistsViewModel = viewModel(factory = viewModelFactory { initializer { GistsViewModel(container.gitHub) } })
+            GistsScreen(vm = vm, actions = actions)
+        }
+
+        page(GIST, arguments = listOf(stringArg("id"))) { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            val vm: GistViewModel = viewModel(factory = viewModelFactory { initializer { GistViewModel(container.gitHub, id) } })
+            GistScreen(vm = vm, actions = actions)
+        }
+
+        page(GIST_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType; defaultValue = "" })) { entry ->
+            val id = entry.arguments?.getString("id").orEmpty().ifEmpty { null }
+            val vm: GistEditorViewModel = viewModel(factory = viewModelFactory { initializer { GistEditorViewModel(container.gitHub, id) } })
+            GistEditorScreen(vm = vm, actions = actions)
+        }
+
+        page(
             FIND,
             arguments = listOf(stringArg("owner"), stringArg("name"), navArgument("ref") { type = NavType.StringType; defaultValue = "" }),
         ) { entry ->
@@ -230,3 +431,9 @@ fun GitPlayRoot(container: AppContainer) {
         }
     }
 }
+
+private fun NavGraphBuilder.page(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable (NavBackStackEntry) -> Unit,
+) = composable(route, arguments = arguments) { entry -> GlassPage { content(entry) } }

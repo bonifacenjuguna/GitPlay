@@ -2,6 +2,19 @@
 
 package com.gitplay.app.ui.components
 
+import android.os.SystemClock
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,12 +82,12 @@ fun BackTopBar(
         modifier = modifier,
         title = { TitleBlock(title, subtitle) },
         navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            GlassCapsule { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
         },
-        actions = actions,
+        actions = { GlassCapsule { actions() } },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
         ),
     )
 }
@@ -91,12 +104,12 @@ fun MenuTopBar(
         modifier = modifier,
         title = { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
-            IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") }
+            GlassCapsule { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") } }
         },
-        actions = actions,
+        actions = { GlassCapsule { actions() } },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
         ),
     )
 }
@@ -192,20 +205,54 @@ fun GitPullToRefresh(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val state = rememberPullToRefreshState()
+    // Stays up for a minimum time, so a fast or silent refresh never just blinks away.
+    var pulledAt by remember { mutableLongStateOf(0L) }
+    val shown = isRefreshing || pulledAt != 0L
+    LaunchedEffect(pulledAt, isRefreshing) {
+        if (pulledAt != 0L && !isRefreshing) {
+            delay((800 - (SystemClock.uptimeMillis() - pulledAt)).coerceAtLeast(0))
+            pulledAt = 0L
+        }
+    }
+    val haptics = LocalHapticFeedback.current
+    val armed by remember { derivedStateOf { state.distanceFraction >= 1f } }
+    LaunchedEffect(armed) { if (armed && !shown) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
+        isRefreshing = shown,
+        onRefresh = { pulledAt = SystemClock.uptimeMillis(); onRefresh() },
         modifier = modifier,
         state = state,
         indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = state,
-                isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
+            // A glass droplet that falls with the finger and stretches past the trigger point.
+            Box(
+                Modifier.align(Alignment.TopCenter).graphicsLayer {
+                    val f = state.distanceFraction
+                    translationY = f.coerceAtMost(1.6f) * 68.dp.toPx() - 52.dp.toPx()
+                    alpha = (f * 1.6f).coerceIn(0f, 1f)
+                    val stretch = (f - 1f).coerceIn(0f, 0.6f)
+                    scaleX = (0.6f + 0.4f * f.coerceIn(0f, 1f)) - stretch * 0.12f
+                    scaleY = (0.6f + 0.4f * f.coerceIn(0f, 1f)) + stretch * 0.25f
+                }
+                    .size(44.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                    .border(1.dp, glassRim(), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (shown) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                } else {
+                    CircularProgressIndicator(
+                        progress = { state.distanceFraction.coerceIn(0f, 1f) },
+                        modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp,
+                    )
+                }
+            }
         },
-        content = content,
-    )
+    ) {
+        // Lets empty and error states, which don't scroll themselves, be pulled too.
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
+        content()
+    }
 }
 
 // ---------- Paging ----------
@@ -267,4 +314,14 @@ fun LanguageDot(language: String, modifier: Modifier = Modifier) {
         Spacer(Modifier.size(6.dp))
         Text(language, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Floating glass control that holds top bar buttons. */
+@Composable
+private fun GlassCapsule(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 6.dp).liquidGlass(CircleShape, 28.dp, rememberAmbient()),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,7 +41,9 @@ private enum class RepoTab(val label: String) {
 }
 
 @Composable
-fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions) {
+fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitplay.app.data.UserPrefs) {
+    val watch = com.gitplay.app.ui.notify.rememberWatchController(prefs)
+    watch.gate.Dialogs()
     val info by vm.info.collectAsStateWithLifecycle()
     val starred by vm.starred.collectAsStateWithLifecycle()
     val starDelta by vm.starDelta.collectAsStateWithLifecycle()
@@ -52,6 +55,15 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var newIssue by remember { mutableStateOf(false) }
+    var newBranch by remember { mutableStateOf(false) }
+    var newRelease by remember { mutableStateOf(false) }
+    var runWorkflow by remember { mutableStateOf(false) }
+    var confirmFork by remember { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
+    val watching by vm.watching.collectAsStateWithLifecycle()
+    val branchesState by vm.branches.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val branchNames = (branchesState as? UiState.Success)?.data?.map { it.name }.orEmpty()
     val tab = RepoTab.entries[tabIndex]
     val repo = (info as? UiState.Success)?.data
     val webUrl = repo?.htmlUrl?.ifBlank { null } ?: "https://github.com/${vm.owner}/${vm.name}"
@@ -88,17 +100,79 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions) {
                             onClick = { menu = false; copyText(context, "Clone URL", "$webUrl.git") },
                         )
                         DropdownMenuItem(text = { Text("View ${vm.owner}") }, onClick = { menu = false; actions.user(vm.owner) })
+                        if (repo != null) {
+                            HorizontalDivider()
+                            if (watching != null) {
+                                DropdownMenuItem(
+                                    text = { Text(if (watching == true) "Stop watching" else "Watch this repository") },
+                                    onClick = { menu = false; vm.toggleWatch() },
+                                )
+                            }
+                            DropdownMenuItem(text = { Text("Fork") }, enabled = !busy, onClick = { menu = false; confirmFork = true })
+                            if (repo.canWrite && !repo.archived) {
+                                DropdownMenuItem(
+                                    text = { Text("New file") },
+                                    onClick = { menu = false; actions.editor(vm.owner, vm.name, "", vm.currentRef(), "") },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Upload files") },
+                                    onClick = { menu = false; actions.upload(vm.owner, vm.name, vm.currentRef(), "") },
+                                )
+                                DropdownMenuItem(text = { Text("New branch") }, onClick = { menu = false; newBranch = true })
+                                DropdownMenuItem(
+                                    text = { Text("New pull request") },
+                                    onClick = { menu = false; actions.newPull(vm.owner, vm.name, vm.currentRef()?.takeIf { it != repo.defaultBranch }) },
+                                )
+                            }
+                            if (repo.canAdmin) {
+                                DropdownMenuItem(text = { Text("Repository settings") }, onClick = { menu = false; actions.repoSettings(vm.owner, vm.name) })
+                            }
+                        }
                     }
                 },
             )
         },
         floatingActionButton = {
-            if (tab == RepoTab.ISSUES && repo?.hasIssues != false && repo != null) {
-                ExtendedFloatingActionButton(
+            val writable = repo != null && repo.canWrite && !repo.archived
+            when {
+                tab == RepoTab.ISSUES && repo?.hasIssues != false && repo != null -> ExtendedFloatingActionButton(
                     onClick = { newIssue = true },
                     icon = { Icon(painterResource(Ic.Add), null) },
                     text = { Text("New issue") },
                 )
+                tab == RepoTab.CODE && writable -> Box {
+                    ExtendedFloatingActionButton(
+                        onClick = { addMenu = true },
+                        icon = { Icon(Icons.Default.Add, null) },
+                        text = { Text("Add file") },
+                    )
+                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Create new file") },
+                            onClick = { addMenu = false; actions.editor(vm.owner, vm.name, "", vm.currentRef(), vm.path.value) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Upload files") },
+                            onClick = { addMenu = false; actions.upload(vm.owner, vm.name, vm.currentRef(), vm.path.value) },
+                        )
+                    }
+                }
+                tab == RepoTab.PULLS && writable -> ExtendedFloatingActionButton(
+                    onClick = { actions.newPull(vm.owner, vm.name, vm.currentRef()?.takeIf { it != repo?.defaultBranch }) },
+                    icon = { Icon(painterResource(Ic.Pull), null) },
+                    text = { Text("New pull request") },
+                )
+                tab == RepoTab.RELEASES && writable -> ExtendedFloatingActionButton(
+                    onClick = { newRelease = true },
+                    icon = { Icon(painterResource(Ic.Tag), null) },
+                    text = { Text("New release") },
+                )
+                tab == RepoTab.ACTIONS && writable -> ExtendedFloatingActionButton(
+                    onClick = { runWorkflow = true },
+                    icon = { Icon(painterResource(Ic.Play), null) },
+                    text = { Text("Run workflow") },
+                )
+                else -> Unit
             }
         },
     ) { padding ->
@@ -121,13 +195,13 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions) {
                         }
                     }
                     when (tab) {
-                        RepoTab.CODE -> codeTab(vm, r, actions)
+                        RepoTab.CODE -> codeTab(vm, r, actions, onNewBranch = { newBranch = true })
                         RepoTab.README -> readmeTab(vm)
                         RepoTab.ISSUES -> threadsTab(vm, r, pulls = false, actions = actions)
                         RepoTab.PULLS -> threadsTab(vm, r, pulls = true, actions = actions)
                         RepoTab.COMMITS -> commitsTab(vm, actions)
-                        RepoTab.RELEASES -> releasesTab(vm)
-                        RepoTab.ACTIONS -> actionsTab(vm)
+                        RepoTab.RELEASES -> releasesTab(vm, canWrite = r.canWrite)
+                        RepoTab.ACTIONS -> actionsTab(vm, actions, watch)
                     }
                 }
             }
@@ -139,6 +213,21 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions) {
             creating = creating,
             onDismiss = { newIssue = false },
             onCreate = { title, body -> vm.createIssue(title, body) { newIssue = false } },
+        )
+    }
+    val current = vm.currentRef() ?: vm.defaultBranch()
+    if (newBranch) NewBranchSheet(vm, branchNames, current) { newBranch = false }
+    if (newRelease) NewReleaseSheet(vm, branchNames, vm.defaultBranch()) { newRelease = false }
+    if (runWorkflow) RunWorkflowSheet(vm, branchNames, current) { runWorkflow = false }
+    if (confirmFork) {
+        AlertDialog(
+            onDismissRequest = { confirmFork = false },
+            title = { Text("Fork ${vm.owner}/${vm.name}?") },
+            text = { Text("This creates your own copy of the repository. It can take a few seconds to appear.") },
+            confirmButton = {
+                TextButton(onClick = { confirmFork = false; vm.fork { f -> actions.repo(f.owner.login, f.name) } }) { Text("Fork") }
+            },
+            dismissButton = { TextButton(onClick = { confirmFork = false }) { Text("Cancel") } },
         )
     }
 }
@@ -235,8 +324,8 @@ private fun MetaLine(icon: Int, text: String, color: androidx.compose.ui.graphic
 
 // ---------- Code ----------
 
-private fun LazyListScope.codeTab(vm: RepoDetailViewModel, repo: GhRepo, actions: Actions) {
-    item(key = "code-toolbar") { CodeToolbar(vm, repo) }
+private fun LazyListScope.codeTab(vm: RepoDetailViewModel, repo: GhRepo, actions: Actions, onNewBranch: () -> Unit) {
+    item(key = "code-toolbar") { CodeToolbar(vm, repo, onNewBranch) }
     item(key = "code-list") {
         val contents by vm.contents.collectAsStateWithLifecycle()
         val path by vm.path.collectAsStateWithLifecycle()
@@ -260,7 +349,8 @@ private fun LazyListScope.codeTab(vm: RepoDetailViewModel, repo: GhRepo, actions
 }
 
 @Composable
-private fun CodeToolbar(vm: RepoDetailViewModel, repo: GhRepo) {
+private fun CodeToolbar(vm: RepoDetailViewModel, repo: GhRepo, onNewBranch: () -> Unit) {
+    var confirmDelete by remember { mutableStateOf(false) }
     val branches by vm.branches.collectAsStateWithLifecycle()
     val ref by vm.ref.collectAsStateWithLifecycle()
     val path by vm.path.collectAsStateWithLifecycle()
@@ -291,9 +381,27 @@ private fun CodeToolbar(vm: RepoDetailViewModel, repo: GhRepo) {
                         )
                     }
                 }
+                if (repo.canWrite && !repo.archived) {
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("New branch…") }, onClick = { open = false; onNewBranch() })
+                    val deletable = (branches as? UiState.Success)?.data?.firstOrNull { it.name == current }?.isProtected == false && current != repo.defaultBranch
+                    if (deletable) {
+                        DropdownMenuItem(text = { Text("Delete “$current”") }, onClick = { open = false; confirmDelete = true })
+                    }
+                }
             }
         }
         Mono(if (path.isEmpty()) "/" else "/$path", Modifier.weight(1f))
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete branch “$current”?") },
+            text = { Text("Commits that only exist on this branch can become hard to recover. Open pull requests from it are closed.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteBranch(current) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
     }
 }
 

@@ -1,6 +1,6 @@
-# GitPlay — v1.0.0
+# GitPlay — v1.1.0 (beta)
 
-Native Android client for browsing GitHub repositories. Kotlin · Jetpack Compose · Material 3 Expressive.
+Native Android client for browsing **and editing** GitHub repositories. Kotlin · Jetpack Compose · Material 3 Expressive.
 
 ## Repository layout
 
@@ -20,7 +20,7 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
    - Enable **Device Flow** ("Enable Device Flow" under Identifying and authorizing users).
    - Uncheck **Expire user authorization tokens** (v0.0.0 does not implement token refresh).
    - Uncheck **Webhook → Active**. Callback URL is not required for Device Flow.
-   - Repository permissions: **Contents: Read-only**, **Metadata: Read-only**, **Issues: Read and write**, **Pull requests: Read-only**, **Actions: Read-only**.
+   - Repository permissions: see `PERMISSIONS.md` (Contents, Issues, Pull requests, Actions, Workflows, Administration: Read and write).
    - Account permissions: **Starring: Read and write**, **Followers: Read and write**, **Email addresses: Read-only** (optional).
    - Organization permissions (optional, for the Organizations screen): **Members: Read-only**.
 2. Install the app on your account/organizations (**All repositories** or selected). GitHub App tokens only see repositories where the app is installed.
@@ -54,6 +54,20 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 - **Settings** — theme (system / light / dark), Material You colors, pure-black mode, code font size, wrapping, line numbers, start screen, API rate-limit meter, cache and history controls, sign out.
 - Blue "Azure" design system; responses are cached with ETags so refreshes cost no rate limit.
 
+## New in 1.1 (beta): read and write
+
+- **Files** — create, edit (with Markdown preview), rename/move, delete, and upload files from your phone. Commit straight to a branch, or to a new branch and continue to a pull request.
+- **Branches** — create from any branch, delete, switch.
+- **Pull requests** — create (with a compare summary), merge (merge / squash / rebase), review (approve, request changes, comment), update branch, edit, close and reopen.
+- **Issues** — edit, labels, assignees, close as completed or not planned, edit/delete comments, emoji reactions.
+- **Actions** — re-run all or failed jobs, cancel, start a workflow manually.
+- **Releases** — publish or draft with generated notes, delete.
+- **Repositories** — create (personal or organization), settings (name, description, topics, visibility, features, default branch, archive), fork, watch, delete.
+- **Profile** — edit name, bio, company, location, website.
+- **Gists** — list, view, create, edit, delete.
+
+See `PERMISSIONS.md` for what the GitHub App must allow. Write actions are hidden when you lack push access.
+
 ## Limits
 
-Read-only: merging, reviews and notifications aren't available to GitHub App user tokens. Code search is limited by GitHub to 10 requests a minute and only indexes default branches.
+Notifications aren't available to GitHub App user tokens. Code search is limited by GitHub to 10 requests a minute and only indexes default branches.

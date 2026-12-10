@@ -17,6 +17,8 @@ import com.gitplay.app.data.model.GhPull
 import com.gitplay.app.data.model.GhRateLimit
 import com.gitplay.app.data.model.GhRelease
 import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.data.model.GhJobs
+import com.gitplay.app.data.model.GhRun
 import com.gitplay.app.data.model.GhRuns
 import com.gitplay.app.data.model.GhSearchResult
 import com.gitplay.app.data.model.GhTree
@@ -25,6 +27,17 @@ import com.gitplay.app.data.model.GhUserSearch
 import com.gitplay.app.data.model.IssueState
 import com.gitplay.app.data.model.NewComment
 import com.gitplay.app.data.model.NewIssue
+import com.gitplay.app.data.model.GhActor
+import com.gitplay.app.data.model.GhCompare
+import com.gitplay.app.data.model.GhFileWrite
+import com.gitplay.app.data.model.GhGist
+import com.gitplay.app.data.model.GhGitRef
+import com.gitplay.app.data.model.GhLabel
+import com.gitplay.app.data.model.GhMergeResult
+import com.gitplay.app.data.model.GhReaction
+import com.gitplay.app.data.model.GhReview
+import com.gitplay.app.data.model.GhWorkflows
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Interceptor
 import okhttp3.Response
 import okhttp3.ResponseBody
@@ -33,6 +46,8 @@ import retrofit2.http.DELETE
 import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
+import retrofit2.http.HTTP
+import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -266,6 +281,323 @@ interface GitHubApi {
         @Query("page") page: Int = 1,
     ): GhRuns
 
+    /**
+     * Workflow-run watching. Pass `"no-cache"` as [cacheControl] to make OkHttp revalidate with the ETag:
+     * GitHub answers 304 for free (it does not count against the rate limit) but we never see a stale run.
+     */
+    @GET("repos/{owner}/{repo}/actions/runs/{run_id}")
+    suspend fun getRun(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("run_id") runId: Long,
+        @Header("Cache-Control") cacheControl: String? = null,
+    ): GhRun
+
+    @GET("repos/{owner}/{repo}/actions/runs/{run_id}/jobs")
+    suspend fun getRunJobs(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("run_id") runId: Long,
+        @Query("filter") filter: String = "latest",
+        @Query("per_page") perPage: Int = 100,
+        @Header("Cache-Control") cacheControl: String? = null,
+    ): GhJobs
+
+    /** Same list as [getRuns] but always revalidated; used by the background watcher. */
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/actions/runs")
+    suspend fun pollRuns(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 30,
+    ): GhRuns
+
+    // =====================================================================
+    // Write endpoints. Bodies are JsonObject so that false / null values are always sent.
+    // =====================================================================
+
+    // ----- Profile -----
+    @PATCH("user")
+    suspend fun updateProfile(@Body body: JsonObject): GhUser
+
+    // ----- Repositories -----
+    @POST("user/repos")
+    suspend fun createUserRepo(@Body body: JsonObject): GhRepo
+
+    @POST("orgs/{org}/repos")
+    suspend fun createOrgRepo(@Path("org") org: String, @Body body: JsonObject): GhRepo
+
+    @PATCH("repos/{owner}/{repo}")
+    suspend fun updateRepo(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): GhRepo
+
+    @DELETE("repos/{owner}/{repo}")
+    suspend fun deleteRepo(@Path("owner") owner: String, @Path("repo") repo: String): retrofit2.Response<Unit>
+
+    @PUT("repos/{owner}/{repo}/topics")
+    suspend fun setTopics(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): retrofit2.Response<Unit>
+
+    @POST("repos/{owner}/{repo}/forks")
+    suspend fun forkRepo(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): GhRepo
+
+    @GET("repos/{owner}/{repo}/subscription")
+    suspend fun getSubscription(@Path("owner") owner: String, @Path("repo") repo: String): retrofit2.Response<Unit>
+
+    @PUT("repos/{owner}/{repo}/subscription")
+    suspend fun subscribe(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): retrofit2.Response<Unit>
+
+    @DELETE("repos/{owner}/{repo}/subscription")
+    suspend fun unsubscribe(@Path("owner") owner: String, @Path("repo") repo: String): retrofit2.Response<Unit>
+
+    // ----- Files -----
+    /** Metadata (including the blob sha needed to update or delete) of one file. */
+    @GET("repos/{owner}/{repo}/contents/{path}")
+    suspend fun getFileInfo(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("path", encoded = true) path: String,
+        @Query("ref") ref: String? = null,
+        @Header("Cache-Control") cacheControl: String? = null,
+    ): GhContent
+
+    @PUT("repos/{owner}/{repo}/contents/{path}")
+    suspend fun putFile(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("path", encoded = true) path: String,
+        @Body body: JsonObject,
+    ): GhFileWrite
+
+    @HTTP(method = "DELETE", path = "repos/{owner}/{repo}/contents/{path}", hasBody = true)
+    suspend fun deleteFile(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("path", encoded = true) path: String,
+        @Body body: JsonObject,
+    ): GhFileWrite
+
+    // ----- Branches -----
+    @GET("repos/{owner}/{repo}/git/ref/heads/{branch}")
+    suspend fun getBranchRef(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("branch", encoded = true) branch: String,
+    ): GhGitRef
+
+    @POST("repos/{owner}/{repo}/git/refs")
+    suspend fun createRef(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): GhGitRef
+
+    @DELETE("repos/{owner}/{repo}/git/refs/heads/{branch}")
+    suspend fun deleteBranch(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("branch", encoded = true) branch: String,
+    ): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/compare/{basehead}")
+    suspend fun compare(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("basehead", encoded = true) basehead: String,
+    ): GhCompare
+
+    // ----- Issues, comments, reactions -----
+    @PATCH("repos/{owner}/{repo}/issues/{number}")
+    suspend fun updateIssue(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+        @Body body: JsonObject,
+    ): GhIssue
+
+    @PATCH("repos/{owner}/{repo}/issues/comments/{id}")
+    suspend fun editComment(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("id") id: Long,
+        @Body body: JsonObject,
+    ): GhComment
+
+    @DELETE("repos/{owner}/{repo}/issues/comments/{id}")
+    suspend fun deleteComment(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("id") id: Long,
+    ): retrofit2.Response<Unit>
+
+    @GET("repos/{owner}/{repo}/labels")
+    suspend fun getLabels(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 100,
+    ): List<GhLabel>
+
+    @GET("repos/{owner}/{repo}/assignees")
+    suspend fun getAssignees(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 100,
+    ): List<GhActor>
+
+    /** [target] is the issue number ("12") or "comments/{id}" for a comment. */
+    @POST("repos/{owner}/{repo}/issues/{target}/reactions")
+    suspend fun addReaction(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("target", encoded = true) target: String,
+        @Body body: JsonObject,
+    ): retrofit2.Response<GhReaction>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/issues/{target}/reactions")
+    suspend fun getReactions(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("target", encoded = true) target: String,
+        @Query("content") content: String,
+        @Query("per_page") perPage: Int = 100,
+    ): List<GhReaction>
+
+    @DELETE("repos/{owner}/{repo}/issues/{target}/reactions/{reactionId}")
+    suspend fun deleteReaction(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("target", encoded = true) target: String,
+        @Path("reactionId") reactionId: Long,
+    ): retrofit2.Response<Unit>
+
+    // ----- Pull requests -----
+    @POST("repos/{owner}/{repo}/pulls")
+    suspend fun createPull(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): GhPull
+
+    @PUT("repos/{owner}/{repo}/pulls/{number}/merge")
+    suspend fun mergePull(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+        @Body body: JsonObject,
+    ): GhMergeResult
+
+    @PUT("repos/{owner}/{repo}/pulls/{number}/update-branch")
+    suspend fun updatePullBranch(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+    ): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/pulls/{number}/reviews")
+    suspend fun getReviews(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+        @Query("per_page") perPage: Int = 100,
+    ): List<GhReview>
+
+    @POST("repos/{owner}/{repo}/pulls/{number}/reviews")
+    suspend fun submitReview(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("number") number: Int,
+        @Body body: JsonObject,
+    ): GhReview
+
+    // ----- Actions -----
+    @POST("repos/{owner}/{repo}/actions/runs/{run_id}/rerun")
+    suspend fun rerunRun(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("run_id") runId: Long,
+    ): retrofit2.Response<Unit>
+
+    @POST("repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs")
+    suspend fun rerunFailedJobs(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("run_id") runId: Long,
+    ): retrofit2.Response<Unit>
+
+    @POST("repos/{owner}/{repo}/actions/runs/{run_id}/cancel")
+    suspend fun cancelRun(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("run_id") runId: Long,
+    ): retrofit2.Response<Unit>
+
+    @GET("repos/{owner}/{repo}/actions/workflows")
+    suspend fun getWorkflows(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 100,
+    ): GhWorkflows
+
+    @POST("repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches")
+    suspend fun dispatchWorkflow(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("workflow_id") workflowId: Long,
+        @Body body: JsonObject,
+    ): retrofit2.Response<Unit>
+
+    // ----- Releases -----
+    @POST("repos/{owner}/{repo}/releases")
+    suspend fun createRelease(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): GhRelease
+
+    @DELETE("repos/{owner}/{repo}/releases/{id}")
+    suspend fun deleteRelease(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("id") id: Long,
+    ): retrofit2.Response<Unit>
+
+    // ----- Gists -----
+    @GET("gists")
+    suspend fun getGists(
+        @Query("per_page") perPage: Int = 30,
+        @Query("page") page: Int = 1,
+    ): List<GhGist>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("gists/{id}")
+    suspend fun getGist(@Path("id") id: String): GhGist
+
+    @POST("gists")
+    suspend fun createGist(@Body body: JsonObject): GhGist
+
+    @PATCH("gists/{id}")
+    suspend fun updateGist(@Path("id") id: String, @Body body: JsonObject): GhGist
+
+    @DELETE("gists/{id}")
+    suspend fun deleteGist(@Path("id") id: String): retrofit2.Response<Unit>
+
     // ----- Search -----
     @GET("search/repositories")
     suspend fun searchRepos(
@@ -304,7 +636,10 @@ interface GitHubOAuthApi {
     @FormUrlEncoded
     @Headers("Accept: application/json")
     @POST("login/device/code")
-    suspend fun requestDeviceCode(@Field("client_id") clientId: String): DeviceCodeResponse
+    suspend fun requestDeviceCode(
+        @Field("client_id") clientId: String,
+        @Field("scope") scope: String? = null,
+    ): DeviceCodeResponse
 
     @FormUrlEncoded
     @Headers("Accept: application/json")
@@ -324,7 +659,7 @@ class AuthInterceptor(private val tokenStore: TokenStore) : Interceptor {
         if (token != null) builder.header("Authorization", "Bearer $token")
         if (original.header("Accept") == null) builder.header("Accept", "application/vnd.github+json")
         builder.header("X-GitHub-Api-Version", "2022-11-28")
-        builder.header("User-Agent", "GitPlay/1.0.0")
+        builder.header("User-Agent", "GitPlay/1.1.0")
         val response = chain.proceed(builder.build())
         if (response.code == 401 && token != null) tokenStore.clear()
         return response

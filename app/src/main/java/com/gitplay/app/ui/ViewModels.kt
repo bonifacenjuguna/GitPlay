@@ -207,6 +207,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun signOut() {
         prefs.clearPersonal()
         container.tokenStore.clear()
+        com.gitplay.app.notify.RunWatcher.sync(container.appContext) // cancels polling and clears the tray
     }
 }
 
@@ -253,6 +254,12 @@ class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPref
             items to total
         }
     }
+
+    private val _focusSearch = MutableStateFlow(false)
+    /** True when Home sent the user here to type: the screen focuses the field and opens the keyboard, then clears it. */
+    val focusSearch: StateFlow<Boolean> = _focusSearch.asStateFlow()
+    fun requestSearchFocus() { _focusSearch.value = true }
+    fun consumeSearchFocus() { _focusSearch.value = false }
 
     init { run(debounce = false) }
 

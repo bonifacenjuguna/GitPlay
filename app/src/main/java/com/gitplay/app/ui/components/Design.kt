@@ -169,7 +169,10 @@ fun LabelChip(label: GhLabel, modifier: Modifier = Modifier) {
 /** Quiet inline stats: a value over a label, separated by hairlines. */
 @Composable
 fun StatStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(24.dp), 24.dp, rememberAmbient()).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         items.forEachIndexed { index, (value, label) ->
             if (index > 0) {
                 Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
@@ -237,7 +240,7 @@ fun SearchField(
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
+        modifier = modifier.fillMaxWidth().padding(horizontal = ScreenPadding).liquidGlass(CircleShape, 40.dp, rememberAmbient()),
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
@@ -255,8 +258,8 @@ fun SearchField(
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedBorderColor = Color.Transparent,
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = Color.Transparent,
+            focusedContainerColor = Color.Transparent,
         ),
     )
 }
@@ -353,7 +356,7 @@ private fun PrivateMark() {
 }
 
 private val CardBorder
-    @Composable get() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    @Composable get() = BorderStroke(1.dp, glassRim())
 
 @Composable
 fun RepoCard(
@@ -405,7 +408,7 @@ fun RepoCard(
 fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.width(224.dp),
+        modifier = modifier.width(224.dp).liquidGlass(MaterialTheme.shapes.medium, 14.dp, rememberAmbient()),
         shape = MaterialTheme.shapes.medium,
         color = Color.Transparent,
         border = CardBorder,

@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 13+: asked at runtime, only when the user first turns on watching a workflow run. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Lets GitPlay hand non-repository github.com links to a real browser. -->
     <queries>
@@ -50,5 +52,10 @@
                 <data android:scheme="https" android:host="github.com" />
             </intent-filter>
         </activity>
+
+        <!-- Buttons on workflow notifications ("Mute repo", "Stop watching"). -->
+        <receiver
+            android:name=".notify.NotificationActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>
