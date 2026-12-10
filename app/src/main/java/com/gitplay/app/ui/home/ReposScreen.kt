@@ -40,6 +40,7 @@ import com.gitplay.app.ui.MainViewModel
 import com.gitplay.app.ui.RepoFilter
 import com.gitplay.app.ui.RepoSort
 import com.gitplay.app.ui.applyLibrary
+import com.gitplay.app.ui.components.navBarClearance
 import com.gitplay.app.ui.components.AccessBanner
 import com.gitplay.app.ui.components.EmptyRepositories
 import com.gitplay.app.ui.components.ErrorState
@@ -149,8 +150,8 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit, onManag
                     onAction = vm::clearFilters,
                 )
                 else -> LazyColumn(
-                    contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = navBarClearance()),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     items(visible, key = { it.id }) { repo ->
                         RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) })

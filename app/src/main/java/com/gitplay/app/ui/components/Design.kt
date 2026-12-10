@@ -24,7 +24,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -291,14 +298,12 @@ private fun SkeletonBar(widthFraction: Float, height: Int) {
 
 @Composable
 fun SkeletonList(rows: Int = 5, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
         repeat(rows) {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SkeletonBar(0.42f, 16)
-                    SkeletonBar(0.9f, 12)
-                    SkeletonBar(0.3f, 10)
-                }
+            Column(Modifier.fillMaxWidth().rowRule().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SkeletonBar(0.42f, 16)
+                SkeletonBar(0.9f, 12)
+                SkeletonBar(0.3f, 10)
             }
         }
     }
@@ -325,6 +330,28 @@ private fun MetaLine(repo: GhRepo) {
     }
 }
 
+
+/** Draws a hairline along the bottom edge: lists read as ruled rows instead of stacks of cards. */
+@Composable
+fun Modifier.rowRule(): Modifier {
+    val color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    return drawBehind {
+        val y = size.height - 0.5.dp.toPx()
+        drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+    }
+}
+
+/** Private repositories carry a small amber lock instead of a boxed caption. */
+@Composable
+private fun PrivateMark() {
+    Icon(
+        Icons.Default.Lock,
+        contentDescription = "Private",
+        modifier = Modifier.size(14.dp),
+        tint = MaterialTheme.colorScheme.tertiary,
+    )
+}
+
 private val CardBorder
     @Composable get() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
@@ -337,27 +364,25 @@ fun RepoCard(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = CardBorder,
+        modifier = modifier.fillMaxWidth().rowRule(),
+        shape = RectangleShape,
+        color = Color.Transparent,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Avatar(repo.owner.avatarUrl, 28.dp, shape = RoundedCornerShape(8.dp))
-                Column(Modifier.weight(1f)) {
-                    if (showOwner) {
-                        Text(
-                            repo.owner.login,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(repo.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (repo.isPrivate) Tag("PRIVATE")
+                Avatar(repo.owner.avatarUrl, 24.dp, shape = RoundedCornerShape(6.dp))
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    if (showOwner) buildAnnotatedString {
+                        withStyle(SpanStyle(color = muted, fontWeight = FontWeight.Normal)) { append(repo.owner.login + " / ") }
+                        append(repo.name)
+                    } else buildAnnotatedString { append(repo.name) },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (repo.isPrivate) PrivateMark()
                 if (repo.archived) Tag("ARCHIVED")
                 if (repo.fork) Tag("FORK")
             }
@@ -380,9 +405,9 @@ fun RepoCard(
 fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.width(236.dp),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.width(224.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = Color.Transparent,
         border = CardBorder,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -415,12 +440,11 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
 fun UserRow(user: GhUser, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = CardBorder,
+        modifier = modifier.fillMaxWidth().rowRule(),
+        shape = RectangleShape,
+        color = Color.Transparent,
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Avatar(user.avatarUrl, 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(user.name ?: user.login, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -455,12 +479,11 @@ fun ThreadRow(issue: GhIssue, onClick: () -> Unit, modifier: Modifier = Modifier
     val status = issue.status()
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = CardBorder,
+        modifier = modifier.fillMaxWidth().rowRule(),
+        shape = RectangleShape,
+        color = Color.Transparent,
     ) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(painterResource(status.icon), status.label, Modifier.padding(top = 2.dp).size(20.dp), tint = status.color)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(issue.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -31,6 +31,7 @@ import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.WorkKind
 import com.gitplay.app.ui.WorkRole
 import com.gitplay.app.ui.WorkViewModel
+import com.gitplay.app.ui.components.navBarClearance
 import com.gitplay.app.ui.components.ErrorState
 import com.gitplay.app.ui.components.GitPullToRefresh
 import com.gitplay.app.ui.components.Ic
@@ -95,8 +96,8 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: () -> Unit) {
                     modifier = Modifier.align(Alignment.Center),
                 )
                 else -> LazyColumn(
-                    contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = navBarClearance()),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     state.total?.let { total ->
                         item(key = "count") {
@@ -104,6 +105,7 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: () -> Unit) {
                                 "$total ${filters.kind.label.lowercase()}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
                             )
                         }
                     }

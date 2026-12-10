@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,6 +46,7 @@ import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.MainViewModel
 import com.gitplay.app.ui.WorkKind
 import com.gitplay.app.ui.WorkRole
+import com.gitplay.app.ui.components.navBarClearance
 import com.gitplay.app.ui.components.Avatar
 import com.gitplay.app.ui.components.EmptyRepositories
 import com.gitplay.app.ui.components.ErrorState
@@ -81,7 +87,6 @@ fun DashboardScreen(
     val counts by vm.counts.collectAsStateWithLifecycle()
     val recents by vm.prefs.recents.collectAsStateWithLifecycle()
     val user = (userState as? UiState.Success)?.data
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(
@@ -100,52 +105,50 @@ fun DashboardScreen(
                         modifier = Modifier.align(Alignment.Center),
                     )
                 user == null && repoState.loading -> SkeletonList(rows = 4)
-                else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                    // Hero
+                else -> LazyColumn(contentPadding = PaddingValues(bottom = navBarClearance())) {
+                    // Identity header: plain, left-aligned, no gradient slab
                     item {
                         val stars = repoState.repos.sumOf { it.stars }
                         Row(
-                            Modifier
-                                .padding(horizontal = ScreenPadding, vertical = 4.dp)
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.extraLarge)
-                                .background(brandBrush(dark))
-                                .padding(22.dp),
+                            Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp).fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(greeting(), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
+                            if (user != null) Avatar(user.avatarUrl, 52.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(greeting(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     user?.name ?: user?.login ?: "Welcome",
                                     style = MaterialTheme.typography.headlineSmall,
-                                    color = Color.White,
                                     maxLines = 1,
                                 )
                                 Text(
                                     "${repoState.repos.size} repositories · ${compactCount(stars)} stars earned",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (user != null) Avatar(user.avatarUrl, 60.dp)
                         }
                     }
 
-                    // Attention
+                    // Attention: one ruled strip instead of three tiles
                     item { SectionHeader("Needs your attention") }
                     item {
                         Row(
-                            Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Modifier
+                                .padding(horizontal = ScreenPadding)
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
                         ) {
-                            AttentionTile("Assigned issues", counts.assigned, Ic.Issue, Modifier.weight(1f)) {
+                            AttentionCell("Assigned issues", counts.assigned, Ic.Issue, Modifier.weight(1f)) {
                                 onOpenWork(WorkKind.ISSUES, WorkRole.ASSIGNED)
                             }
-                            AttentionTile("My open PRs", counts.pulls, Ic.Pull, Modifier.weight(1f)) {
+                            VerticalRule()
+                            AttentionCell("Open PRs", counts.pulls, Ic.Pull, Modifier.weight(1f)) {
                                 onOpenWork(WorkKind.PULLS, WorkRole.CREATED)
                             }
-                            AttentionTile("To review", counts.reviews, Ic.Eye, Modifier.weight(1f)) {
+                            VerticalRule()
+                            AttentionCell("To review", counts.reviews, Ic.Eye, Modifier.weight(1f)) {
                                 onOpenWork(WorkKind.PULLS, WorkRole.REVIEW)
                             }
                         }
@@ -176,12 +179,8 @@ fun DashboardScreen(
                             val languages = remember(repos) {
                                 repos.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
                             }
-                            Surface(
-                                Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Box(Modifier.padding(horizontal = ScreenPadding).fillMaxWidth()) {
+                                Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                                     StatStrip(
                                         listOf(
                                             compactCount(repos.size) to "Repos",
@@ -204,17 +203,26 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun AttentionTile(label: String, count: Int?, icon: Int, modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+private fun AttentionCell(label: String, count: Int?, icon: Int, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(count?.toString() ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                count?.toString() ?: "–",
+                style = MaterialTheme.typography.titleLarge,
+                color = if ((count ?: 0) > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
     }
+}
+
+@Composable
+private fun VerticalRule() {
+    Box(Modifier.fillMaxHeight().width(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }

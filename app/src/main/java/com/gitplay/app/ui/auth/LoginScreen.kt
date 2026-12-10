@@ -68,7 +68,7 @@ fun LoginScreen(vm: AuthViewModel) {
         ) {
             Spacer(Modifier.height(72.dp))
             Box(
-                Modifier.size(96.dp).clip(RoundedCornerShape(32.dp)).background(brandBrush(dark)),
+                Modifier.size(88.dp).clip(RoundedCornerShape(24.dp)).background(brandBrush(dark)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(Ic.Logo), null, Modifier.size(52.dp), tint = Color.White)
@@ -178,12 +178,7 @@ private fun FeatureLine(icon: Int, title: String, subtitle: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
         Column {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

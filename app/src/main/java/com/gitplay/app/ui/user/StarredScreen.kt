@@ -67,7 +67,7 @@ fun StarredScreen(vm: StarredViewModel, actions: Actions) {
                     )
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 10.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         items(visible, key = { it.id }) { repo ->
                             RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) }, showOwner = true)
@@ -102,7 +102,7 @@ fun OrgsScreen(vm: OrgsViewModel, actions: Actions) {
                 LazyColumn(
                     Modifier.padding(padding),
                     contentPadding = PaddingValues(ScreenPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     items(s.data, key = { it.id }) { org ->
                         UserRow(org.copy(type = "Organization"), onClick = { actions.user(org.login) })

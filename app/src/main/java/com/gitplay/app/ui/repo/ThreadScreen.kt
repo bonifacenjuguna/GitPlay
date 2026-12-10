@@ -185,8 +185,8 @@ private fun Bubble(
     onUser: (String) -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(shape = androidx.compose.ui.graphics.RectangleShape, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().rowRule()) {
+        Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Avatar(avatar, 28.dp)
                 Column(Modifier.weight(1f)) {

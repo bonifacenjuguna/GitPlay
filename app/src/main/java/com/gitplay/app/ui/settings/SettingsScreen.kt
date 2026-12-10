@@ -71,10 +71,10 @@ fun SettingsScreen(
                 Surface(
                     onClick = { onOpenProfile(user.login) },
                     modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = androidx.compose.ui.graphics.RectangleShape,
+                    color = androidx.compose.ui.graphics.Color.Transparent,
                 ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Avatar(user.avatarUrl, 52.dp)
                         Column(Modifier.weight(1f)) {
                             Text(user.name ?: user.login, style = MaterialTheme.typography.titleMedium)
@@ -254,8 +254,9 @@ private fun ClickRow(title: String, subtitle: String?, trailingIcon: Int? = null
 private fun RateCard(state: UiState<com.gitplay.app.data.model.GhRateLimit>, onRefresh: () -> Unit) {
     Surface(
         modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (state) {

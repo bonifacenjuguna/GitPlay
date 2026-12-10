@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -112,10 +113,9 @@ fun HomeShell(
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { main.onAppResumed() }
-    val closeThen: (() -> Unit) -> Unit = { action ->
-        scope.launch { drawer.close() }
-        action()
-    }
+    // Leave the drawer open when an item is chosen. The drawer's state survives navigation, so pressing back
+    // from Starred / Organizations / Settings / a profile lands on the menu exactly as you left it.
+    val fromMenu: (() -> Unit) -> Unit = { action -> action() }
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && tabIndex != 0) { tabIndex = 0 }
@@ -123,19 +123,19 @@ fun HomeShell(
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(modifier = Modifier.fillMaxWidth(0.8f).widthIn(max = 300.dp)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    DrawerHeader(me, onClick = { me?.let { u -> closeThen { actions.user(u.login) } } })
+                    DrawerHeader(me, onClick = { me?.let { u -> fromMenu { actions.user(u.login) } } })
                     Spacer(Modifier.height(4.dp))
-                    DrawerItem("Starred", rememberVectorPainter(Icons.Default.Star)) { closeThen(actions.starred) }
-                    DrawerItem("Organizations", painterResource(Ic.Org)) { closeThen(actions.orgs) }
-                    DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { closeThen(actions.settings) }
+                    DrawerItem("Starred", rememberVectorPainter(Icons.Default.Star)) { fromMenu(actions.starred) }
+                    DrawerItem("Organizations", painterResource(Ic.Org)) { fromMenu(actions.orgs) }
+                    DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
                     HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
                     DrawerItem("Repository access", painterResource(Ic.OpenNew)) {
-                        closeThen(openAccess)
+                        fromMenu(openAccess)
                     }
                     DrawerItem("Open GitHub", painterResource(Ic.OpenNew)) {
-                        closeThen { uriHandler.openUri("https://github.com") }
+                        fromMenu { uriHandler.openUri("https://github.com") }
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
@@ -151,13 +151,6 @@ fun HomeShell(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            bottomBar = {
-                FloatingNavBar(
-                    items = navItems,
-                    selectedIndex = tabIndex,
-                    onSelect = { tabIndex = it },
-                )
-            },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 AnimatedContent(
@@ -187,6 +180,13 @@ fun HomeShell(
                         Tab.EXPLORE -> ExploreScreen(vm = explore, actions = actions, onMenu = openMenu)
                     }
                 }
+                // Overlaid, not a Scaffold bottom bar: lists scroll behind the floating pill.
+                FloatingNavBar(
+                    items = navItems,
+                    selectedIndex = tabIndex,
+                    onSelect = { tabIndex = it },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

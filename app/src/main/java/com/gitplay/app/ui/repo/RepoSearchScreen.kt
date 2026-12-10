@@ -108,11 +108,11 @@ fun RepoSearchScreen(vm: RepoSearchViewModel, owner: String, name: String, ref: 
                             items(code.items, key = { it.path }) { hit ->
                                 Surface(
                                     onClick = { actions.file(owner, name, hit.path, null) },
-                                    shape = MaterialTheme.shapes.large,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = androidx.compose.ui.graphics.RectangleShape,
+                                    color = androidx.compose.ui.graphics.Color.Transparent,
+                                    modifier = Modifier.fillMaxWidth().rowRule(),
                                 ) {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(hit.name, style = MaterialTheme.typography.titleSmall)
                                         Mono(hit.path)
                                         hit.textMatches.firstOrNull()?.fragment?.takeIf { it.isNotBlank() }?.let { fragment ->

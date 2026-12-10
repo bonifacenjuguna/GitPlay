@@ -1,11 +1,16 @@
 package com.gitplay.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,12 +19,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -28,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,28 +52,41 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** One destination in [FloatingNavBar]. */
 @Immutable
 class NavBarItem(val label: String, val icon: @Composable () -> Painter)
 
-private val BarHeight = 68.dp
-private val BarShape = RoundedCornerShape(34.dp)
-private val PillInset = 6.dp
+private val BarHeight = 54.dp
+private val BarShape = RoundedCornerShape(32.dp)
+private val PillInset = 5.dp
+private val NavBarLift = 22.dp
+
+/** Bottom space a scrolling list needs so its last item can rise clear of the floating bar. */
+@Composable
+fun navBarClearance(): androidx.compose.ui.unit.Dp =
+    BarHeight + 6.dp + NavBarLift + 8.dp +
+        androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/** How much wider the selected item is than an unselected one (1 = same width, 2.2 = icon + label room). */
+private const val SelectedWeight = 2.2f
 
 /**
- * Floating, pill-shaped bottom navigation.
+ * Floating, pill-shaped bottom navigation with the label beside the icon.
  *
- * A single highlight pill glides between destinations. Its leading edge moves on a snappy spring while the
- * trailing edge follows on a softer one, so the pill stretches and then settles — a liquid feel. The selected
- * icon lifts and grows while its label rises in underneath; the others stay icon-only. Everything uses the
- * active theme's colours, so it follows light / dark / pure-black / dynamic colour automatically.
+ * The selected item grows to make room for its label (icon + name side by side) while the others shrink to
+ * icon-only, and one highlight pill glides to it. The pill's leading edge moves on a snappy spring while the
+ * trailing edge follows on a softer one, so it stretches and then settles. Colours come from the active theme,
+ * so it follows light / dark / pure-black / dynamic colour automatically.
  */
 @Composable
 fun FloatingNavBar(
@@ -81,16 +104,16 @@ fun FloatingNavBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
+            .padding(top = 6.dp, bottom = NavBarLift),
         contentAlignment = Alignment.Center,
     ) {
         BoxWithConstraints(
             Modifier
-                .widthIn(max = 400.dp)
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .height(BarHeight)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = 6.dp,
                     shape = BarShape,
                     ambientColor = Color.Black.copy(alpha = 0.25f),
                     spotColor = Color.Black.copy(alpha = 0.35f),
@@ -100,19 +123,30 @@ fun FloatingNavBar(
                 .clip(BarShape)
                 .padding(horizontal = 6.dp),
         ) {
+            val total = constraints.maxWidth.toFloat()
             val gap = with(LocalDensity.current) { 2.dp.toPx() }
-            val itemWidth = constraints.maxWidth.toFloat() / items.size
-            fun leftOf(i: Int) = i * itemWidth + gap
-            fun rightOf(i: Int) = (i + 1) * itemWidth - gap
 
-            val left = remember { Animatable(leftOf(selectedIndex)) }
-            val right = remember { Animatable(rightOf(selectedIndex)) }
-            LaunchedEffect(selectedIndex, itemWidth) {
-                val goingRight = rightOf(selectedIndex) >= right.value
-                val lead = spring<Float>(dampingRatio = 0.72f, stiffness = 520f)
-                val trail = spring<Float>(dampingRatio = 0.80f, stiffness = 230f)
-                launch { left.animateTo(leftOf(selectedIndex), if (goingRight) trail else lead) }
-                launch { right.animateTo(rightOf(selectedIndex), if (goingRight) lead else trail) }
+            // 0 → 1 per item: how "selected" it is right now. Drives the item's width.
+            val progress = items.indices.map { i ->
+                animateFloatAsState(
+                    targetValue = if (i == selectedIndex) 1f else 0f,
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 900f),
+                    label = "navItem$i",
+                )
+            }
+
+            // Final (settled) boundaries for the selected item: where the pill has to end up.
+            val targetEdges = edgesOf(total, items.indices.map { if (it == selectedIndex) SelectedWeight else 1f })
+            val left = remember { Animatable(targetEdges[selectedIndex] + gap) }
+            val right = remember { Animatable(targetEdges[selectedIndex + 1] - gap) }
+            LaunchedEffect(selectedIndex, total) {
+                val newLeft = targetEdges[selectedIndex] + gap
+                val newRight = targetEdges[selectedIndex + 1] - gap
+                val goingRight = newRight >= right.value
+                val lead = spring<Float>(dampingRatio = 0.85f, stiffness = 1100f)
+                val trail = spring<Float>(dampingRatio = 0.9f, stiffness = 650f)
+                launch { left.animateTo(newLeft, if (goingRight) trail else lead) }
+                launch { right.animateTo(newRight, if (goingRight) lead else trail) }
             }
 
             // The highlight pill (drawn, so animating it never recomposes anything).
@@ -137,13 +171,39 @@ fun FloatingNavBar(
                                 onSelect(index)
                             }
                         },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .animatedWidth(index, total, progress),
                     )
                 }
             }
         }
     }
 }
+
+/** Boundaries between items when item i has weight [weights]\[i]; size = weights.size + 1, last = total. */
+private fun edgesOf(total: Float, weights: List<Float>): FloatArray {
+    val sum = weights.sum()
+    val out = FloatArray(weights.size + 1)
+    var acc = 0f
+    for (i in weights.indices) {
+        out[i] = acc / sum * total
+        acc += weights[i]
+    }
+    out[weights.size] = total
+    return out
+}
+
+/** Sizes an item from the animated selection progress of every item, reading state only during layout. */
+private fun Modifier.animatedWidth(index: Int, total: Float, progress: List<State<Float>>): Modifier =
+    layout { measurable, constraints ->
+        val weights = progress.map { 1f + (SelectedWeight - 1f) * it.value.coerceIn(0f, 1.1f) }
+        val edges = edgesOf(total, weights)
+        val w = (edges[index + 1].roundToInt() - edges[index].roundToInt()).coerceAtLeast(0)
+        val h = constraints.maxHeight
+        val placeable = measurable.measure(Constraints.fixed(w, h))
+        layout(w, h) { placeable.place(0, 0) }
+    }
 
 @Composable
 private fun NavBarButton(
@@ -156,25 +216,14 @@ private fun NavBarButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
-    // Bouncy lift for the icon, gentler fade for the label, quick squish on touch.
-    val lift by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f),
-        label = "navLift",
-    )
-    val labelAlpha by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(durationMillis = if (selected) 260 else 110, delayMillis = if (selected) 70 else 0),
-        label = "navLabel",
-    )
     val press by animateFloatAsState(
-        targetValue = if (pressed) 0.9f else 1f,
+        targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
         label = "navPress",
     )
     val tint by animateColorAsState(
         targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-        animationSpec = tween(220),
+        animationSpec = tween(140),
         label = "navTint",
     )
 
@@ -190,31 +239,33 @@ private fun NavBarButton(
             .graphicsLayer { scaleX = press; scaleY = press },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = item.icon(),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(24.dp).graphicsLayer {
-                translationY = -9.dp.toPx() * lift
-                val s = 1f + 0.08f * lift
-                scaleX = s
-                scaleY = s
-            },
-        )
-        Text(
-            text = item.label,
-            color = tint,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 11.dp)
-                .graphicsLayer {
-                    val a = labelAlpha.coerceIn(0f, 1f)
-                    alpha = a
-                    translationY = 6.dp.toPx() * (1f - a)
-                },
-        )
+        Row(
+            // The label can be wider than a shrinking item for a few frames; let it overflow instead of wrapping.
+            Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = item.icon(),
+                contentDescription = if (selected) null else item.label,
+                tint = tint,
+                modifier = Modifier.size(24.dp),
+            )
+            AnimatedVisibility(
+                visible = selected,
+                enter = expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 900f)) +
+                    fadeIn(tween(140, delayMillis = 30)),
+                exit = shrinkHorizontally(tween(120)) + fadeOut(tween(70)),
+            ) {
+                Text(
+                    text = item.label,
+                    color = tint,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
     }
 }

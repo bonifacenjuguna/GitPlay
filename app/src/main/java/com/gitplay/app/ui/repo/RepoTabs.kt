@@ -45,7 +45,7 @@ private fun InlineFooter(state: PageState<*>, onMore: () -> Unit) {
 fun LazyListScope.commitsTab(vm: RepoDetailViewModel, actions: Actions) {
     item(key = "commits") {
         val state by vm.commits.state.collectAsStateWithLifecycle()
-        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp)) {
             when {
                 state.loading || !state.loaded -> SkeletonList(rows = 4)
                 state.error != null && state.items.isEmpty() -> ErrorState(state.error.orEmpty(), vm.commits::refresh)
@@ -64,9 +64,9 @@ fun LazyListScope.commitsTab(vm: RepoDetailViewModel, actions: Actions) {
 fun LazyListScope.releasesTab(vm: RepoDetailViewModel) {
     item(key = "releases") {
         val state by vm.releases.state.collectAsStateWithLifecycle()
-        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp)) {
             when {
-                state.loading || !state.loaded -> SkeletonList(rows = 3)
+                state.loading || !state.loaded -> SkeletonList(rows = 3, modifier = Modifier.padding(horizontal = 0.dp))
                 state.error != null && state.items.isEmpty() -> ErrorState(state.error.orEmpty(), vm.releases::refresh)
                 state.items.isEmpty() -> MessageState(painterResource(Ic.Tag), "No releases", "This repository hasn’t published a release.")
                 else -> {
@@ -84,8 +84,8 @@ private fun ReleaseCard(release: GhRelease, rawBase: String) {
     var expanded by remember(release.id) { mutableStateOf(false) }
     val body = release.body.orEmpty().trim()
     val long = body.length > 500
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(shape = androidx.compose.ui.graphics.RectangleShape, color = Color.Transparent, modifier = Modifier.fillMaxWidth().rowRule()) {
+        Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(Ic.Tag), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(
@@ -139,9 +139,9 @@ private fun ReleaseCard(release: GhRelease, rawBase: String) {
 fun LazyListScope.actionsTab(vm: RepoDetailViewModel) {
     item(key = "runs") {
         val state by vm.runs.state.collectAsStateWithLifecycle()
-        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp)) {
             when {
-                state.loading || !state.loaded -> SkeletonList(rows = 4)
+                state.loading || !state.loaded -> SkeletonList(rows = 4, modifier = Modifier.padding(horizontal = 0.dp))
                 state.error != null && state.items.isEmpty() -> ErrorState(state.error.orEmpty(), vm.runs::refresh)
                 state.items.isEmpty() -> MessageState(painterResource(Ic.Play), "No workflow runs", "GitHub Actions hasn’t run in this repository.")
                 else -> {
@@ -172,11 +172,11 @@ private fun RunRow(run: GhRun) {
     val color = runColor(run)
     Surface(
         onClick = { if (run.htmlUrl.isNotBlank()) uriHandler.openUri(run.htmlUrl) },
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.ui.graphics.RectangleShape,
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().rowRule(),
     ) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(Ic.Play), null, Modifier.size(22.dp), tint = color)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(

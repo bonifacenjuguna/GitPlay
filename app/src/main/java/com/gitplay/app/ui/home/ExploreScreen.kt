@@ -48,6 +48,7 @@ import com.gitplay.app.ui.ExploreKind
 import com.gitplay.app.ui.ExploreSort
 import com.gitplay.app.ui.ExploreViewModel
 import com.gitplay.app.ui.TrendingPeriod
+import com.gitplay.app.ui.components.navBarClearance
 import com.gitplay.app.ui.components.ErrorState
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.MenuTopBar
@@ -112,8 +113,8 @@ fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: () -> Unit) {
                         modifier = Modifier.align(Alignment.Center),
                     )
                     else -> LazyColumn(
-                        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = navBarClearance()),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         header(vm, state.query, state.period, state.sort, repos.total, history)
                         items(repos.items, key = { it.id }) { repo ->
@@ -140,8 +141,8 @@ fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: () -> Unit) {
                         modifier = Modifier.align(Alignment.Center),
                     )
                     else -> LazyColumn(
-                        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = navBarClearance()),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         items(users.items, key = { it.id }) { user -> UserRow(user, onClick = { actions.user(user.login) }) }
                         pagerFooter(users, onMore = vm.users::loadMore, onRetry = vm.users::loadMore)
@@ -163,7 +164,7 @@ private fun LazyListScope.header(
 ) {
     if (query.isBlank() && history.isNotEmpty()) {
         item(key = "history") {
-            Column {
+            Column(Modifier.padding(bottom = 8.dp)) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
