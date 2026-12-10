@@ -24,6 +24,8 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
    - Account permissions: **Starring: Read and write**, **Followers: Read and write**, **Email addresses: Read-only** (optional).
    - Organization permissions (optional, for the Organizations screen): **Members: Read-only**.
 2. Install the app on your account/organizations (**All repositories** or selected). GitHub App tokens only see repositories where the app is installed.
+   - Set **Setup URL** to the same `https://<your-vercel-domain>/api/auth/callback` and tick **Redirect on update**, so GitHub sends people back into GitPlay after they change access.
+   - The app handles this for users: after sign-in, if GitPlay isn't installed anywhere it opens GitHub's repository-access page once; afterwards the Repos tab shows a banner when repositories may be missing (no installation, "selected repositories" only, or organizations without the app).
 3. Add to `local.properties` (not committed):
    ```
    GITHUB_CLIENT_ID=Iv1.xxxxxxxxxxxxxxxx

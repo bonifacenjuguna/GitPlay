@@ -15,6 +15,7 @@ import com.gitplay.app.data.model.GhCommitFull
 import com.gitplay.app.data.model.GhContent
 import com.gitplay.app.data.model.GhContributor
 import com.gitplay.app.data.model.GhFileChange
+import com.gitplay.app.data.model.GhInstallation
 import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.model.GhPull
 import com.gitplay.app.data.model.GhRateLimit
@@ -97,6 +98,8 @@ class GitHubRepository(private val api: GitHubApi) {
     }
 
     suspend fun orgs(): List<GhUser> = api.getOrgs()
+
+    suspend fun installations(): List<GhInstallation> = api.getInstallations().installations
 
     suspend fun rateLimit(): GhRateLimit = api.getRateLimit()
 

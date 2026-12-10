@@ -95,4 +95,4 @@ curl -i -X POST http://localhost:3000/api/github/webhook \
 ## Customize
 
 - Android download link: set `ANDROID_APP_URL` in `src/lib/config.ts` (button switches from "coming soon").
-- Logo: replace `src/components/Logo.tsx` and `src/app/icon.svg`.
+- Logo: `src/components/Logo.tsx` and `src/app/icon.svg` (master files live in `../branding`).

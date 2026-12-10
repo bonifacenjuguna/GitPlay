@@ -7,6 +7,7 @@ import com.gitplay.app.data.AuthRepository
 import com.gitplay.app.data.GitHubRepository
 import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
+import com.gitplay.app.data.model.GhInstallation
 import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.model.GhRateLimit
 import com.gitplay.app.data.model.GhRepo
@@ -78,6 +79,36 @@ data class ReposState(
 /** Numbers shown on the Home "Needs your attention" tiles. Null while loading or unavailable. */
 data class WorkCounts(val assigned: Int? = null, val pulls: Int? = null, val reviews: Int? = null)
 
+/**
+ * What the GitHub App can actually reach. A GitHub App token only sees repositories where the app is installed,
+ * so a missing installation (or one limited to "selected repositories") is why repositories can be missing.
+ */
+data class AccessStatus(
+    val checked: Boolean = false,
+    /** The app is not installed anywhere yet. */
+    val none: Boolean = false,
+    /** Installed on organizations but not on the user's own account. */
+    val personalMissing: Boolean = false,
+    /** Accounts where only some repositories are shared. */
+    val limitedAccounts: List<String> = emptyList(),
+    /** Organizations the user belongs to that don't have the app installed. */
+    val missingOrgs: List<String> = emptyList(),
+) {
+    val needsAttention: Boolean
+        get() = checked && (none || personalMissing || limitedAccounts.isNotEmpty() || missingOrgs.isNotEmpty())
+}
+
+internal fun accessOf(installs: List<GhInstallation>, orgs: List<GhUser>, me: String?): AccessStatus {
+    val installed = installs.mapNotNull { it.account?.login?.lowercase() }.toSet()
+    return AccessStatus(
+        checked = true,
+        none = installs.isEmpty(),
+        personalMissing = installs.isNotEmpty() && me != null && me.lowercase() !in installed,
+        limitedAccounts = installs.filter { it.repositorySelection == "selected" }.mapNotNull { it.account?.login },
+        missingOrgs = orgs.map { it.login }.filter { it.lowercase() !in installed },
+    )
+}
+
 class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val gitHub = container.gitHub
     val prefs: UserPrefs = container.prefs
@@ -90,6 +121,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val library: StateFlow<LibraryFilters> = _library.asStateFlow()
     private val _counts = MutableStateFlow(WorkCounts())
     val counts: StateFlow<WorkCounts> = _counts.asStateFlow()
+    private val _access = MutableStateFlow(AccessStatus())
+    val access: StateFlow<AccessStatus> = _access.asStateFlow()
+    private val _installPrompt = MutableStateFlow(false)
+    /** True once after sign-in when the app isn't installed anywhere: the UI opens GitHub's repository-access page. */
+    val installPrompt: StateFlow<Boolean> = _installPrompt.asStateFlow()
+    fun consumeInstallPrompt() { _installPrompt.value = false }
+    private var awaitingInstall = false
     private var job: Job? = null
 
     init {
@@ -106,7 +144,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         _repos.value = ReposState()
         _library.value = LibraryFilters()
         _counts.value = WorkCounts()
+        _access.value = AccessStatus()
         viewModelScope.launch(Dispatchers.IO) { container.clearCache() }
+    }
+
+    /** Call right before sending the user to GitHub to change repository access, so we reload when they return. */
+    fun markInstallOpened() { awaitingInstall = true }
+
+    /** Called whenever the app comes back to the foreground. */
+    fun onAppResumed() {
+        if (awaitingInstall) {
+            awaitingInstall = false
+            load(refresh = true)
+        }
     }
 
     fun refresh() = load(refresh = true)
@@ -120,6 +170,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             val assignedCall = async { safeCall { gitHub.searchIssues("is:issue is:open assignee:@me archived:false", 1, 1).second } }
             val pullsCall = async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
             val reviewCall = async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
+            val installsCall = async { safeCall { gitHub.installations() } }
+            val orgsCall = async { safeCall { gitHub.orgs() } }
 
             userCall.await().fold(
                 onSuccess = { _user.value = UiState.Success(it) },
@@ -129,6 +181,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 onSuccess = { list -> _repos.value = ReposState(repos = list, loading = false) },
                 onFailure = { e -> _repos.update { it.copy(loading = false, refreshing = false, error = e.toUserMessage()) } },
             )
+            installsCall.await().getOrNull()?.let { installs ->
+                val me = (_user.value as? UiState.Success)?.data?.login
+                val status = accessOf(installs, orgsCall.await().getOrNull().orEmpty(), me)
+                _access.value = status
+                if (status.none && !prefs.installPrompted) {
+                    prefs.installPrompted = true
+                    _installPrompt.value = true
+                }
+            }
             _counts.value = WorkCounts(
                 assigned = assignedCall.await().getOrNull(),
                 pulls = pullsCall.await().getOrNull(),

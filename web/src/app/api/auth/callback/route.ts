@@ -83,6 +83,37 @@ a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#
   return res;
 }
 
+/** Shown after the GitHub App installation / Setup URL redirect: sends the user back into the Android app. */
+function installedPage(): NextResponse {
+  const link = "gitplay://installed";
+  const nonce = randomBytes(16).toString("base64");
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Repository access saved · GitPlay</title>
+<style>
+:root{color-scheme:dark light}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#09090b;color:#f4f4f5}
+main{max-width:28rem;padding:2rem;text-align:center}
+h1{font-size:1.4rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;color:#a1a1aa}
+a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#9dbbff;color:#0b1b4d;font-weight:600;text-decoration:none}
+@media (prefers-color-scheme:light){body{background:#fff;color:#18181b}p{color:#52525b}a.btn{background:#1558d6;color:#fff}}
+</style></head><body><main><h1>Repository access saved</h1><p>Returning to GitPlay… If nothing happens, tap the button.</p>
+<a class="btn" href="${link}">Open GitPlay</a>
+<script nonce="${nonce}">setTimeout(function(){location.href=${JSON.stringify(link)}},300)</script>
+</main></body></html>`;
+
+  return new NextResponse(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    },
+  });
+}
+
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
 
@@ -104,7 +135,7 @@ export async function GET(request: NextRequest) {
   if (!code) {
     const installationId = params.get("installation_id");
     if (installationId && NUMERIC_RE.test(installationId)) {
-      return page(200, "GitPlay installed", "Repository access is configured. Return to the GitPlay app and refresh.");
+      return installedPage();
     }
     return page(400, "Invalid request", "The authorization response is missing required parameters.");
   }

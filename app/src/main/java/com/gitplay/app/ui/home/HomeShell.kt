@@ -3,7 +3,13 @@
 package com.gitplay.app.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
@@ -36,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +54,8 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.BuildConfig
 import com.gitplay.app.data.UiState
@@ -59,6 +66,8 @@ import com.gitplay.app.ui.ExploreViewModel
 import com.gitplay.app.ui.MainViewModel
 import com.gitplay.app.ui.WorkViewModel
 import com.gitplay.app.ui.components.Avatar
+import com.gitplay.app.ui.components.FloatingNavBar
+import com.gitplay.app.ui.components.NavBarItem
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.installUrl
 import kotlinx.coroutines.launch
@@ -81,6 +90,7 @@ fun HomeShell(
 ) {
     val startTab = remember(prefs) { prefs.startTab.value.ordinal }
     var tabIndex by rememberSaveable { mutableIntStateOf(startTab) }
+    val navItems = remember { Tab.entries.map { NavBarItem(it.label, it.icon) } }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
@@ -88,6 +98,20 @@ fun HomeShell(
     val me = (userState as? UiState.Success)?.data
 
     val openMenu: () -> Unit = { scope.launch { drawer.open() } }
+
+    // Repository access lives on GitHub. Remember that we sent the user there so we reload when they come back.
+    val openAccess: () -> Unit = {
+        main.markInstallOpened()
+        uriHandler.openUri(installUrl())
+    }
+    val promptInstall by main.installPrompt.collectAsStateWithLifecycle()
+    LaunchedEffect(promptInstall) {
+        if (promptInstall) {
+            main.consumeInstallPrompt()
+            openAccess()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { main.onAppResumed() }
     val closeThen: (() -> Unit) -> Unit = { action ->
         scope.launch { drawer.close() }
         action()
@@ -108,7 +132,7 @@ fun HomeShell(
                     DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { closeThen(actions.settings) }
                     HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
                     DrawerItem("Repository access", painterResource(Ic.OpenNew)) {
-                        closeThen { uriHandler.openUri(installUrl()) }
+                        closeThen(openAccess)
                     }
                     DrawerItem("Open GitHub", painterResource(Ic.OpenNew)) {
                         closeThen { uriHandler.openUri("https://github.com") }
@@ -128,20 +152,25 @@ fun HomeShell(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    Tab.entries.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = tabIndex == index,
-                            onClick = { tabIndex = index },
-                            icon = { Icon(tab.icon(), tab.label) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
+                FloatingNavBar(
+                    items = navItems,
+                    selectedIndex = tabIndex,
+                    onSelect = { tabIndex = it },
+                )
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-                Crossfade(targetState = tabIndex, label = "tabs") { index ->
+                AnimatedContent(
+                    targetState = tabIndex,
+                    transitionSpec = {
+                        // Slide a touch in the direction of travel so the page and the nav pill move together.
+                        val dir = if (targetState > initialState) 1 else -1
+                        (fadeIn(tween(280, delayMillis = 70)) +
+                            slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { full -> dir * full / 12 }) togetherWith
+                            fadeOut(tween(110))
+                    },
+                    label = "tabs",
+                ) { index ->
                     when (Tab.entries[index]) {
                         Tab.HOME -> DashboardScreen(
                             vm = main,
@@ -153,7 +182,7 @@ fun HomeShell(
                             },
                             onSearch = { tabIndex = Tab.EXPLORE.ordinal },
                         )
-                        Tab.REPOS -> ReposScreen(vm = main, actions = actions, onMenu = openMenu)
+                        Tab.REPOS -> ReposScreen(vm = main, actions = actions, onMenu = openMenu, onManageAccess = openAccess)
                         Tab.WORK -> WorkScreen(vm = work, actions = actions, onMenu = openMenu)
                         Tab.EXPLORE -> ExploreScreen(vm = explore, actions = actions, onMenu = openMenu)
                     }

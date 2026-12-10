@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.ui.Actions
@@ -38,6 +40,7 @@ import com.gitplay.app.ui.MainViewModel
 import com.gitplay.app.ui.RepoFilter
 import com.gitplay.app.ui.RepoSort
 import com.gitplay.app.ui.applyLibrary
+import com.gitplay.app.ui.components.AccessBanner
 import com.gitplay.app.ui.components.EmptyRepositories
 import com.gitplay.app.ui.components.ErrorState
 import com.gitplay.app.ui.components.GitPullToRefresh
@@ -49,10 +52,13 @@ import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.SearchField
 import com.gitplay.app.ui.components.SkeletonList
 
+private val ChipButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+
 /** All repositories the GitHub App can see, with search, type filter, language filter and sorting. */
 @Composable
-fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit) {
+fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit, onManageAccess: () -> Unit) {
     val state by vm.repos.collectAsStateWithLifecycle()
+    val access by vm.access.collectAsStateWithLifecycle()
     val filters by vm.library.collectAsStateWithLifecycle()
     val visible = remember(state.repos, filters) { state.repos.applyLibrary(filters) }
     val languages = remember(state.repos) {
@@ -71,43 +77,59 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit) {
                 FilterChip(selected = filters.filter == f, onClick = { vm.setFilter(f) }, label = { Text(f.label) })
             }
         }
+        AccessBanner(
+            access = access,
+            onManage = onManageAccess,
+            modifier = Modifier.padding(horizontal = ScreenPadding).padding(bottom = 8.dp),
+        )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
+            val total = state.repos.size
             Text(
-                "${visible.size} ${if (visible.size == 1) "repository" else "repositories"}",
+                if (visible.size == total) "$total ${if (total == 1) "repo" else "repos"}" else "${visible.size} of $total",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp),
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
             )
-            Row {
-                if (languages.isNotEmpty()) {
-                    var open by remember { mutableStateOf(false) }
-                    Box {
-                        TextButton(onClick = { open = true }) {
-                            Text(filters.language ?: "Any language")
-                            Icon(Icons.Default.ArrowDropDown, null)
-                        }
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            DropdownMenuItem(text = { Text("Any language") }, onClick = { vm.setLanguage(null); open = false })
-                            languages.forEach { lang ->
-                                DropdownMenuItem(text = { Text(lang) }, onClick = { vm.setLanguage(lang); open = false })
-                            }
+            if (languages.isNotEmpty()) {
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { open = true }, contentPadding = ChipButtonPadding) {
+                        Text(
+                            filters.language ?: "Any language",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 110.dp),
+                        )
+                        Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        DropdownMenuItem(text = { Text("Any language") }, onClick = { vm.setLanguage(null); open = false })
+                        languages.forEach { lang ->
+                            DropdownMenuItem(text = { Text(lang) }, onClick = { vm.setLanguage(lang); open = false })
                         }
                     }
                 }
-                var sortOpen by remember { mutableStateOf(false) }
-                Box {
-                    TextButton(onClick = { sortOpen = true }) {
-                        Text(filters.sort.label)
-                        Icon(Icons.Default.ArrowDropDown, null)
-                    }
-                    DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
-                        RepoSort.entries.forEach { s ->
-                            DropdownMenuItem(text = { Text(s.label) }, onClick = { vm.setSort(s); sortOpen = false })
-                        }
+            }
+            var sortOpen by remember { mutableStateOf(false) }
+            Box {
+                TextButton(onClick = { sortOpen = true }, contentPadding = ChipButtonPadding) {
+                    Text(
+                        when (filters.sort) {
+                            RepoSort.UPDATED -> "Updated"
+                            RepoSort.NAME -> "Name"
+                            RepoSort.STARS -> "Stars"
+                        },
+                        maxLines = 1,
+                    )
+                    Icon(Icons.Default.ArrowDropDown, null)
+                }
+                DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                    RepoSort.entries.forEach { s ->
+                        DropdownMenuItem(text = { Text(s.label) }, onClick = { vm.setSort(s); sortOpen = false })
                     }
                 }
             }
@@ -117,7 +139,7 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit) {
                 state.loading -> SkeletonList()
                 state.error != null && state.repos.isEmpty() ->
                     ErrorState(state.error.orEmpty(), vm::refresh, Modifier.align(Alignment.Center))
-                state.repos.isEmpty() -> EmptyRepositories(Modifier.align(Alignment.Center))
+                state.repos.isEmpty() -> EmptyRepositories(Modifier.align(Alignment.Center), onManageAccess)
                 visible.isEmpty() -> MessageState(
                     icon = painterResource(Ic.Filter),
                     title = "Nothing matches",

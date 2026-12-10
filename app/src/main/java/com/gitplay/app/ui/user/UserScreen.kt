@@ -41,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.data.UiState
+import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.PageState
@@ -63,7 +64,7 @@ import com.gitplay.app.ui.components.shareText
 
 /** Profile of a user or organization: header, stats, repositories and (for people) followers / following. */
 @Composable
-fun UserScreen(vm: UserViewModel, actions: Actions) {
+fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = null) {
     val userState by vm.user.collectAsStateWithLifecycle()
     val following by vm.following.collectAsStateWithLifecycle()
     val repos by vm.repos.state.collectAsStateWithLifecycle()
@@ -81,6 +82,11 @@ fun UserScreen(vm: UserViewModel, actions: Actions) {
         }
     }
 
+    // On your own profile, show exactly what the Repos tab shows (public + private repos GitPlay can see),
+    // instead of GitHub's public-only count, so the numbers agree everywhere.
+    val mine = remember(myRepos, vm.login, vm.isMe) {
+        if (vm.isMe) myRepos?.filter { it.owner.login.equals(vm.login, ignoreCase = true) }?.sortedByDescending { it.updatedAt ?: "" } else null
+    }
     val user = (userState as? UiState.Success)?.data
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -115,7 +121,7 @@ fun UserScreen(vm: UserViewModel, actions: Actions) {
                     item {
                         StatStrip(
                             buildList {
-                                add(compactCount(u.publicRepos) to "Repos")
+                                add(compactCount(mine?.size ?: u.publicRepos) to "Repos")
                                 add(compactCount(u.followers) to "Followers")
                                 if (!u.isOrg) add(compactCount(u.following) to "Following")
                             },
@@ -132,7 +138,18 @@ fun UserScreen(vm: UserViewModel, actions: Actions) {
                         }
                     }
                     when (if (u.isOrg) 0 else tab) {
-                        0 -> {
+                        0 -> if (mine != null) {
+                            if (mine.isEmpty()) {
+                                item { MessageState(painterResource(Ic.Book), "No repositories yet", "Repositories you share with GitPlay show up here.") }
+                            }
+                            items(mine, key = { "r${it.id}" }) { repo ->
+                                RepoCard(
+                                    repo,
+                                    onClick = { actions.repo(repo.owner.login, repo.name) },
+                                    modifier = Modifier.padding(horizontal = ScreenPadding),
+                                )
+                            }
+                        } else {
                             if (repos.items.isEmpty()) {
                                 item { ListStatus(repos, "No public repositories", vm.repos::refresh) }
                             }

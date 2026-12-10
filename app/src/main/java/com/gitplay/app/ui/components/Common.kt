@@ -168,7 +168,7 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
 }
 
 @Composable
-fun EmptyRepositories(modifier: Modifier = Modifier) {
+fun EmptyRepositories(modifier: Modifier = Modifier, onManageAccess: (() -> Unit)? = null) {
     val uriHandler = LocalUriHandler.current
     MessageState(
         icon = painterResource(Ic.Book),
@@ -176,7 +176,7 @@ fun EmptyRepositories(modifier: Modifier = Modifier) {
         message = "GitPlay shows repositories that the GitPlay GitHub App can access. Grant access on GitHub, then pull to refresh.",
         modifier = modifier,
         actionLabel = "Manage repository access",
-        onAction = { uriHandler.openUri(installUrl()) },
+        onAction = onManageAccess ?: { uriHandler.openUri(installUrl()) },
     )
 }
 

@@ -342,3 +342,20 @@ data class AccessTokenResponse(
 @Serializable data class NewComment(val body: String)
 @Serializable data class NewIssue(val title: String, val body: String? = null)
 @Serializable data class IssueState(val state: String)
+
+// ---------- GitHub App access ----------
+
+/** One place (a user or organization) where the GitHub App is installed. */
+@Serializable
+data class GhInstallation(
+    val id: Long,
+    val account: GhOwner? = null,
+    /** "all" or "selected": whether the app can see every repository of the account or only chosen ones. */
+    @SerialName("repository_selection") val repositorySelection: String = "all",
+)
+
+@Serializable
+data class GhInstallations(
+    @SerialName("total_count") val totalCount: Int = 0,
+    val installations: List<GhInstallation> = emptyList(),
+)

@@ -174,7 +174,8 @@ fun GitPlayRoot(container: AppContainer) {
                     initializer { UserViewModel(container.gitHub, login, isMe = login.equals(me, ignoreCase = true)) }
                 }
             )
-            UserScreen(vm = vm, actions = actions)
+            val mainRepos by mainVm.repos.collectAsStateWithLifecycle()
+            UserScreen(vm = vm, actions = actions, myRepos = mainRepos.repos.takeIf { !mainRepos.loading })
         }
 
         composable(STARRED) {

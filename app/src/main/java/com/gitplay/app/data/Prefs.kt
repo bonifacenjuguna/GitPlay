@@ -134,7 +134,13 @@ class UserPrefs(context: Context) {
     fun clearPersonal() {
         clearRecents()
         clearSearches()
+        sp.edit().remove(KEY_INSTALL_PROMPTED).apply() // the next sign-in asks for repository access again
     }
+
+    /** True once we have sent the user to GitHub's "choose repositories" page after sign-in. */
+    var installPrompted: Boolean
+        get() = sp.getBoolean(KEY_INSTALL_PROMPTED, false)
+        set(value) { sp.edit().putBoolean(KEY_INSTALL_PROMPTED, value).apply() }
 
     private fun readList(key: String): List<String> =
         sp.getString(key, "").orEmpty().split('\n').filter { it.isNotBlank() }
@@ -151,6 +157,7 @@ class UserPrefs(context: Context) {
         private const val KEY_THEME = "theme"
         private const val KEY_DYNAMIC = "dynamic"
         private const val KEY_BLACK = "black"
+        private const val KEY_INSTALL_PROMPTED = "install_prompted"
         private const val KEY_WRAP = "wrap"
         private const val KEY_LINE_NUMBERS = "line_numbers"
         private const val KEY_FONT_SIZE = "font_size"

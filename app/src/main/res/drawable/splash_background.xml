@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android 12 splash: solid colour with the mark centred. Android 12+ uses the SplashScreen attrs instead. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background"/>
+    <item android:drawable="@drawable/ic_splash" android:gravity="center"/>
+</layer-list>

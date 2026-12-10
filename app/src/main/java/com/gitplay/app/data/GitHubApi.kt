@@ -10,6 +10,7 @@ import com.gitplay.app.data.model.GhCommitFull
 import com.gitplay.app.data.model.GhContent
 import com.gitplay.app.data.model.GhContributor
 import com.gitplay.app.data.model.GhFileChange
+import com.gitplay.app.data.model.GhInstallations
 import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.model.GhIssueSearch
 import com.gitplay.app.data.model.GhPull
@@ -51,6 +52,10 @@ interface GitHubApi {
         @Query("sort") sort: String = "updated",
         @Query("affiliation") affiliation: String = "owner,collaborator,organization_member",
     ): List<GhRepo>
+
+    /** Where the GitHub App is installed for this user. GitHub App tokens only see repositories in these. */
+    @GET("user/installations")
+    suspend fun getInstallations(@Query("per_page") perPage: Int = 100): GhInstallations
 
     @GET("user/orgs")
     suspend fun getOrgs(@Query("per_page") perPage: Int = 100): List<GhUser>

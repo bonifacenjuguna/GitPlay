@@ -36,6 +36,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="gitplay" android:host="auth" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gitplay" android:host="installed" />
+            </intent-filter>
             <!-- Open github.com/{owner}/{repo} links in GitPlay (enable under App info > Open by default). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

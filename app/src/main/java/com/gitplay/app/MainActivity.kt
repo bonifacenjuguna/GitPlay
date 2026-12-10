@@ -23,6 +23,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as GitPlayApp).container
         handleLink(intent)
+        // Pre-Android 12 splash lives in windowBackground; swap it for a plain colour so the logo never ghosts behind the UI.
+        window.setBackgroundDrawableResource(R.color.splash_background)
         setContent {
             val mode by container.prefs.themeMode.collectAsStateWithLifecycle()
             val dynamic by container.prefs.dynamicColor.collectAsStateWithLifecycle()
@@ -50,6 +52,9 @@ class MainActivity : ComponentActivity() {
     private fun handleLink(intent: Intent?) {
         val data = intent?.data ?: return
         when {
+            data.scheme == "gitplay" && data.host == "installed" -> {
+                intent.data = null // back from GitHub's repository-access page; the app reloads when it resumes
+            }
             data.scheme == "gitplay" && data.host == "auth" -> {
                 intent.data = null // consume it so a rotation doesn't process it twice
                 (application as GitPlayApp).container.auth.finishWebLogin(data.getQueryParameter("d"))
