@@ -52,6 +52,7 @@ fun SettingsScreen(
     val userState by main.user.collectAsStateWithLifecycle()
     val theme by prefs.themeMode.collectAsStateWithLifecycle()
     val dynamic by prefs.dynamicColor.collectAsStateWithLifecycle()
+    val pureBlack by prefs.pureBlack.collectAsStateWithLifecycle()
     val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
     val lineNumbers by prefs.lineNumbers.collectAsStateWithLifecycle()
     val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
@@ -112,12 +113,13 @@ fun SettingsScreen(
             }
             SwitchRow(
                 "Material You colors",
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Use your wallpaper’s colors instead of GitPlay blue"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Use your wallpaper’s colors instead of the neutral GitPlay palette"
                 else "Requires Android 12 or newer",
                 dynamic,
                 enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                 onChange = prefs::setDynamicColor,
             )
+            SwitchRow("AMOLED black", "True black in dark mode. Saves battery on OLED screens", pureBlack, onChange = prefs::setPureBlack)
 
             Section("Code & reading")
             Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {

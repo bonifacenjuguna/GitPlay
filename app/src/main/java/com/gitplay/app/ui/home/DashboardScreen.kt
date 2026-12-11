@@ -217,7 +217,12 @@ fun DashboardScreen(
                         item { SectionHeader("Continue where you left off") }
                         item {
                             val byName = remember(repoState.repos) { repoState.repos.associateBy { it.fullName.lowercase() } }
-                            LazyRow(
+                            if (recents.size == 1) {
+                                val repo = byName[recents[0].lowercase()] ?: stubRepo(recents[0])
+                                Box(Modifier.padding(horizontal = ScreenPadding)) {
+                                    RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) }, modifier = Modifier.fillMaxWidth())
+                                }
+                            } else LazyRow(
                                 contentPadding = PaddingValues(horizontal = ScreenPadding),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {

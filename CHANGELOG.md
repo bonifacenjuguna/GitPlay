@@ -1,9 +1,10 @@
 # Changelog
 
 ## Unreleased
-New logo: the original play-and-branch mark in aqua, blue and violet on the app's own aurora, replacing the flat blue tile (launcher, splash, favicon, Play Store icon).
-Sign-in screen rebuilt in liquid glass, with the sign-in button in thumb reach.
-Website redesigned around an interactive phone preview, with the same glass and aurora as the app.
+Neutral redesign with one Material blue accent for buttons, switches, selected states and links. Three distinct themes: Light, Dark (graphite) and AMOLED (true black, switch in Settings).
+New black-and-white logo built from the original mark (launcher, splash, favicon, Play Store icon).
+Liquid glass is now neutral, without colour fringing, and more legible over content. Hairlines, selected states and the sign-in screen were refined.
+Website matches the app.
 
 ## 1.1.0-beta
 Read and write. Files, branches, pull requests, issues, Actions, releases, repository settings, profile and gists.

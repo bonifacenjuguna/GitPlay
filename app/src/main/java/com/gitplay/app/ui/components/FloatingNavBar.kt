@@ -1,6 +1,7 @@
 package com.gitplay.app.ui.components
 
 import android.os.Build
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -110,7 +111,7 @@ fun FloatingNavBar(
     val ambient = rememberAmbient()
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val pillColor = scheme.primary.copy(alpha = 0.22f)
+    val pillColor = scheme.primary.copy(alpha = if (LocalBase.current.luminance() < 0.5f) 0.20f else 0.10f)
     val rim = glassRim()
 
     Box(
@@ -135,7 +136,7 @@ fun FloatingNavBar(
                 .liquidGlass(BarShape, 32.dp, {
                     ambient(it)
                     if (backdrop != null) translate(-it.x, -it.y) { drawLayer(backdrop) }
-                })
+                }, blur = 10.dp)
                 .padding(horizontal = 6.dp),
         ) {
             val total = constraints.maxWidth.toFloat()

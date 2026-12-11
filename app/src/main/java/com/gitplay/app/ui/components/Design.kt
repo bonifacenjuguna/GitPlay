@@ -95,7 +95,7 @@ fun RowDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier.padding(horizontal = ScreenPadding),
         thickness = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f),
     )
 }
 
@@ -175,7 +175,7 @@ fun StatStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) 
     ) {
         items.forEachIndexed { index, (value, label) ->
             if (index > 0) {
-                Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)))
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(value, style = MaterialTheme.typography.titleMedium)
@@ -337,7 +337,7 @@ private fun MetaLine(repo: GhRepo) {
 /** Draws a hairline along the bottom edge: lists read as ruled rows instead of stacks of cards. */
 @Composable
 fun Modifier.rowRule(): Modifier {
-    val color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
     return drawBehind {
         val y = size.height - 0.5.dp.toPx()
         drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
@@ -408,7 +408,7 @@ fun RepoCard(
 fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.width(224.dp).liquidGlass(MaterialTheme.shapes.medium, 14.dp, rememberAmbient()),
+        modifier = (if (modifier == Modifier) modifier.width(224.dp) else modifier).liquidGlass(MaterialTheme.shapes.medium, 14.dp, rememberAmbient()),
         shape = MaterialTheme.shapes.medium,
         color = Color.Transparent,
         border = CardBorder,

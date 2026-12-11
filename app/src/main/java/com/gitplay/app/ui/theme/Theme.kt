@@ -25,15 +25,15 @@ import androidx.compose.ui.unit.dp
 import com.gitplay.app.data.ThemeMode
 
 /*
- * GitPlay palette: monochrome. Soft grey-white (light) and true AMOLED black (dark), no accent hue.
+ * GitPlay palette: neutral surfaces (soft grey-white, graphite, true black) with one Material blue reserved for things you can tap.
  * The only colour left is functional: errors, and issue / PR / workflow status in [StatusColors].
  */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF111113), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE4E4E8), onPrimaryContainer = Color(0xFF111113),
-    inversePrimary = Color(0xFFE5E5EA),
+    primary = Color(0xFF1558D6), onPrimary = Color.White,
+    primaryContainer = Color(0xFFDCE6FF), onPrimaryContainer = Color(0xFF001A4D),
+    inversePrimary = Color(0xFF9DBBFF),
     secondary = Color(0xFF5C5C61), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE8E8ED), onSecondaryContainer = Color(0xFF111113),
+    secondaryContainer = Color(0xFFDDE5F8), onSecondaryContainer = Color(0xFF0D1A33),
     tertiary = Color(0xFF6E6E73), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFECECF0), onTertiaryContainer = Color(0xFF111113),
     error = Color(0xFFBA1A1A), onError = Color.White,
@@ -48,28 +48,30 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFF2F2F2), onPrimary = Color.Black,
-    primaryContainer = Color(0xFF2C2C2E), onPrimaryContainer = Color(0xFFF2F2F2),
-    inversePrimary = Color(0xFF1C1C1E),
+    primary = Color(0xFF9DBBFF), onPrimary = Color(0xFF00296E),
+    primaryContainer = Color(0xFF133F9C), onPrimaryContainer = Color(0xFFDCE6FF),
+    inversePrimary = Color(0xFF1558D6),
     secondary = Color(0xFFC7C7CC), onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF2C2C2E), onSecondaryContainer = Color(0xFFEDEDED),
+    secondaryContainer = Color(0xFF2A3550), onSecondaryContainer = Color(0xFFDDE5F8),
     tertiary = Color(0xFFAEAEB2), onTertiary = Color.Black,
-    tertiaryContainer = Color(0xFF2C2C2E), onTertiaryContainer = Color(0xFFEDEDED),
+    tertiaryContainer = Color(0xFF34343A), onTertiaryContainer = Color(0xFFEDEDED),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
-    background = Color.Black, onBackground = Color(0xFFF2F2F2),
-    surface = Color.Black, onSurface = Color(0xFFF2F2F2),
-    surfaceVariant = Color(0xFF1C1C1E), onSurfaceVariant = Color(0xFFA1A1A6),
-    outline = Color(0xFF6E6E73), outlineVariant = Color(0xFF2C2C2E),
-    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xF70D0D0E),
-    surfaceContainer = Color(0xF7121214), surfaceContainerHigh = Color(0xF71A1A1C),
-    surfaceContainerHighest = Color(0xF7232326),
+    background = Color(0xFF141416), onBackground = Color(0xFFF2F2F2),
+    surface = Color(0xFF141416), onSurface = Color(0xFFF2F2F2),
+    surfaceVariant = Color(0xFF26262A), onSurfaceVariant = Color(0xFFA6A6AD),
+    outline = Color(0xFF75757C), outlineVariant = Color(0xFF34343A),
+    surfaceContainerLowest = Color(0xFF0E0E10), surfaceContainerLow = Color(0xF21B1B1E),
+    surfaceContainer = Color(0xF2202024), surfaceContainerHigh = Color(0xF2282A2E),
+    surfaceContainerHighest = Color(0xF2323237),
 )
 
-/** Dark is always true black, so dynamic (wallpaper) colours never lift it off the OLED floor. */
+/** AMOLED: the same palette on a true-black page, with smoked glass that stays dark. */
 private fun ColorScheme.asPureBlack(): ColorScheme = copy(
-    background = Color.Black, surface = Color.Black,
-    surfaceContainerLowest = Color.Black,
+    background = Color.Black, surface = Color.Black, outlineVariant = Color(0xFF26262A),
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xF70A0A0B),
+    surfaceContainer = Color(0xF70F0F11), surfaceContainerHigh = Color(0xF715151A),
+    surfaceContainerHighest = Color(0xF71E1E23),
 )
 
 private val GitPlayShapes = Shapes(
@@ -117,7 +119,7 @@ fun GitPlayTheme(
         darkTheme -> DarkColors
         else -> LightColors
     }
-    val scheme = if (darkTheme) base.asPureBlack() else base
+    val scheme = if (darkTheme && pureBlack) base.asPureBlack() else base
     MaterialExpressiveTheme(
         colorScheme = scheme,
         motionScheme = MotionScheme.expressive(),

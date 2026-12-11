@@ -76,7 +76,7 @@ fun LoginScreen(vm: AuthViewModel) {
                 Modifier.size(96.dp).glass(RoundedCornerShape(30.dp), tint = 0.35f),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(Ic.LogoColor), null, Modifier.size(60.dp), tint = Color.Unspecified)
+                Icon(painterResource(Ic.Logo), null, Modifier.size(52.dp), tint = colors.onSurface)
             }
             Spacer(Modifier.height(24.dp))
             Text("GitPlay", style = MaterialTheme.typography.displaySmall)
@@ -157,17 +157,17 @@ fun LoginScreen(vm: AuthViewModel) {
     }
 }
 
-/** Solid pill, white on black or black on white: the one loud thing on the screen. */
+/** Solid accent pill: the one loud thing on the screen. */
 @Composable
 private fun PrimaryButton(label: String, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(58.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.onSurface)
+            .background(MaterialTheme.colorScheme.primary)
             .border(1.dp, glassRim(), CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.background) }
+    ) { Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary) }
 }
 
 @Composable

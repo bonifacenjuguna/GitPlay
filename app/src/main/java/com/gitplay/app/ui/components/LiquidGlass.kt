@@ -42,7 +42,7 @@ fun GlassPage(content: @Composable () -> Unit) {
                 surface = (if (dark) s.surfaceContainerHigh else Color.White).copy(alpha = 0.28f),
                 outline = s.onSurface.copy(alpha = 0.3f),
                 outlineVariant = s.onSurface.copy(alpha = 0.12f),
-                secondaryContainer = s.primary.copy(alpha = 0.22f),
+                secondaryContainer = s.primary.copy(alpha = if (dark) 0.18f else 0.10f),
                 onSecondaryContainer = s.onSurface,
             ),
         ) {
@@ -70,10 +70,6 @@ half4 main(float2 xy) {
     float2 bend = n * e * e * e * depth;
     float2 s = xy - bend;
     half4 c = img.eval(s);
-    c.r = img.eval(s - bend * 0.15).r;
-    c.b = img.eval(s + bend * 0.15).b;
-    half l = dot(c.rgb, half3(0.299, 0.587, 0.114));
-    c.rgb = mix(half3(l), c.rgb, 1.5);
     c.rgb += pow(e, 6.0) * abs(dot(n, float2(-0.6, -0.8))) * 0.45;
     c.rgb *= 1.0 - shade * e * e * 0.14;
     return c;
@@ -88,8 +84,8 @@ half4 main(float2 xy) {
 fun rememberAmbient(): DrawScope.(Offset) -> Unit {
     val base = LocalBase.current
     val screen = LocalWindowInfo.current.containerSize
+    val dark = base.luminance() < 0.5f
     return remember(base, screen) {
-        val dark = base.luminance() < 0.5f
         { origin ->
             val w = screen.width.toFloat()
             val h = screen.height.toFloat()
@@ -100,9 +96,11 @@ fun rememberAmbient(): DrawScope.(Offset) -> Unit {
                     drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent), c, w * r), w * r, c)
                 }
                 if (dark) {
-                    light(Color.White, 0.10f, 0.05f, 0.12f, 0.80f)
-                    light(Color.White, 0.06f, 1.00f, 0.45f, 0.75f)
-                    light(Color.White, 0.05f, 0.10f, 0.80f, 0.70f)
+                    // AMOLED keeps its floor black; graphite gets a little more light to bend.
+                    val k = if (base == Color.Black) 0.55f else 1f
+                    light(Color.White, 0.10f * k, 0.05f, 0.12f, 0.80f)
+                    light(Color.White, 0.06f * k, 1.00f, 0.45f, 0.75f)
+                    light(Color.White, 0.05f * k, 0.10f, 0.80f, 0.70f)
                 } else {
                     light(Color.White, 0.95f, 0.05f, 0.12f, 0.85f)
                     light(Color.Black, 0.06f, 1.00f, 0.45f, 0.75f)
@@ -130,7 +128,7 @@ fun Modifier.liquidGlass(
     val dark = LocalBase.current.luminance() < 0.5f
     val body = if (dark) scheme.surfaceContainerHigh else Color.White
     val shader = remember { if (Build.VERSION.SDK_INT >= 33) RuntimeShader(LENS) else null }
-    val opacity = if (Build.VERSION.SDK_INT >= 31) tint ?: (if (dark) 0.24f else 0.12f) else 0.94f
+    val opacity = if (Build.VERSION.SDK_INT >= 31) tint ?: (if (dark) 0.30f else 0.42f) else 0.94f
     val rim = glassRim()
     val built = remember(dark, blur, radius) { arrayOf(Size.Unspecified) }
 
