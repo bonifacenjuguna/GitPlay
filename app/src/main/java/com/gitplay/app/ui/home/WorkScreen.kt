@@ -3,6 +3,7 @@
 package com.gitplay.app.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,7 +111,7 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
                         }
                     }
                     items(state.items, key = { it.id }) { issue ->
-                        ThreadRow(issue, onClick = { openThread(actions, issue) }, showRepo = true)
+                        Box(Modifier.animateItem()) { ThreadRow(issue, onClick = { openThread(actions, issue) }, showRepo = true) }
                     }
                     pagerFooter(state, onMore = vm.items::loadMore, onRetry = vm.items::loadMore)
                 }

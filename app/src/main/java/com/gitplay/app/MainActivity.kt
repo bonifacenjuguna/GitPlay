@@ -26,6 +26,15 @@ class MainActivity : ComponentActivity() {
         handleLink(intent)
         // Pre-Android 12 splash lives in windowBackground; swap it for a plain colour so the logo never ghosts behind the UI.
         window.setBackgroundDrawableResource(R.color.splash_background)
+        // Ask for the screen's fastest mode at its current resolution, so scrolling and animations run at 90 or 120 Hz where supported.
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay?.let { display ->
+            val now = display.mode
+            val fastest = display.supportedModes
+                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            if (fastest != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = fastest.modeId }
+        }
         setContent {
             val mode by container.prefs.themeMode.collectAsStateWithLifecycle()
             val dynamic by container.prefs.dynamicColor.collectAsStateWithLifecycle()

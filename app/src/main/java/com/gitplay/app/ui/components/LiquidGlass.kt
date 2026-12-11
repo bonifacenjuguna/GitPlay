@@ -131,6 +131,8 @@ fun Modifier.liquidGlass(
     val opacity = if (Build.VERSION.SDK_INT >= 31) tint ?: (if (dark) 0.30f else 0.42f) else 0.94f
     val rim = glassRim()
     val built = remember(dark, blur, radius) { arrayOf(Size.Unspecified) }
+    // What the backdrop layer last recorded. Re-recording every frame is wasted work unless the surface moved or resized.
+    val recorded = remember(dark, backdrop) { arrayOf<Any>(Offset.Unspecified, Size.Unspecified) }
 
     onGloballyPositioned { origin = it.positionInRoot() }
         .clip(shape)
@@ -151,7 +153,11 @@ fun Modifier.liquidGlass(
                     frost.asComposeRenderEffect()
                 }
                 }
-                layer.record { backdrop(origin) }
+                if (recorded[0] != origin || recorded[1] != size) {
+                    recorded[0] = origin
+                    recorded[1] = size
+                    layer.record { backdrop(origin) }
+                }
                 drawLayer(layer)
             }
             drawRect(body.copy(alpha = opacity))

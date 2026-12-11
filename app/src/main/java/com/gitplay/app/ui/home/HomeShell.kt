@@ -3,6 +3,7 @@
 package com.gitplay.app.ui.home
 
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.IntOffset
@@ -203,9 +204,10 @@ fun HomeShell(
                     targetState = tabIndex,
                     transitionSpec = {
                         val dir = if (targetState > initialState) 1 else -1
-                        val glide = spring(dampingRatio = 0.9f, stiffness = 320f, visibilityThreshold = IntOffset(1, 1))
-                        (fadeIn(tween(260)) + slideInHorizontally(glide) { it * dir / 7 }) togetherWith
-                            (fadeOut(tween(180)) + slideOutHorizontally(glide) { -it * dir / 7 })
+                        // A short, decelerating glide: no long spring tail, so the next screen is usable at once.
+                        val glide = tween<IntOffset>(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+                        (fadeIn(tween(220, delayMillis = 30)) + slideInHorizontally(glide) { it * dir / 10 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutHorizontally(glide) { -it * dir / 12 })
                     },
                     label = "tabs",
                 ) { index ->

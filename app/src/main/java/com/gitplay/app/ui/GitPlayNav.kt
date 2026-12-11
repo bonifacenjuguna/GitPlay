@@ -8,6 +8,8 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -216,18 +218,26 @@ fun GitPlayRoot(container: AppContainer) {
     }
 
     val stringArg = { key: String -> navArgument(key) { type = NavType.StringType } }
-    val slide = 320
+    // Short, decelerating moves (Material "emphasized"): the new screen glides in from a quarter of the width,
+    // the old one drifts back a little. Moving less of the screen is cheaper to draw, so it stays smooth.
+    val glide = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val enterMs = 300
+    val exitMs = 220
 
     NavHost(
         nav,
         startDestination = startDestination,
         enterTransition = {
-            slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeIn(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            slideInHorizontally(tween(enterMs, easing = glide)) { it / 4 } + fadeIn(tween(enterMs - 60, easing = glide))
         },
-        exitTransition = { fadeOut(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) },
-        popEnterTransition = { fadeIn(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) },
+        exitTransition = {
+            slideOutHorizontally(tween(enterMs, easing = glide)) { -it / 10 } + fadeOut(tween(exitMs, easing = glide))
+        },
+        popEnterTransition = {
+            slideInHorizontally(tween(enterMs, easing = glide)) { -it / 10 } + fadeIn(tween(enterMs - 60, easing = glide))
+        },
         popExitTransition = {
-            slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeOut(tween(slide, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            slideOutHorizontally(tween(exitMs + 40, easing = glide)) { it / 4 } + fadeOut(tween(exitMs, easing = glide))
         },
     ) {
         page(LOGIN) { LoginScreen(authVm) }

@@ -165,12 +165,14 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     items(visible, key = { it.id }) { repo ->
-                        RepoCard(
-                            repo,
-                            onClick = { actions.repo(repo.owner.login, repo.name) },
-                            onLongClick = { quickRepo = repo },
-                            pinned = repo.fullName.lowercase() in pinned,
-                        )
+                        Box(Modifier.animateItem()) {
+                            RepoCard(
+                                repo,
+                                onClick = { actions.repo(repo.owner.login, repo.name) },
+                                onLongClick = { quickRepo = repo },
+                                pinned = repo.fullName.lowercase() in pinned,
+                            )
+                        }
                     }
                 }
             }
