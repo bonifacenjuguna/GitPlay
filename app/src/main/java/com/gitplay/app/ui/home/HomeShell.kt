@@ -148,6 +148,7 @@ fun HomeShell(
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && tabIndex != startIndex) { tabIndex = startIndex }
 
+    val backdrop = rememberGraphicsLayer()
     val tabState = rememberSaveableStateHolder()
     val ambient = rememberAmbient()
     ModalNavigationDrawer(
@@ -197,7 +198,10 @@ fun HomeShell(
                 TabHost(
                     selected = tabIndex,
                     count = Tab.entries.size,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().drawWithContent {
+                        backdrop.record { this@drawWithContent.drawContent() }
+                        drawLayer(backdrop)
+                    },
                 ) { index ->
                     tabState.SaveableStateProvider(index) { when (Tab.entries[index]) {
                         Tab.HOME -> DashboardScreen(
@@ -222,6 +226,7 @@ fun HomeShell(
                 // Overlaid, not a Scaffold bottom bar: lists scroll behind the floating pill.
                 FloatingNavBar(
                     items = navItems,
+                    backdrop = backdrop,
                     selectedIndex = tabIndex,
                     onSelect = { tabIndex = it },
                     modifier = Modifier.align(Alignment.BottomCenter),

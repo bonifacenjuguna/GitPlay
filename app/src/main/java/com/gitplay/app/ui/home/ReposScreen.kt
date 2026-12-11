@@ -72,13 +72,11 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
             .sortedByDescending { it.value }.map { it.key }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(
             title = "Repositories",
             onMenu = onMenu,
-            actions = {
-                IconButton(onClick = actions.newRepo) { Icon(painterResource(Ic.Add), "New repository") }
-            },
         )
         SearchField(filters.query, vm::setQuery, "Search name, topic or description")
         LazyRow(
@@ -177,6 +175,14 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
                 }
             }
         }
+    }
+    // New repository: a floating button above the nav bar, within thumb reach.
+    androidx.compose.material3.FloatingActionButton(
+        onClick = actions.newRepo,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = ScreenPadding, bottom = navBarClearance()),
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    ) { Icon(painterResource(Ic.Add), "New repository") }
     }
     quickRepo?.let { r ->
         RepoQuickSheet(repo = r, vm = vm, actions = actions, watch = watch, onDismiss = { quickRepo = null })

@@ -363,7 +363,7 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 Text("Top contributors", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     contributors.forEach { c ->
-                        Avatar(c.avatarUrl, 34.dp, onViewProfile = { actions.user(c.login) })
+                        Avatar(c.avatarUrl, 34.dp, Modifier.clickable { actions.user(c.login) }, openable = false)
                     }
                 }
             }

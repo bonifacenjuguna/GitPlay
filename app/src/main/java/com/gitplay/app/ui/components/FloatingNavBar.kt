@@ -122,13 +122,21 @@ fun FloatingNavBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: GraphicsLayer? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val dark = LocalBase.current.luminance() < 0.5f
     val pillColor = scheme.primary.copy(alpha = if (dark) 0.20f else 0.10f)
     // Mostly see-through: content passing underneath shows through. Nothing is captured or blurred, so it costs nothing.
-    val barColor = (if (dark) Color(0xFF1C1C20) else Color.White).copy(alpha = if (dark) 0.42f else 0.40f)
+    val barColor = (if (dark) Color(0xFF1C1C20) else Color.White).copy(alpha = if (dark) 0.50f else 0.46f)
+
+    // A light frost behind the bar: the live page, blurred, inside a layer only as big as the bar. It is recorded once
+    // (it points at the page's layer, so it stays current by itself) and only blurred, never refracted.
+    val frost = rememberGraphicsLayer()
+    val frostAt = remember { floatArrayOf(Float.NaN, Float.NaN) }
+    var frostStamp by remember { mutableStateOf(0) }
+    val frostBuilt = remember { booleanArrayOf(false) }
 
     val count = items.size
     val scope = rememberCoroutineScope()
@@ -174,8 +182,30 @@ fun FloatingNavBar(
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .height(BarHeight)
+                .onGloballyPositioned {
+                    val p = it.positionInRoot()
+                    if (frostAt[0].isNaN() || abs(p.x - frostAt[0]) > 0.5f || abs(p.y - frostAt[1]) > 0.5f) {
+                        frostAt[0] = p.x
+                        frostAt[1] = p.y
+                        frostStamp++
+                    }
+                }
                 .clip(BarShape)
-                .background(barColor)
+                .drawBehind {
+                    @Suppress("UNUSED_VARIABLE") val subscribe = frostStamp
+                    if (backdrop != null && Build.VERSION.SDK_INT >= 31 && !frostAt[0].isNaN()) {
+                        if (!frostBuilt[0]) {
+                            frostBuilt[0] = true
+                            val b = 12.dp.toPx()
+                            frost.renderEffect = BlurEffect(b, b, TileMode.Clamp)
+                        }
+                        val ox = frostAt[0]
+                        val oy = frostAt[1]
+                        frost.record { translate(-ox, -oy) { drawLayer(backdrop) } }
+                        drawLayer(frost)
+                    }
+                    drawRect(barColor)
+                }
                 .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.10f else 0.40f), 0.6f to Color.Transparent))
                 .drawBehind {
                     val r = CornerRadius(size.height / 2)
