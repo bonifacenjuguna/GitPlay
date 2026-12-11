@@ -3,8 +3,8 @@ import { Bricolage_Grotesque, JetBrains_Mono } from "next/font/google";
 import { SITE_URL } from "@/lib/config";
 import "./globals.css";
 
-const sans = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
+const sans = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-code", display: "swap" });
 
 const description =
   "GitPlay is an independent, native Android client for GitHub. Browse your repositories, files and READMEs from your phone.";
@@ -32,7 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-dvh antialiased">{children}</body>
+      <body className={`${sans.className} min-h-dvh antialiased`}>{children}</body>
     </html>
   );
 }

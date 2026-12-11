@@ -5,15 +5,17 @@ import { ANDROID_APP_URL } from "@/lib/config";
 
 type Tok = [cls: string, text: string];
 const file: Tok[][] = [
-  [["c", "/** Set to the Play Store / APK URL once GitPlay is released. */"]],
+  [["c", "/** Set once GitPlay is released. */"]],
   [["k", "export const "], ["f", "ANDROID_APP_URL"], ["", " = "], ["s", '""'], ["", ";"]],
   [],
-  [["k", "export const "], ["f", "SITE_URL"], ["", " = process.env."], ["f", "NEXT_PUBLIC_SITE_URL"], ["", " || "], ["s", '"http://localhost:3000"'], ["", ";"]],
+  [["k", "export const "], ["f", "SITE_URL"], ["", " ="]],
+  [["", "  process.env."], ["f", "NEXT_PUBLIC_SITE_URL"], ["", " ||"]],
+  [["", "  "], ["s", '"http://localhost:3000"'], ["", ";"]],
 ];
 const diff: [kind: "" | "add" | "del", Tok[]][] = [
-  ["", [["k", "val "], ["", "code = state.userCode"]]],
-  ["del", [["", "- "], ["k", "val "], ["", "saved = remember { mutableStateOf(code) }"]]],
-  ["add", [["", "+ "], ["k", "val "], ["", "saved = rememberSaveable { mutableStateOf(code) }"]]],
+  ["", [["k", "val "], ["", "state = vm.state"]]],
+  ["del", [["", "- "], ["k", "val "], ["", "code = remember { state.code }"]]],
+  ["add", [["", "+ "], ["k", "val "], ["", "code = rememberSaveable { state.code }"]]],
 ];
 
 function Line({ n, toks, cls = "" }: { n: number; toks: Tok[]; cls?: string }) {

@@ -17,8 +17,8 @@
 }
 
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
-body { background: var(--bg); color: var(--ink); font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif; line-height: 1.5; }
-code, .mono { font-family: var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif; line-height: 1.5; }
+code, .mono { font-family: var(--font-code), ui-monospace, "SF Mono", Menlo, monospace; }
 
 /* The same four lights that sit behind the Android app. */
 body::before {
@@ -49,7 +49,7 @@ body::before {
 
 .hero { display: grid; gap: 3.5rem; align-items: center; padding-block: 3.5rem 4.5rem; }
 @media (min-width: 64rem) { .hero { grid-template-columns: 1.1fr .9fr; padding-block: 5rem 6rem; } }
-.hero h1 { font-size: clamp(2.9rem, 8vw, 5.4rem); line-height: .98; font-weight: 700; letter-spacing: -.045em; text-wrap: balance; }
+.hero h1 { font-size: clamp(2.9rem, 8vw, 5.4rem); line-height: .98; font-weight: 700; letter-spacing: -.035em; text-wrap: balance; }
 .hero p { margin-top: 1.5rem; max-width: 30rem; font-size: 1.2rem; line-height: 1.6; color: var(--muted); }
 .cta { display: inline-flex; height: 3.5rem; align-items: center; gap: .75rem; margin-top: 2.25rem; padding: 0 1.75rem; border-radius: 999px; font-weight: 600; }
 a.cta { background: linear-gradient(135deg, var(--blue), var(--violet)); color: #fff; border: 1px solid rgb(255 255 255 / .3); box-shadow: inset 0 1px 1px rgb(255 255 255 / .5), 0 14px 30px -12px var(--violet); transition: transform .2s; }
@@ -85,8 +85,9 @@ span.cta { color: var(--muted); }
 .panel { padding: 1.5rem; border-radius: 2rem; }
 .panel h3 { font-size: 1.35rem; font-weight: 650; letter-spacing: -.025em; line-height: 1.2; }
 .panel > p { margin-top: .4rem; max-width: 26rem; color: var(--muted); }
-.code { margin-top: 1.25rem; overflow-x: auto; padding: 1rem 0; border-radius: 1.2rem; background: var(--code); color: #d6dcf0; font-size: .8rem; line-height: 1.75; border: 1px solid var(--rim); }
-.code div { display: flex; gap: 1rem; padding-inline: 1rem; white-space: pre; }
+.code { margin-top: 1.25rem; overflow: hidden; padding: 1rem 0; border-radius: 1.2rem; background: var(--code); color: #d6dcf0; font-size: .8rem; line-height: 1.75; border: 1px solid var(--rim); }
+.code div { display: flex; align-items: flex-start; gap: 1rem; padding-inline: 1rem; }
+.code div > span { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .code i { width: 1.2rem; flex: none; text-align: right; font-style: normal; color: #5a6585; user-select: none; }
 .code .k { color: #c4a5ff; } .code .s { color: #7cf5e4; } .code .c { color: #6b7799; } .code .f { color: #7fb0ff; }
 .code .add { background: rgb(63 185 80 / .16); } .code .del { background: rgb(248 81 73 / .16); }
