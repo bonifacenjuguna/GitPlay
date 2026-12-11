@@ -49,7 +49,11 @@ data class GhOwner(
 // ---------- Repositories ----------
 
 @Serializable
-data class GhLicense(val name: String? = null)
+data class GhLicense(val name: String? = null, val key: String? = null)
+
+/** A licence template from GitHub, with [year] / [fullname] placeholders still in its text. */
+@Serializable
+data class GhLicenseTemplate(val key: String = "", val name: String = "", val body: String = "")
 
 @Serializable
 data class GhRepo(

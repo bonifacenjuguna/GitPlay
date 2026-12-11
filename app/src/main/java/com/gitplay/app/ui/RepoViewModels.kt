@@ -291,6 +291,21 @@ class RepoDetailViewModel(
         }
     }
 
+    fun changeLicense(key: String?) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.changeLicense(owner, name, key, defaultBranch(), owner) }.fold(
+                onSuccess = {
+                    _messages.tryEmit(if (key == null) "License removed" else "License updated")
+                    onRemoteChange()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t change the license. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
     fun fork(onDone: (GhRepo) -> Unit) {
         if (_busy.value) return
         _busy.value = true

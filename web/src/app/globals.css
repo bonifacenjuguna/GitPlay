@@ -68,24 +68,15 @@ body { background: var(--bg); color: var(--ink); line-height: 1.55; }
 .gp-nav button.on { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); font-weight: 600; }
 .gp-nav button:focus-visible, .screen button:focus-visible { outline: 2px solid var(--blue); }
 
-.features { display: grid; gap: 1rem; padding-bottom: 5rem; }
+/* Features: a quiet ruled grid instead of floating cards. Small icon, short text, hairlines between rows. */
+.features { display: grid; column-gap: 2.5rem; padding: 0 0 3rem; }
 @media (min-width: 40rem) { .features { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 64rem) {
-  .features { grid-template-columns: repeat(12, 1fr); }
-  .features article:nth-child(1) { grid-column: span 7; }
-  .features article:nth-child(2) { grid-column: span 5; }
-  .features article:nth-child(3) { grid-column: span 5; }
-  .features article:nth-child(4) { grid-column: span 7; }
-  .features article:nth-child(5), .features article:nth-child(6) { grid-column: span 6; }
-}
-.features article { position: relative; overflow: hidden; padding: 1.6rem 1.6rem 1.7rem; border-radius: 1.75rem; border: 1px solid var(--rim);
-  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 10%, var(--glass)), var(--glass) 60%); box-shadow: inset 0 1px 0 var(--shine); backdrop-filter: blur(16px); transition: border-color .2s, translate .2s; }
-.features article::after { content: ""; position: absolute; width: 9rem; height: 9rem; right: -3rem; top: -3rem; border-radius: 50%; background: var(--c); opacity: .12; filter: blur(30px); pointer-events: none; }
-.features article:hover { border-color: color-mix(in srgb, var(--c) 45%, var(--rim)); translate: 0 -2px; }
-@media (prefers-reduced-motion: reduce) { .features article { transition: none; } .features article:hover { translate: none; } }
-.fi { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: 1.1rem; border-radius: 50%; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
-.features h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; }
-.features p { color: var(--muted); margin-top: .4rem; max-width: 30rem; }
+@media (min-width: 64rem) { .features { grid-template-columns: repeat(3, 1fr); } }
+.features article { display: grid; grid-template-columns: auto 1fr; column-gap: .9rem; align-items: start; padding: 1.1rem 0 1.15rem; border-top: 1px solid var(--rim); }
+.fi { grid-row: span 2; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .6rem; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.fi svg { width: 1.05rem; height: 1.05rem; }
+.features h2 { font-size: 1rem; font-weight: 650; letter-spacing: -.005em; line-height: 1.3; padding-top: .2rem; }
+.features p { color: var(--muted); margin-top: .2rem; font-size: .9rem; line-height: 1.5; }
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 .cta-soon { opacity: .6; }

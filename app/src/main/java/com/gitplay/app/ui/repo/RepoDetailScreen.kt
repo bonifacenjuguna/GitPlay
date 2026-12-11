@@ -4,6 +4,7 @@ package com.gitplay.app.ui.repo
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -59,6 +60,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     var newRelease by remember { mutableStateOf(false) }
     var runWorkflow by remember { mutableStateOf(false) }
     var confirmFork by remember { mutableStateOf(false) }
+    var licenseDialog by remember { mutableStateOf(false) }
     val download = com.gitplay.app.ui.downloads.rememberDownloader()
     var addMenu by remember { mutableStateOf(false) }
     val watching by vm.watching.collectAsStateWithLifecycle()
@@ -105,6 +107,9 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                             HorizontalDivider()
                             if (repo.canAdmin) {
                                 DropdownMenuItem(text = { Text("Edit name, description, tags & URL") }, onClick = { menu = false; actions.repoSettings(vm.owner, vm.name) })
+                            }
+                            if (repo.canWrite && !repo.archived) {
+                                DropdownMenuItem(text = { Text("Change license") }, onClick = { menu = false; licenseDialog = true })
                             }
                             if (watching != null) {
                                 DropdownMenuItem(
@@ -228,6 +233,45 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     if (newBranch) NewBranchSheet(vm, branchNames, current) { newBranch = false }
     if (newRelease) NewReleaseSheet(vm, branchNames, vm.defaultBranch()) { newRelease = false }
     if (runWorkflow) RunWorkflowSheet(vm, branchNames, current) { runWorkflow = false }
+    if (licenseDialog) {
+        val currentKey = (info as? UiState.Success)?.data?.license?.key.orEmpty()
+        var pick by remember { mutableStateOf(currentKey) }
+        AlertDialog(
+            onDismissRequest = { licenseDialog = false },
+            title = { Text("License") },
+            text = {
+                Column {
+                    Text(
+                        "Saved as a LICENSE file on ${vm.defaultBranch()}, using GitHub’s template.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    Column(Modifier.heightIn(max = 340.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                        com.gitplay.app.ui.edit.LICENSES.forEach { key ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { pick = key }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = pick == key, onClick = { pick = key })
+                                Text(
+                                    if (key.isEmpty()) "None (remove license file)" else com.gitplay.app.ui.edit.licenseLabel(key),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = pick != currentKey && !(pick.isEmpty() && currentKey.isEmpty()),
+                    onClick = { licenseDialog = false; vm.changeLicense(pick.ifEmpty { null }) },
+                ) { Text("Apply") }
+            },
+            dismissButton = { TextButton(onClick = { licenseDialog = false }) { Text("Cancel") } },
+        )
+    }
     if (confirmFork) {
         AlertDialog(
             onDismissRequest = { confirmFork = false },

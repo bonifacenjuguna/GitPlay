@@ -238,9 +238,9 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
 // ---------- New repository ----------
 
 private val GITIGNORES = listOf("", "Android", "C++", "Dart", "Go", "Java", "Kotlin", "Node", "Python", "Ruby", "Rust", "Swift", "Unity", "VisualStudio")
-private val LICENSES = listOf("", "mit", "apache-2.0", "gpl-3.0", "agpl-3.0", "lgpl-3.0", "bsd-2-clause", "bsd-3-clause", "mpl-2.0", "unlicense", "cc0-1.0")
+internal val LICENSES = listOf("", "mit", "apache-2.0", "gpl-3.0", "agpl-3.0", "lgpl-3.0", "bsd-2-clause", "bsd-3-clause", "mpl-2.0", "unlicense", "cc0-1.0")
 
-private fun licenseLabel(key: String) = when (key) {
+internal fun licenseLabel(key: String) = when (key) {
     "" -> "None"
     "mit" -> "MIT"
     "apache-2.0" -> "Apache 2.0"

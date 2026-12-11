@@ -127,7 +127,8 @@ fun FloatingNavBar(
     val haptics = LocalHapticFeedback.current
     val dark = LocalBase.current.luminance() < 0.5f
     val pillColor = scheme.primary.copy(alpha = if (dark) 0.20f else 0.10f)
-    val barColor = (if (dark) scheme.surfaceContainerHigh else Color.White).copy(alpha = if (dark) 0.94f else 0.92f)
+    // Mostly see-through: content passing underneath shows through. Nothing is captured or blurred, so it costs nothing.
+    val barColor = (if (dark) Color(0xFF1C1C20) else Color.White).copy(alpha = if (dark) 0.42f else 0.40f)
 
     val count = items.size
     val scope = rememberCoroutineScope()
@@ -173,14 +174,9 @@ fun FloatingNavBar(
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .height(BarHeight)
-                .shadow(
-                    elevation = 10.dp,
-                    shape = BarShape,
-                    ambientColor = Color.Black.copy(alpha = 0.10f),
-                    spotColor = Color.Black.copy(alpha = 0.22f),
-                )
                 .clip(BarShape)
                 .background(barColor)
+                .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.10f else 0.40f), 0.6f to Color.Transparent))
                 .drawBehind {
                     val r = CornerRadius(size.height / 2)
                     val w = 1.dp.toPx()

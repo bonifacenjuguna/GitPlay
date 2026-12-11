@@ -135,6 +135,9 @@ interface GitHubApi {
     @GET("repos/{owner}/{repo}")
     suspend fun getRepo(@Path("owner") owner: String, @Path("repo") repo: String): GhRepo
 
+    @GET("licenses/{key}")
+    suspend fun getLicenseTemplate(@Path("key") key: String): GhLicenseTemplate
+
     @GET("repos/{owner}/{repo}/contents")
     suspend fun getRootContents(
         @Path("owner") owner: String,

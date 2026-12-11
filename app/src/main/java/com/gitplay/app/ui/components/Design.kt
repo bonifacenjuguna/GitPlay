@@ -481,7 +481,10 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
         color = Color.Transparent,
         border = CardBorder,
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 124.dp).padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Avatar(repo.owner.avatarUrl, 18.dp, shape = RoundedCornerShape(6.dp))
                 Text(
@@ -497,9 +500,19 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 repo.description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (repo.language != null || repo.stars > 0) {
+                Spacer(Modifier.weight(1f, fill = false).heightIn(min = 2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    repo.language?.let { LanguageDot(it) }
+                    if (repo.stars > 0) {
+                        Icon(Icons.Default.Star, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(compactCount(repo.stars), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }

@@ -492,6 +492,29 @@ class GitHubRepository(private val api: GitHubApi) {
         )
     }
 
+    // ----- License -----
+
+    /**
+     * GitHub has no "set licence" call: a repository's licence is the LICENSE file in it. So this commits that file
+     * from GitHub's template (replacing the existing one), or deletes it when [key] is null.
+     */
+    suspend fun changeLicense(owner: String, name: String, key: String?, branch: String, holder: String) {
+        val names = setOf("LICENSE", "LICENCE", "COPYING", "UNLICENSE")
+        val existing = api.getRootContents(owner, name, branch)
+            .firstOrNull { it.type == "file" && it.name.uppercase().substringBefore('.') in names }
+        if (key == null) {
+            val file = existing ?: throw AuthException("This repository has no license file to remove.")
+            removeFile(owner, name, file.path, "Remove license", file.sha, branch)
+            return
+        }
+        val template = api.getLicenseTemplate(key)
+        val year = java.time.Year.now().toString()
+        val text = template.body
+            .replace("[year]", year).replace("[yyyy]", year).replace("<year>", year)
+            .replace("[fullname]", holder).replace("[name of copyright owner]", holder).replace("<name of author>", holder)
+        saveFile(owner, name, existing?.path ?: "LICENSE", "Change license to ${template.name}", text.toByteArray(), existing?.sha, branch)
+    }
+
     // ----- Branches -----
 
     suspend fun createBranch(owner: String, name: String, newBranch: String, from: String) = write {
