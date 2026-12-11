@@ -16,9 +16,9 @@ import androidx.compose.ui.unit.dp
 fun glassRim(): Brush {
     val s = MaterialTheme.colorScheme
     return if (LocalBase.current.luminance() < 0.5f) {
-        Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x12FFFFFF), Color(0x0AFFFFFF), Color(0x388FB4FF)))
+        Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x12FFFFFF), Color(0x0AFFFFFF), Color(0x2EFFFFFF)))
     } else {
-        Brush.linearGradient(listOf(Color.White, Color(0x59203A70), Color(0x24203A70), Color.White))
+        Brush.linearGradient(listOf(Color.White, Color(0x40000000), Color(0x14000000), Color.White))
     }
 }
 
@@ -26,5 +26,5 @@ fun glassRim(): Brush {
 @Composable
 fun Modifier.glass(shape: Shape, tint: Float = 0.7f): Modifier =
     background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = tint), shape)
-        .background(Brush.verticalGradient(0f to Color(0x1AFFFFFF), 0.5f to Color.Transparent, 1f to Color(0x0A8FB4FF)), shape)
+        .background(Brush.verticalGradient(0f to Color(0x1AFFFFFF), 0.5f to Color.Transparent, 1f to Color(0x08FFFFFF)), shape)
         .border(1.dp, glassRim(), shape)

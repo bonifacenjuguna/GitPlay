@@ -25,54 +25,51 @@ import androidx.compose.ui.unit.dp
 import com.gitplay.app.data.ThemeMode
 
 /*
- * GitPlay palette — "Azure".
- * Cool paper-white (light) / deep navy ink (dark), one confident blue, a quiet slate secondary.
- * Amber is reserved for "private", and status colours (open / merged / closed) live in [StatusColors].
+ * GitPlay palette: monochrome. Soft grey-white (light) and true AMOLED black (dark), no accent hue.
+ * The only colour left is functional: errors, and issue / PR / workflow status in [StatusColors].
  */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF1558D6), onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE6FF), onPrimaryContainer = Color(0xFF001A4D),
-    inversePrimary = Color(0xFF9DBBFF),
-    secondary = Color(0xFF515F7C), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDDE5F8), onSecondaryContainer = Color(0xFF0D1A33),
-    tertiary = Color(0xFF8A5A00), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFE6BA), onTertiaryContainer = Color(0xFF2D1B00),
+    primary = Color(0xFF111113), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE4E4E8), onPrimaryContainer = Color(0xFF111113),
+    inversePrimary = Color(0xFFE5E5EA),
+    secondary = Color(0xFF5C5C61), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8E8ED), onSecondaryContainer = Color(0xFF111113),
+    tertiary = Color(0xFF6E6E73), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFECECF0), onTertiaryContainer = Color(0xFF111113),
     error = Color(0xFFBA1A1A), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF7F9FF), onBackground = Color(0xFF14181F),
-    surface = Color(0xFFF7F9FF), onSurface = Color(0xFF14181F),
-    surfaceVariant = Color(0xFFE0E6F2), onSurfaceVariant = Color(0xFF444C5B),
-    outline = Color(0xFF747D8E), outlineVariant = Color(0xFFC6CDDB),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF0F4FC),
-    surfaceContainer = Color(0xFFEAEFF9), surfaceContainerHigh = Color(0xFFE4EAF5),
-    surfaceContainerHighest = Color(0xFFDDE4F1),
+    background = Color(0xFFF5F5F7), onBackground = Color(0xFF111113),
+    surface = Color(0xFFF5F5F7), onSurface = Color(0xFF111113),
+    surfaceVariant = Color(0xFFE5E5EA), onSurfaceVariant = Color(0xFF55555A),
+    outline = Color(0xFF8E8E93), outlineVariant = Color(0xFFD1D1D6),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF2F2F5),
+    surfaceContainer = Color(0xFFECECF0), surfaceContainerHigh = Color(0xFFE6E6EA),
+    surfaceContainerHighest = Color(0xFFE0E0E5),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF9DBBFF), onPrimary = Color(0xFF00296E),
-    primaryContainer = Color(0xFF133F9C), onPrimaryContainer = Color(0xFFDCE6FF),
-    inversePrimary = Color(0xFF1558D6),
-    secondary = Color(0xFFB9C6E4), onSecondary = Color(0xFF233049),
-    secondaryContainer = Color(0xFF2F3B54), onSecondaryContainer = Color(0xFFDDE5F8),
-    tertiary = Color(0xFFF2BE5E), onTertiary = Color(0xFF3F2A00),
-    tertiaryContainer = Color(0xFF5B3F00), onTertiaryContainer = Color(0xFFFFE2B0),
+    primary = Color(0xFFF2F2F2), onPrimary = Color.Black,
+    primaryContainer = Color(0xFF2C2C2E), onPrimaryContainer = Color(0xFFF2F2F2),
+    inversePrimary = Color(0xFF1C1C1E),
+    secondary = Color(0xFFC7C7CC), onSecondary = Color.Black,
+    secondaryContainer = Color(0xFF2C2C2E), onSecondaryContainer = Color(0xFFEDEDED),
+    tertiary = Color(0xFFAEAEB2), onTertiary = Color.Black,
+    tertiaryContainer = Color(0xFF2C2C2E), onTertiaryContainer = Color(0xFFEDEDED),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF111216), onBackground = Color(0xFFECEEF4),
-    surface = Color(0xFF111216), onSurface = Color(0xFFECEEF4),
-    surfaceVariant = Color(0xFF2A2D36), onSurfaceVariant = Color(0xFFB4BAC8),
-    outline = Color(0xFF7D8494), outlineVariant = Color(0xFF30333D),
-    surfaceContainerLowest = Color(0xFF0C0D10), surfaceContainerLow = Color(0xF21A1C23),
-    surfaceContainer = Color(0xF21F222A), surfaceContainerHigh = Color(0xF2272A34),
-    surfaceContainerHighest = Color(0xF230343F),
+    background = Color.Black, onBackground = Color(0xFFF2F2F2),
+    surface = Color.Black, onSurface = Color(0xFFF2F2F2),
+    surfaceVariant = Color(0xFF1C1C1E), onSurfaceVariant = Color(0xFFA1A1A6),
+    outline = Color(0xFF6E6E73), outlineVariant = Color(0xFF2C2C2E),
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xF70D0D0E),
+    surfaceContainer = Color(0xF7121214), surfaceContainerHigh = Color(0xF71A1A1C),
+    surfaceContainerHighest = Color(0xF7232326),
 )
 
-/** AMOLED: pure black with smoked glass. */
+/** Dark is always true black, so dynamic (wallpaper) colours never lift it off the OLED floor. */
 private fun ColorScheme.asPureBlack(): ColorScheme = copy(
-    background = Color.Black, surface = Color.Black, outlineVariant = Color(0xFF20242E),
-    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xF70A0C11),
-    surfaceContainer = Color(0xF70E1117), surfaceContainerHigh = Color(0xF7141820),
-    surfaceContainerHighest = Color(0xF71C212C),
+    background = Color.Black, surface = Color.Black,
+    surfaceContainerLowest = Color.Black,
 )
 
 private val GitPlayShapes = Shapes(
@@ -92,11 +89,11 @@ object StatusColors {
     val Pending = Color(0xFFBF8700)
 }
 
-/** Brand gradient used on the home hero, the login screen and the logo tile. */
+/** Neutral gradient for hero surfaces: graphite in dark, soft white in light. */
 fun brandBrush(dark: Boolean): Brush = if (dark) {
-    Brush.linearGradient(listOf(Color(0xFF1B49C9), Color(0xFF6A4DF0)))
+    Brush.linearGradient(listOf(Color(0xFF2C2C2E), Color(0xFF111113)))
 } else {
-    Brush.linearGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B5CF6)))
+    Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE5E5EA)))
 }
 
 @Composable
@@ -120,7 +117,7 @@ fun GitPlayTheme(
         darkTheme -> DarkColors
         else -> LightColors
     }
-    val scheme = if (darkTheme && pureBlack) base.asPureBlack() else base
+    val scheme = if (darkTheme) base.asPureBlack() else base
     MaterialExpressiveTheme(
         colorScheme = scheme,
         motionScheme = MotionScheme.expressive(),

@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 
-type Tone = "open" | "merged" | "fail";
+type Tone = "open" | "merged" | "fail" | "neutral";
 type Item = { title: string; meta: string; tag?: [string, Tone] };
 
 const screens: Record<string, { heading: string; items: Item[] }> = {
   Home: {
     heading: "Good evening",
     items: [
-      { title: "Review requested: fix token refresh", meta: "gitplay/app #142", tag: ["Review", "merged"] },
+      { title: "Review requested: fix token refresh", meta: "gitplay/app #142", tag: ["Review", "neutral"] },
       { title: "CI failed on main", meta: "gitplay/web · 3 min ago", tag: ["Failed", "fail"] },
       { title: "Continue: src/app/page.tsx", meta: "gitplay/web · main" },
       { title: "2 new stars on gitplay/app", meta: "Today" },

@@ -80,33 +80,34 @@ half4 main(float2 xy) {
 }
 """
 
-/** The colour field behind the app. Glass needs light and colour behind it to have something to bend. */
+/**
+ * The field behind the app: no hue, only light. True black (dark) or soft grey-white (light) with a few
+ * faint pools of light, so glass still has something to bend without any colour showing through.
+ */
 @Composable
 fun rememberAmbient(): DrawScope.(Offset) -> Unit {
     val base = LocalBase.current
     val screen = LocalWindowInfo.current.containerSize
-    val strength = when {
-        base == Color.Black -> 0.28f
-        base.luminance() < 0.5f -> 0.40f
-        else -> 0.45f
-    }
     return remember(base, screen) {
+        val dark = base.luminance() < 0.5f
         { origin ->
             val w = screen.width.toFloat()
             val h = screen.height.toFloat()
             drawRect(base)
             translate(-origin.x, -origin.y) {
-                fun light(color: Long, x: Float, y: Float, r: Float) {
+                fun light(color: Color, alpha: Float, x: Float, y: Float, r: Float) {
                     val c = Offset(w * x, h * y)
-                    drawCircle(
-                        Brush.radialGradient(listOf(Color(color).copy(alpha = strength), Color.Transparent), c, w * r),
-                        w * r, c,
-                    )
+                    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent), c, w * r), w * r, c)
                 }
-                light(0xFF2F6BFF, 0.05f, 0.12f, 0.8f)
-                light(0xFF8B5CF6, 1.0f, 0.42f, 0.75f)
-                light(0xFF14B8C4, 0.1f, 0.78f, 0.7f)
-                light(0xFFE05297, 0.95f, 1.0f, 0.6f)
+                if (dark) {
+                    light(Color.White, 0.10f, 0.05f, 0.12f, 0.80f)
+                    light(Color.White, 0.06f, 1.00f, 0.45f, 0.75f)
+                    light(Color.White, 0.05f, 0.10f, 0.80f, 0.70f)
+                } else {
+                    light(Color.White, 0.95f, 0.05f, 0.12f, 0.85f)
+                    light(Color.Black, 0.06f, 1.00f, 0.45f, 0.75f)
+                    light(Color.Black, 0.05f, 0.10f, 0.85f, 0.70f)
+                }
             }
         }
     }

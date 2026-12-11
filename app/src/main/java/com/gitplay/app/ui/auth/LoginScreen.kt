@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -54,13 +53,10 @@ import com.gitplay.app.ui.components.glassRim
 import com.gitplay.app.ui.components.liquidGlass
 import com.gitplay.app.ui.components.rememberAmbient
 
-private val Aqua = Color(0xFF7CF5E4)
-private val Blue = Color(0xFF2F6BFF)
-private val Violet = Color(0xFF8B5CF6)
 
 /**
  * Sign-in. Brand and promise sit in the upper half; everything you tap sits in the lower half, within thumb reach.
- * The page is the same aurora as the rest of the app, so the glass has colour to bend.
+ * Same neutral light field as the rest of the app.
  */
 @Composable
 fun LoginScreen(vm: AuthViewModel) {
@@ -139,9 +135,9 @@ fun LoginScreen(vm: AuthViewModel) {
                     Column(
                         Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, ambient).padding(vertical = 6.dp, horizontal = 18.dp),
                     ) {
-                        FeatureLine(Ic.Book, "Your repositories", "Browse code, branches and READMEs", Blue)
-                        FeatureLine(Ic.Pull, "Issues & pull requests", "Review diffs, comment and follow up", Violet)
-                        FeatureLine(Ic.Explore, "Explore GitHub", "Search repositories, people and code", Aqua)
+                        FeatureLine(Ic.Book, "Your repositories", "Browse code, branches and READMEs")
+                        FeatureLine(Ic.Pull, "Issues & pull requests", "Review diffs, comment and follow up")
+                        FeatureLine(Ic.Explore, "Explore GitHub", "Search repositories, people and code")
                     }
                     Spacer(Modifier.height(20.dp))
                     if (s is AuthUiState.Error) {
@@ -161,29 +157,28 @@ fun LoginScreen(vm: AuthViewModel) {
     }
 }
 
-/** Gradient pill with a glass rim: the one loud thing on the screen. */
+/** Solid pill, white on black or black on white: the one loud thing on the screen. */
 @Composable
 private fun PrimaryButton(label: String, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(58.dp)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(Blue, Violet)))
-            .background(Brush.verticalGradient(0f to Color(0x33FFFFFF), 0.5f to Color.Transparent))
+            .background(MaterialTheme.colorScheme.onSurface)
             .border(1.dp, glassRim(), CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White) }
+    ) { Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.background) }
 }
 
 @Composable
-private fun FeatureLine(icon: Int, title: String, subtitle: String, accent: Color) {
+private fun FeatureLine(icon: Int, title: String, subtitle: String) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = accent)
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
         Column {
             Text(title, style = MaterialTheme.typography.titleSmall)

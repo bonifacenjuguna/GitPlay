@@ -52,7 +52,6 @@ fun SettingsScreen(
     val userState by main.user.collectAsStateWithLifecycle()
     val theme by prefs.themeMode.collectAsStateWithLifecycle()
     val dynamic by prefs.dynamicColor.collectAsStateWithLifecycle()
-    val pureBlack by prefs.pureBlack.collectAsStateWithLifecycle()
     val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
     val lineNumbers by prefs.lineNumbers.collectAsStateWithLifecycle()
     val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
@@ -119,7 +118,6 @@ fun SettingsScreen(
                 enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                 onChange = prefs::setDynamicColor,
             )
-            SwitchRow("Pure black in dark mode", "Saves battery on OLED screens", pureBlack, onChange = prefs::setPureBlack)
 
             Section("Code & reading")
             Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
