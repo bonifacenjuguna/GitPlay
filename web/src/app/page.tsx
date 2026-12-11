@@ -1,3 +1,4 @@
+import Phone from "@/components/Phone";
 import Logo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
 import { ANDROID_APP_URL } from "@/lib/config";
@@ -10,8 +11,6 @@ const features = [
   ["Review from anywhere", "Follow issues and pull requests, read diffs and reply."],
   ["Know when a build ends", "Watch a workflow run and get told whether it passed or failed."],
 ];
-
-const tiles = [["0", "Issues"], ["2", "Open PRs"], ["1", "Reviews"]];
 
 export default function Home() {
   return (
@@ -33,17 +32,7 @@ export default function Home() {
             )}
           </div>
 
-          <div className="phone" role="img" aria-label="GitPlay home screen with a greeting and items waiting for you">
-            <div className="glass greet">
-              <div><small>Good morning</small><strong>Alex</strong></div>
-              <span className="face" />
-            </div>
-            <div className="tiles">
-              {tiles.map(([n, label]) => <div key={label} className="glass"><strong>{n}</strong><small>{label}</small></div>)}
-            </div>
-            <div className="glass repo"><b>alex/weather</b><small>Kotlin, updated 5 minutes ago</small></div>
-            <div className="glass repo"><b>alex/portfolio</b><small>TypeScript, updated yesterday</small></div>
-          </div>
+          <Phone />
         </section>
 
         <section className="features" aria-label="What you can do">
