@@ -46,6 +46,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenDownloads: () -> Unit,
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -223,6 +224,7 @@ fun SettingsScreen(
             }
 
             Section("Data & privacy")
+            ClickRow("Downloads", "Repository ZIPs saved to this phone") { onOpenDownloads() }
             ClickRow("Clear recently viewed", if (recents.isEmpty()) "Nothing to clear" else "${recents.size} repositories") {
                 prefs.clearRecents()
             }

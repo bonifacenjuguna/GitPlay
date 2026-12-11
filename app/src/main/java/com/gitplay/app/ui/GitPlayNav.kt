@@ -285,9 +285,13 @@ fun GitPlayRoot(container: AppContainer) {
             OrgsScreen(vm = vm, actions = actions)
         }
 
+        page("settings/downloads") {
+            com.gitplay.app.ui.downloads.DownloadsScreen(onBack = actions.back)
+        }
+
         page(SETTINGS) {
             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(container) } })
-            SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user, onOpenNotifications = actions.notifications)
+            SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user, onOpenNotifications = actions.notifications, onOpenDownloads = { nav.navigate("settings/downloads") })
         }
 
         page(ABOUT) {

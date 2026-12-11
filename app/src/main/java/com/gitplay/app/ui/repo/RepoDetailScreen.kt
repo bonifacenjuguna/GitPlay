@@ -59,6 +59,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     var newRelease by remember { mutableStateOf(false) }
     var runWorkflow by remember { mutableStateOf(false) }
     var confirmFork by remember { mutableStateOf(false) }
+    val download = com.gitplay.app.ui.downloads.rememberDownloader()
     var addMenu by remember { mutableStateOf(false) }
     val watching by vm.watching.collectAsStateWithLifecycle()
     val branchesState by vm.branches.collectAsStateWithLifecycle()
@@ -108,7 +109,13 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                                     onClick = { menu = false; vm.toggleWatch() },
                                 )
                             }
-                            DropdownMenuItem(text = { Text("Fork") }, enabled = !busy, onClick = { menu = false; confirmFork = true })
+                            DropdownMenuItem(
+                                text = { Text("Download ZIP") },
+                                onClick = {
+                                    menu = false
+                                    download(vm.owner, vm.name, vm.currentRef() ?: repo.defaultBranch)
+                                },
+                            )
                             if (repo.canWrite && !repo.archived) {
                                 DropdownMenuItem(
                                     text = { Text("New file") },
@@ -182,7 +189,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
             is UiState.Success -> {
                 val r = s.data
                 LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
-                    item(key = "header") { RepoHeader(r, vm, starred, starDelta, actions) }
+                    item(key = "header") { RepoHeader(r, vm, starred, starDelta, actions, onFork = { confirmFork = true }) }
                     stickyHeader(key = "tabs") {
                         PrimaryScrollableTabRow(
                             selectedTabIndex = tabIndex,
@@ -235,7 +242,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
 // ---------- Header ----------
 
 @Composable
-private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?, starDelta: Int, actions: Actions) {
+private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?, starDelta: Int, actions: Actions, onFork: () -> Unit) {
     val languages by vm.languages.collectAsStateWithLifecycle()
     val contributors by vm.contributors.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
@@ -262,7 +269,7 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 repo.topics.take(8).forEach { TopicPill(it) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val isStarred = starred == true
             val content: @Composable RowScope.() -> Unit = {
                 if (isStarred) Icon(Icons.Default.Star, null, Modifier.size(18.dp))
@@ -271,11 +278,16 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 Text(if (isStarred) "Starred" else "Star")
             }
             if (isStarred) {
-                FilledTonalButton(onClick = vm::toggleStar, modifier = Modifier.weight(1f), content = content)
+                FilledTonalButton(onClick = vm::toggleStar, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f), content = content)
             } else {
-                Button(onClick = vm::toggleStar, enabled = starred != null, modifier = Modifier.weight(1f), content = content)
+                Button(onClick = vm::toggleStar, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), enabled = starred != null, modifier = Modifier.weight(1f), content = content)
             }
-            OutlinedButton(onClick = { actions.find(vm.owner, vm.name, vm.currentRef()) }, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = onFork, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                Icon(painterResource(Ic.Fork), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Fork", maxLines = 1)
+            }
+            OutlinedButton(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), onClick = { actions.find(vm.owner, vm.name, vm.currentRef()) }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.Search, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Find")
@@ -297,7 +309,7 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 val url = if (site.startsWith("http")) site else "https://$site"
                 MetaLine(Ic.Link, site, MaterialTheme.colorScheme.primary, Modifier.clickable { uriHandler.openUri(url) })
             }
-            val updated = relativeTime(repo.pushedAt ?: repo.updatedAt)
+            val updated = relativeTime(repo.lastActivity)
             if (updated.isNotEmpty()) MetaLine(Ic.History, "Updated $updated · ${formatSize(repo.size * 1024)}")
         }
         if (contributors.isNotEmpty()) {

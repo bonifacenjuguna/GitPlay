@@ -82,6 +82,8 @@ data class GhRepo(
     @SerialName("delete_branch_on_merge") val deleteBranchOnMerge: Boolean = false,
     val permissions: GhPermissions? = null,
 ) {
+    /** Latest of push and metadata change, so lists and detail always agree (ISO-8601 sorts as text). */
+    val lastActivity: String? get() = listOfNotNull(pushedAt, updatedAt).maxOrNull()
     /** What the signed-in user may do here. Unknown (null) is treated as allowed: GitHub rejects it if not. */
     val canWrite: Boolean get() = permissions?.let { it.push || it.admin || it.maintain } ?: true
     val canAdmin: Boolean get() = permissions?.admin ?: false

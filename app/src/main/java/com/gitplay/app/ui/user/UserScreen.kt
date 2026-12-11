@@ -86,7 +86,7 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
     // On your own profile, show exactly what the Repos tab shows (public + private repos GitPlay can see),
     // instead of GitHub's public-only count, so the numbers agree everywhere.
     val mine = remember(myRepos, vm.login, vm.isMe) {
-        if (vm.isMe) myRepos?.filter { it.owner.login.equals(vm.login, ignoreCase = true) }?.sortedByDescending { it.updatedAt ?: "" } else null
+        if (vm.isMe) myRepos?.filter { it.owner.login.equals(vm.login, ignoreCase = true) }?.sortedByDescending { it.lastActivity ?: "" } else null
     }
     val user = (userState as? UiState.Success)?.data
     Scaffold(

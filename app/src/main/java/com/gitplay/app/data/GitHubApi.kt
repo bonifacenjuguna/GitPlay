@@ -60,6 +60,7 @@ interface GitHubApi {
     @GET("user")
     suspend fun getUser(): GhUser
 
+    @Headers("Cache-Control: no-cache") // revalidate by ETag, so refresh is never stale
     @GET("user/repos")
     suspend fun getRepos(
         @Query("per_page") perPage: Int,

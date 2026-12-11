@@ -129,29 +129,9 @@ fun DashboardScreen(
                     // A real search field (not a bare icon): it reads as "type here", and opens Explore.
                     item { SearchPill(onClick = onSearch) }
 
-                    // Identity header: plain, left-aligned, no gradient slab
                     item {
-                        val stars = repoState.repos.sumOf { it.stars }
-                        Row(
-                            Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp).fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            if (user != null) Avatar(user.avatarUrl, 52.dp)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(greeting(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    user?.name ?: user?.login ?: "Welcome",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    "${repoState.repos.size} repositories · ${compactCount(stars)} stars earned",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        val waiting = listOfNotNull(counts.assigned, counts.pulls, counts.reviews).sum()
+                        HeroCard(user?.avatarUrl, greeting(), user?.name ?: user?.login ?: "Welcome", waiting)
                     }
 
                     // Runs the user is watching right now
@@ -189,27 +169,9 @@ fun DashboardScreen(
                         }
                     }
 
-                    // Attention: one ruled strip instead of three tiles
                     item { SectionHeader("Needs your attention") }
                     item {
-                        Row(
-                            Modifier
-                                .padding(horizontal = ScreenPadding)
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min),
-                        ) {
-                            AttentionCell("Assigned issues", counts.assigned, Ic.Issue, Modifier.weight(1f)) {
-                                onOpenWork(WorkKind.ISSUES, WorkRole.ASSIGNED)
-                            }
-                            VerticalRule()
-                            AttentionCell("Open PRs", counts.pulls, Ic.Pull, Modifier.weight(1f)) {
-                                onOpenWork(WorkKind.PULLS, WorkRole.CREATED)
-                            }
-                            VerticalRule()
-                            AttentionCell("To review", counts.reviews, Ic.Eye, Modifier.weight(1f)) {
-                                onOpenWork(WorkKind.PULLS, WorkRole.REVIEW)
-                            }
-                        }
+                        AttentionTiles(counts.assigned, counts.pulls, counts.reviews, onOpenWork)
                     }
 
                     // Continue
@@ -242,19 +204,10 @@ fun DashboardScreen(
                             val languages = remember(repos) {
                                 repos.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
                             }
-                            Box(Modifier.padding(horizontal = ScreenPadding).fillMaxWidth()) {
-                                Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                    StatStrip(
-                                        listOf(
-                                            compactCount(repos.size) to "Repos",
-                                            compactCount(repos.sumOf { it.stars }) to "Stars",
-                                            compactCount(repos.sumOf { it.forks }) to "Forks",
-                                            compactCount(user?.followers ?: 0) to "Followers",
-                                        )
-                                    )
-                                    if (languages.isNotEmpty()) LanguageBar(languages)
-                                }
-                            }
+                            CodeCard(
+                                languages, repos.size, repos.sumOf { it.stars },
+                                repos.sumOf { it.forks }, user?.followers ?: 0,
+                            )
                         }
                     } else if (!repoState.loading && repoState.error == null) {
                         item { EmptyRepositories() }
@@ -288,29 +241,4 @@ private fun SearchPill(onClick: () -> Unit) {
             )
         }
     }
-}
-
-@Composable
-private fun AttentionCell(label: String, count: Int?, icon: Int, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(
-                count?.toString() ?: "–",
-                style = MaterialTheme.typography.titleLarge,
-                color = if ((count ?: 0) > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-    }
-}
-
-@Composable
-private fun VerticalRule() {
-    Box(Modifier.fillMaxHeight().width(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }

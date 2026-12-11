@@ -61,7 +61,7 @@ fun List<GhRepo>.applyLibrary(f: LibraryFilters, pinned: List<String> = emptyLis
             repo.topics.any { it.contains(q, ignoreCase = true) })
     }
     val sorted = when (f.sort) {
-        RepoSort.UPDATED -> filtered.sortedByDescending { it.updatedAt ?: "" }
+        RepoSort.UPDATED -> filtered.sortedByDescending { it.lastActivity ?: "" }
         RepoSort.NAME -> filtered.sortedBy { it.name.lowercase() }
         RepoSort.STARS -> filtered.sortedByDescending { it.stars }
     }

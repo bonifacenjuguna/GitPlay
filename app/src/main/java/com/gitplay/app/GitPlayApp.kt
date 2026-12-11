@@ -57,7 +57,7 @@ class AppContainer(context: Context) {
     /** GitHub answers conditional requests (ETag) for free, so a disk cache saves rate limit and data. */
     private val httpCache = Cache(File(context.cacheDir, "http"), 24L * 1024 * 1024)
 
-    private val apiClient = OkHttpClient.Builder()
+    val apiClient = OkHttpClient.Builder()
         .cache(httpCache)
         .addInterceptor(StatsInterceptor(stats))
         .addInterceptor(AuthInterceptor(tokenStore))

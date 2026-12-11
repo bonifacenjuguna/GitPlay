@@ -327,7 +327,7 @@ private fun MetaLine(repo: GhRepo) {
             }
         }
         if (repo.forks > 0) InfoChip(Ic.Fork, compactCount(repo.forks))
-        val time = relativeTime(repo.updatedAt)
+        val time = relativeTime(repo.lastActivity)
         if (time.isNotEmpty()) {
             Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -5,6 +5,8 @@
     <!-- Android 13+: asked at runtime, only when the user first turns on watching a workflow run. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
     <!-- Lets GitPlay hand non-repository github.com links to a real browser. -->
     <queries>
         <intent>
