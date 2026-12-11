@@ -452,11 +452,7 @@ private fun LazyListScope.readmeTab(vm: RepoDetailViewModel) {
                 androidx.compose.foundation.layout.Column {
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 12.dp))
                 Text("README.md", Modifier.padding(start = ScreenPadding, top = 12.dp), style = MaterialTheme.typography.titleSmall)
-                MarkdownText(
-                    r.data,
-                    modifier = Modifier.padding(ScreenPadding),
-                    rawBase = "https://raw.githubusercontent.com/${vm.owner}/${vm.name}/${vm.currentRef() ?: "HEAD"}/",
-                )
+                ReadmeWebView(r.data, vm.owner, vm.name, vm.currentRef() ?: "HEAD")
                 }
             }
         }

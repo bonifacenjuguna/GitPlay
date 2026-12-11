@@ -150,7 +150,7 @@ interface GitHubApi {
         @Query("ref") ref: String? = null,
     ): List<GhContent>
 
-    @Headers("Accept: application/vnd.github.raw+json")
+    @Headers("Accept: application/vnd.github.html+json", "Cache-Control: no-cache") // GitHub renders it
     @GET("repos/{owner}/{repo}/readme")
     suspend fun getReadme(
         @Path("owner") owner: String,
