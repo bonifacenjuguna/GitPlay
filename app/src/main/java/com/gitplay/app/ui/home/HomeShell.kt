@@ -159,7 +159,7 @@ fun HomeShell(
                 modifier = Modifier.fillMaxWidth(0.82f).widthIn(max = 310.dp).padding(8.dp).liquidGlass(
                     RoundedCornerShape(36.dp), 36.dp,
                     { ambient(it); translate(-it.x, -it.y) { drawLayer(backdrop) } },
-                    blur = 14.dp, tint = 0.52f,
+                    blur = 14.dp, tint = 0.52f, exact = true,
                 ),
                 drawerContainerColor = androidx.compose.ui.graphics.Color.Transparent,
             ) {
@@ -196,20 +196,13 @@ fun HomeShell(
                         surface = androidx.compose.ui.graphics.Color.Transparent,
                     ),
                 ) {
-                AnimatedContent(
+                TabHost(
+                    selected = tabIndex,
+                    count = Tab.entries.size,
                     modifier = Modifier.fillMaxSize().drawWithContent {
                         backdrop.record { this@drawWithContent.drawContent() }
                         drawLayer(backdrop)
                     },
-                    targetState = tabIndex,
-                    transitionSpec = {
-                        val dir = if (targetState > initialState) 1 else -1
-                        // A short, decelerating glide: no long spring tail, so the next screen is usable at once.
-                        val glide = tween<IntOffset>(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
-                        (fadeIn(tween(220, delayMillis = 30)) + slideInHorizontally(glide) { it * dir / 10 }) togetherWith
-                            (fadeOut(tween(120)) + slideOutHorizontally(glide) { -it * dir / 12 })
-                    },
-                    label = "tabs",
                 ) { index ->
                     tabState.SaveableStateProvider(index) { when (Tab.entries[index]) {
                         Tab.HOME -> DashboardScreen(

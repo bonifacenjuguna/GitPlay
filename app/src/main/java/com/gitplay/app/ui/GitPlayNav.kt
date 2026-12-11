@@ -126,56 +126,68 @@ class Actions(
     val leaveRepo: () -> Unit,
 )
 
-private fun actionsFor(nav: NavHostController) = Actions(
+private fun actionsFor(nav: NavHostController): Actions {
+    // A double tap would otherwise stack two copies of the same screen and run the slide twice.
+    var lastRoute = ""
+    var lastAt = 0L
+    fun go(route: String) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (route == lastRoute && now - lastAt < 500) return
+        lastRoute = route
+        lastAt = now
+        nav.navigate(route)
+    }
+    return Actions(
     back = { nav.popBackStack() },
-    repo = { o, n -> nav.navigate("repo/${e(o)}/${e(n)}") },
-    user = { l -> nav.navigate("user/${e(l)}") },
-    thread = { o, n, num -> nav.navigate("thread/${e(o)}/${e(n)}/$num") },
-    commit = { o, n, sha -> nav.navigate("commit/${e(o)}/${e(n)}/${e(sha)}") },
+    repo = { o, n -> go("repo/${e(o)}/${e(n)}") },
+    user = { l -> go("user/${e(l)}") },
+    thread = { o, n, num -> go("thread/${e(o)}/${e(n)}/$num") },
+    commit = { o, n, sha -> go("commit/${e(o)}/${e(n)}/${e(sha)}") },
     file = { o, n, path, ref ->
-        nav.navigate("file/${e(o)}/${e(n)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}")
+        go("file/${e(o)}/${e(n)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}")
     },
-    find = { o, n, ref -> nav.navigate("find/${e(o)}/${e(n)}?ref=${encodePathArg(ref.orEmpty())}") },
-    starred = { nav.navigate(STARRED) },
-    orgs = { nav.navigate(ORGS) },
-    settings = { nav.navigate(SETTINGS) },
-    stats = { nav.navigate(STATS) },
-    about = { nav.navigate(ABOUT) },
-    run = { o, n, id -> nav.navigate("run/${e(o)}/${e(n)}/$id") },
-    notifications = { nav.navigate(NOTIFICATIONS) },
-    inbox = { nav.navigate(INBOX) },
-    newRepo = { nav.navigate(NEW_REPO) },
-    repoSettings = { o, n -> nav.navigate("repo-settings/${e(o)}/${e(n)}") },
+    find = { o, n, ref -> go("find/${e(o)}/${e(n)}?ref=${encodePathArg(ref.orEmpty())}") },
+    starred = { go(STARRED) },
+    orgs = { go(ORGS) },
+    settings = { go(SETTINGS) },
+    stats = { go(STATS) },
+    about = { go(ABOUT) },
+    run = { o, n, id -> go("run/${e(o)}/${e(n)}/$id") },
+    notifications = { go(NOTIFICATIONS) },
+    inbox = { go(INBOX) },
+    newRepo = { go(NEW_REPO) },
+    repoSettings = { o, n -> go("repo-settings/${e(o)}/${e(n)}") },
     editor = { o, n, path, ref, dir ->
-        nav.navigate("editor/${e(o)}/${e(n)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}&dir=${encodePathArg(dir)}")
+        go("editor/${e(o)}/${e(n)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}&dir=${encodePathArg(dir)}")
     },
     upload = { o, n, ref, dir ->
-        nav.navigate("upload/${e(o)}/${e(n)}?ref=${encodePathArg(ref.orEmpty())}&dir=${encodePathArg(dir)}")
+        go("upload/${e(o)}/${e(n)}?ref=${encodePathArg(ref.orEmpty())}&dir=${encodePathArg(dir)}")
     },
-    newPull = { o, n, head -> nav.navigate("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head.orEmpty())}") },
-    editProfile = { nav.navigate(EDIT_PROFILE) },
-    gists = { nav.navigate(GISTS) },
-    gist = { id -> nav.navigate("gist/${e(id)}") },
-    newGist = { nav.navigate("gist-edit?id=") },
-    editGist = { id -> nav.navigate("gist-edit?id=${e(id)}") },
+    newPull = { o, n, head -> go("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head.orEmpty())}") },
+    editProfile = { go(EDIT_PROFILE) },
+    gists = { go(GISTS) },
+    gist = { id -> go("gist/${e(id)}") },
+    newGist = { go("gist-edit?id=") },
+    editGist = { id -> go("gist-edit?id=${e(id)}") },
     pullFromEditor = { o, n, head ->
         nav.popBackStack()
-        nav.navigate("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head)}")
+        go("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head)}")
     },
     threadFromEditor = { o, n, num ->
         nav.popBackStack()
-        nav.navigate("thread/${e(o)}/${e(n)}/$num")
+        go("thread/${e(o)}/${e(n)}/$num")
     },
     gistFromEditor = { id ->
         nav.popBackStack()
-        nav.navigate("gist/${e(id)}")
+        go("gist/${e(id)}")
     },
     replaceRepo = { o, n ->
         nav.popBackStack(REPO, inclusive = true)
-        nav.navigate("repo/${e(o)}/${e(n)}")
+        go("repo/${e(o)}/${e(n)}")
     },
     leaveRepo = { nav.popBackStack(REPO, inclusive = true) },
 )
+}
 
 @Composable
 fun GitPlayRoot(container: AppContainer) {
@@ -218,26 +230,26 @@ fun GitPlayRoot(container: AppContainer) {
     }
 
     val stringArg = { key: String -> navArgument(key) { type = NavType.StringType } }
-    // Short, decelerating moves (Material "emphasized"): the new screen glides in from a quarter of the width,
-    // the old one drifts back a little. Moving less of the screen is cheaper to draw, so it stays smooth.
+    // Short, decelerating moves (Material "emphasized"). Only the screen arriving or leaving fades; the one underneath
+    // just drifts, so it is a plain translation of a layer that already exists. Less alpha, less offscreen drawing, no stutter.
     val glide = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val enterMs = 300
-    val exitMs = 220
+    val moveMs = 280
+    val fadeMs = 150
 
     NavHost(
         nav,
         startDestination = startDestination,
         enterTransition = {
-            slideInHorizontally(tween(enterMs, easing = glide)) { it / 4 } + fadeIn(tween(enterMs - 60, easing = glide))
+            slideInHorizontally(tween(moveMs, easing = glide)) { it / 5 } + fadeIn(tween(fadeMs, easing = glide))
         },
         exitTransition = {
-            slideOutHorizontally(tween(enterMs, easing = glide)) { -it / 10 } + fadeOut(tween(exitMs, easing = glide))
+            slideOutHorizontally(tween(moveMs, easing = glide)) { -it / 12 }
         },
         popEnterTransition = {
-            slideInHorizontally(tween(enterMs, easing = glide)) { -it / 10 } + fadeIn(tween(enterMs - 60, easing = glide))
+            slideInHorizontally(tween(moveMs, easing = glide)) { -it / 12 }
         },
         popExitTransition = {
-            slideOutHorizontally(tween(exitMs + 40, easing = glide)) { it / 4 } + fadeOut(tween(exitMs, easing = glide))
+            slideOutHorizontally(tween(moveMs - 40, easing = glide)) { it / 5 } + fadeOut(tween(fadeMs, easing = glide))
         },
     ) {
         page(LOGIN) { LoginScreen(authVm) }

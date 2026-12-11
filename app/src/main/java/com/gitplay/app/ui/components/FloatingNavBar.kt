@@ -63,7 +63,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -114,6 +118,15 @@ fun FloatingNavBar(
     val pillColor = scheme.primary.copy(alpha = if (LocalBase.current.luminance() < 0.5f) 0.20f else 0.10f)
     val rim = glassRim()
 
+    val dark = LocalBase.current.luminance() < 0.5f
+    // Both the bar and the moving lens look through to the live content behind them.
+    val glassBackdrop: DrawScope.(Offset) -> Unit = remember(ambient, backdrop) {
+        { origin ->
+            ambient(origin)
+            if (backdrop != null) translate(-origin.x, -origin.y) { drawLayer(backdrop) }
+        }
+    }
+
     Box(
         modifier
             .fillMaxWidth()
@@ -128,15 +141,37 @@ fun FloatingNavBar(
                 .fillMaxWidth()
                 .height(BarHeight)
                 .shadow(
-                    elevation = 6.dp,
+                    elevation = 14.dp,
                     shape = BarShape,
-                    ambientColor = Color.Black.copy(alpha = 0.25f),
-                    spotColor = Color.Black.copy(alpha = 0.35f),
+                    ambientColor = Color.Black.copy(alpha = 0.18f),
+                    spotColor = Color.Black.copy(alpha = 0.32f),
                 )
-                .liquidGlass(BarShape, 32.dp, {
-                    ambient(it)
-                    if (backdrop != null) translate(-it.x, -it.y) { drawLayer(backdrop) }
-                }, blur = 10.dp)
+                .liquidGlass(BarShape, 32.dp, glassBackdrop, blur = 6.dp, tint = if (dark) 0.24f else 0.30f, exact = true)
+                .drawBehind {
+                    // Thickness of the glass: light catching the top edge, a soft shade pooling along the bottom edge.
+                    val r = CornerRadius(size.height / 2)
+                    val w = 1.5.dp.toPx()
+                    val inset = w / 2 + 0.5.dp.toPx()
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = if (dark) 0.55f else 0.95f),
+                            0.35f to Color.Transparent,
+                            0.7f to Color.Transparent,
+                            1f to (if (dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)),
+                        ),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = r,
+                        style = Stroke(w),
+                    )
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to (if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.05f)),
+                        ),
+                        cornerRadius = r,
+                    )
+                }
                 .padding(horizontal = 6.dp),
         ) {
             val total = constraints.maxWidth.toFloat()
@@ -155,16 +190,38 @@ fun FloatingNavBar(
                 launch { right.animateTo(newRight, if (goingRight) lead else trail) }
             }
 
-            // The highlight pill (drawn, so animating it never recomposes anything).
+            // The highlight is a lens of its own: it bends what is behind it, and the left and right edges
+            // still stretch and settle on different springs.
+            val insetPx = with(LocalDensity.current) { PillInset.toPx() }
+            val pillHeight = (constraints.maxHeight - insetPx * 2).coerceAtLeast(0f)
+            val pillShape = RoundedCornerShape(50)
             Box(
-                Modifier.matchParentSize().drawBehind {
-                    val top = PillInset.toPx()
-                    val h = size.height - top * 2
-                    val l = left.value
-                    val w = (right.value - l).coerceAtLeast(0f)
-                    drawRoundRect(pillColor, Offset(l, top), Size(w, h), CornerRadius(h / 2))
-                    drawRoundRect(rim, Offset(l, top), Size(w, h), CornerRadius(h / 2), style = Stroke(1.dp.toPx()))
-                },
+                Modifier
+                    .offset { IntOffset(left.value.roundToInt(), insetPx.roundToInt()) }
+                    .layout { measurable, _ ->
+                        val w = (right.value - left.value).coerceAtLeast(0f).roundToInt()
+                        val h = pillHeight.roundToInt()
+                        val placeable = measurable.measure(Constraints.fixed(w, h))
+                        layout(w, h) { placeable.place(0, 0) }
+                    }
+                    .liquidGlass(pillShape, 28.dp, glassBackdrop, blur = 2.dp, tint = if (dark) 0.16f else 0.22f, exact = true)
+                    .background(pillColor, pillShape)
+                    .drawBehind {
+                        // A bright bead along the top and a soft pool of light at the bottom, so it reads as raised glass.
+                        val r = CornerRadius(size.height / 2)
+                        val w = 1.5.dp.toPx()
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = if (dark) 0.6f else 0.95f),
+                                0.4f to Color.Transparent,
+                                1f to Color.White.copy(alpha = if (dark) 0.25f else 0.7f),
+                            ),
+                            topLeft = Offset(w / 2, w / 2),
+                            size = Size(size.width - w, size.height - w),
+                            cornerRadius = r,
+                            style = Stroke(w),
+                        )
+                    },
             )
 
             Row(Modifier.matchParentSize()) {

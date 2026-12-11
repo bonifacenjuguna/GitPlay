@@ -25,6 +25,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -235,7 +239,12 @@ private fun resolveImageUrl(src: String, rawBase: String?): String? {
  */
 @Composable
 fun MarkdownText(markdown: String, modifier: Modifier = Modifier, rawBase: String? = null) {
-    val blocks = remember(markdown) { parseMarkdown(markdown) }
+    // Small documents are parsed at once; a long README is parsed off the UI thread so opening it never stalls a frame.
+    val quick = remember(markdown) { if (markdown.length < 3_000) parseMarkdown(markdown) else null }
+    val parsed by produceState<List<MdBlock>?>(quick, markdown) {
+        value = quick ?: withContext(Dispatchers.Default) { parseMarkdown(markdown) }
+    }
+    val blocks = parsed ?: emptyList()
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val parent = LocalUriHandler.current

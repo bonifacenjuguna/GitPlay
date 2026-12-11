@@ -70,6 +70,7 @@ class UsageStats(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("gitplay_stats", Context.MODE_PRIVATE)
     private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "stats-io").apply { isDaemon = true } }
 
     private val days = HashMap<String, DayStats>()
     private val hours = HashMap<String, Int>()
@@ -168,7 +169,8 @@ class UsageStats(context: Context) {
     private fun queueSave() {
         if (saveQueued) return
         saveQueued = true
-        main.postDelayed({ flush() }, 5_000)
+        // Building and writing up to 120 days of JSON is not work for the UI thread; it would drop a frame every few seconds.
+        main.postDelayed({ io.execute { flush() } }, 5_000)
     }
 
     fun flush() {
