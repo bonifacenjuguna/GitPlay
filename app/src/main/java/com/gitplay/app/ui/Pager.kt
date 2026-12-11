@@ -36,6 +36,8 @@ class Pager<T>(
     val state: StateFlow<PageState<T>> = _state.asStateFlow()
     private var page = 1
     private var job: Job? = null
+    /** Bumped whenever the list is reloaded or reset, so a quiet refresh that was in flight can tell it is out of date. */
+    private var generation = 0
 
     /** Loads the first page the first time it's needed. */
     fun ensureLoaded() {
@@ -44,6 +46,7 @@ class Pager<T>(
     }
 
     fun refresh() {
+        generation++
         job?.cancel()
         page = 1
         _state.value = PageState(loading = true)
@@ -53,9 +56,37 @@ class Pager<T>(
     /** Pull to refresh: keeps what is on screen until the new first page arrives. */
     fun reload() {
         if (!_state.value.loaded) return refresh()
+        generation++
         job?.cancel()
         _state.update { it.copy(refreshing = true, loading = false, loadingMore = false, error = null) }
         launchFetch(reset = true)
+    }
+
+    /**
+     * Auto refresh: fetches the first page in the background and swaps it in only if something changed.
+     * No spinner, no flicker. It stays out of the way when the user has scrolled on to later pages,
+     * or while another load is running, and ignores failures (the list on screen is still right).
+     */
+    fun quietReload() {
+        val s = _state.value
+        if (!s.loaded || s.loading || s.refreshing || s.loadingMore || s.items.size > pageSize) return
+        val started = generation
+        scope.launch {
+            val (fresh, total) = try {
+                fetch(1)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                return@launch
+            }
+            _state.update { cur ->
+                when {
+                    started != generation || cur.loading || cur.refreshing || cur.loadingMore || cur.items.size > pageSize -> cur
+                    cur.items == fresh && (total == null || cur.total == total) -> cur
+                    else -> cur.copy(items = fresh, total = total ?: cur.total, endReached = fresh.size < pageSize, error = null)
+                }
+            }
+        }
     }
 
     fun loadMore() {
@@ -66,6 +97,7 @@ class Pager<T>(
     }
 
     fun reset() {
+        generation++
         job?.cancel()
         page = 1
         _state.value = PageState()

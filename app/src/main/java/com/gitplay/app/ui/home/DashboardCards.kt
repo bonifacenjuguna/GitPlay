@@ -1,5 +1,22 @@
 package com.gitplay.app.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import kotlinx.coroutines.delay
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
 import androidx.compose.runtime.remember
@@ -71,6 +88,32 @@ fun AttentionTiles(issues: Int?, pulls: Int?, reviews: Int?, open: (WorkKind, Wo
     }
 }
 
+/** A pulsing dot and "updated 12s ago": shows that Home is checking GitHub by itself. Hidden when auto refresh is off. */
+@Composable
+fun LiveStatus(updatedAt: Long, everySeconds: Int) {
+    if (everySeconds <= 0 || updatedAt == 0L) return
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(updatedAt) {
+        while (true) { now = System.currentTimeMillis(); delay(1000) }
+    }
+    val pulse = rememberInfiniteTransition(label = "live")
+    val glow by pulse.animateFloat(0.3f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot")
+    val ago = ((now - updatedAt) / 1000).coerceAtLeast(0)
+    val text = when {
+        ago < 5 -> "Live · just updated"
+        ago < 60 -> "Live · updated ${ago}s ago"
+        else -> "Live · updated ${ago / 60} min ago"
+    }
+    Row(
+        Modifier.padding(horizontal = ScreenPadding, vertical = 2.dp).padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(8.dp).alpha(glow).background(Teal, CircleShape))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun Tile(label: String, count: Int?, icon: Int, accent: Color, modifier: Modifier, onClick: () -> Unit) {
     val active = (count ?: 0) > 0
@@ -83,7 +126,14 @@ private fun Tile(label: String, count: Int?, icon: Int, accent: Color, modifier:
         Box(Modifier.size(34.dp).background(accent.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), null, Modifier.size(18.dp), tint = accent)
         }
-        Text(count?.toString() ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        // A new number slides in, so a change is easy to notice.
+        AnimatedContent(
+            targetState = count,
+            transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) },
+            label = "count",
+        ) { value ->
+            Text(value?.toString() ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }

@@ -107,6 +107,19 @@ class UserPrefs(context: Context) {
         _startTab.value = tab
     }
 
+    // ----- Auto refresh -----
+
+    /** How often Home, Work and an open issue or pull request quietly check for news. 0 turns it off. */
+    private val _autoRefreshSeconds = MutableStateFlow(
+        sp.getInt(KEY_AUTO_REFRESH, DEFAULT_AUTO_REFRESH).let { if (it == 0) 0 else it.coerceIn(MIN_AUTO_REFRESH, MAX_AUTO_REFRESH) }
+    )
+    val autoRefreshSeconds: StateFlow<Int> = _autoRefreshSeconds.asStateFlow()
+    fun setAutoRefreshSeconds(seconds: Int) {
+        val v = if (seconds <= 0) 0 else seconds.coerceIn(MIN_AUTO_REFRESH, MAX_AUTO_REFRESH)
+        sp.edit().putInt(KEY_AUTO_REFRESH, v).apply()
+        _autoRefreshSeconds.value = v
+    }
+
     // ----- Workflow notifications -----
 
     private val notifyLock = Any()
@@ -468,6 +481,11 @@ class UserPrefs(context: Context) {
         const val MAX_FONT_SIZE = 18f
         const val DEFAULT_FONT_SIZE = 12.5f
 
+        /** GitHub's search allows about 30 requests a minute, and Home asks three questions per check, so stay well under. */
+        const val MIN_AUTO_REFRESH = 10
+        const val MAX_AUTO_REFRESH = 600
+        const val DEFAULT_AUTO_REFRESH = 30
+
         private const val KEY_THEME = "theme"
         private const val KEY_FILE_ICONS = "file_icons"
         private const val KEY_DYNAMIC = "dynamic"
@@ -478,6 +496,7 @@ class UserPrefs(context: Context) {
         private const val KEY_FONT_SIZE = "font_size"
         private const val KEY_RENDER_MD = "render_md"
         private const val KEY_START = "start_tab"
+        private const val KEY_AUTO_REFRESH = "auto_refresh_seconds"
         private const val KEY_RECENTS = "recents"
         private const val KEY_SEARCHES = "searches"
         private const val KEY_PINNED = "pinned_repos"

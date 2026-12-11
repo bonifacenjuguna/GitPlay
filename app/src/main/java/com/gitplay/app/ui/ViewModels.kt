@@ -133,6 +133,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun consumeInstallPrompt() { _installPrompt.value = false }
     private var awaitingInstall = false
     private var job: Job? = null
+    private var quietJob: Job? = null
+    private var reposCheckedAt = 0L
+    private val _lastUpdated = MutableStateFlow(0L)
+    /** When Home last heard back from GitHub (wall-clock millis), so the screen can show that it is live. */
+    val lastUpdated: StateFlow<Long> = _lastUpdated.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -144,6 +149,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun reset() {
         job?.cancel()
+        quietJob?.cancel()
+        _lastUpdated.value = 0L
         _user.value = UiState.Loading
         _repos.value = ReposState()
         _library.value = LibraryFilters()
@@ -164,6 +171,36 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun refresh() = load(refresh = true)
+
+    /**
+     * Auto refresh for Home. Re-asks only the three counters (issues, pull requests, reviews) every time.
+     * The repository list is bigger, so it is re-fetched at most once a minute, unless [reposNow] is set
+     * (the Repositories tab). Nothing shows a spinner, a failed check keeps what is on screen,
+     * and unchanged answers do not redraw anything.
+     */
+    fun refreshQuietly(reposNow: Boolean = false) {
+        if (job?.isActive == true || quietJob?.isActive == true) return
+        if (_user.value !is UiState.Success) return
+        quietJob = viewModelScope.launch {
+            val assigned = async { safeCall { gitHub.searchIssues("is:issue is:open assignee:@me archived:false", 1, 1).second } }
+            val pulls = async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
+            val reviews = async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
+            val now = System.currentTimeMillis()
+            val reposCall = if (reposNow || now - reposCheckedAt >= QUIET_REPOS_EVERY_MS) async { safeCall { gitHub.allRepos() } } else null
+
+            val before = _counts.value
+            val a = assigned.await().getOrNull()
+            val p = pulls.await().getOrNull()
+            val r = reviews.await().getOrNull()
+            _counts.value = WorkCounts(assigned = a ?: before.assigned, pulls = p ?: before.pulls, reviews = r ?: before.reviews)
+
+            reposCall?.await()?.getOrNull()?.let { list ->
+                reposCheckedAt = now
+                _repos.update { if (it.repos == list) it else it.copy(repos = list, loading = false, error = null) }
+            }
+            if (a != null || p != null || r != null) _lastUpdated.value = System.currentTimeMillis()
+        }
+    }
 
     /** Used by the repository quick menu: is [owner]/[name] starred by the signed-in user? null if unknown. */
     fun loadStarred(owner: String, name: String, onResult: (Boolean?) -> Unit) {
@@ -208,6 +245,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 pulls = pullsCall.await().getOrNull(),
                 reviews = reviewCall.await().getOrNull(),
             )
+            reposCheckedAt = System.currentTimeMillis()
+            _lastUpdated.value = reposCheckedAt
         }
     }
 
@@ -223,6 +262,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         com.gitplay.app.notify.RunWatcher.sync(container.appContext) // cancels polling and clears the tray
     }
 }
+
+private const val QUIET_REPOS_EVERY_MS = 60_000L
 
 // ---------- Explore (search GitHub) ----------
 
@@ -369,6 +410,9 @@ class WorkViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun ensureLoaded() = items.ensureLoaded()
+
+    /** Auto refresh: swap in a fresh first page of the open list, only if it changed. */
+    fun refreshQuietly() = items.quietReload()
 
     fun setKind(kind: WorkKind) {
         _filters.update {

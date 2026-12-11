@@ -337,7 +337,8 @@ fun GitPlayRoot(container: AppContainer) {
             val vm: ThreadViewModel = viewModel(
                 factory = viewModelFactory { initializer { container.stats.view("thread", "$owner/$name"); ThreadViewModel(container.gitHub, owner, name, number) } }
             )
-            ThreadScreen(vm = vm, owner = owner, name = name, me = me, actions = actions)
+            val every by container.prefs.autoRefreshSeconds.collectAsStateWithLifecycle()
+            ThreadScreen(vm = vm, owner = owner, name = name, me = me, actions = actions, autoRefreshSeconds = every)
         }
 
         page(COMMIT, arguments = listOf(stringArg("owner"), stringArg("name"), stringArg("sha"))) { entry ->

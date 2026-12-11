@@ -651,6 +651,20 @@ class ThreadViewModel(
         }
     }
 
+    /** Auto refresh: re-read the thread and its newest comments without showing a spinner. Failures are ignored. */
+    fun refreshQuietly() {
+        if (_busy.value || _sending.value) return
+        viewModelScope.launch {
+            val fresh = safeCall { gitHub.issue(owner, name, number) }.getOrNull() ?: return@launch
+            if ((_issue.value as? UiState.Success)?.data != fresh) _issue.value = UiState.Success(fresh)
+            if (fresh.isPull) {
+                safeCall { gitHub.pull(owner, name, number) }.getOrNull()?.let { if (_pull.value != it) _pull.value = it }
+                safeCall { gitHub.reviews(owner, name, number) }.getOrNull()?.let { if (_reviews.value != it) _reviews.value = it }
+            }
+            comments.quietReload()
+        }
+    }
+
     private suspend fun loadPull() {
         _pull.value = safeCall { gitHub.pull(owner, name, number) }.getOrNull()
         _reviews.value = safeCall { gitHub.reviews(owner, name, number) }.getOrDefault(emptyList())

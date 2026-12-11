@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.IntOffset
+import com.gitplay.app.ui.components.AutoRefresh
 import com.gitplay.app.ui.components.liquidGlass
 import com.gitplay.app.ui.components.rememberAmbient
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,6 +129,17 @@ fun HomeShell(
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { main.onAppResumed() }
+    // Auto refresh: only what changes while you watch (counters, repositories, the open Work list).
+    // Explore is public trending, so it is left alone. Seconds are set in Settings.
+    val autoSeconds by prefs.autoRefreshSeconds.collectAsStateWithLifecycle()
+    AutoRefresh(autoSeconds, key = tabIndex) {
+        when (Tab.entries[tabIndex]) {
+            Tab.HOME -> main.refreshQuietly()
+            Tab.REPOS -> main.refreshQuietly(reposNow = true)
+            Tab.WORK -> { main.refreshQuietly(); work.refreshQuietly() }
+            Tab.EXPLORE -> Unit
+        }
+    }
     // Leave the drawer open when an item is chosen. The drawer's state survives navigation, so pressing back
     // from Starred / Organizations / Settings / a profile lands on the menu exactly as you left it.
     val fromMenu: (() -> Unit) -> Unit = { action -> action() }

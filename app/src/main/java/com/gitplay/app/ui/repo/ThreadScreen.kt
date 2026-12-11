@@ -32,7 +32,7 @@ import com.gitplay.app.data.model.GhReview
 
 /** An issue or pull request: description, conversation, and (for pull requests) the changed files. */
 @Composable
-fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, actions: Actions) {
+fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, actions: Actions, autoRefreshSeconds: Int = 0) {
     val issueState by vm.issue.collectAsStateWithLifecycle()
     val pull by vm.pull.collectAsStateWithLifecycle()
     val comments by vm.comments.state.collectAsStateWithLifecycle()
@@ -52,6 +52,8 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(tab) { if (tab == 1) vm.files.ensureLoaded() }
+    // New comments, reviews and status changes appear on their own while this screen is open. A draft is never touched.
+    AutoRefresh(autoRefreshSeconds) { vm.refreshQuietly() }
 
     val issue = (issueState as? UiState.Success)?.data
     val isPull = issue?.isPull == true

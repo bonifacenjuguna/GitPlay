@@ -9,6 +9,8 @@ import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -60,6 +62,7 @@ fun SettingsScreen(
     val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
     val renderMd by prefs.renderMarkdown.collectAsStateWithLifecycle()
     val startTab by prefs.startTab.collectAsStateWithLifecycle()
+    val autoRefresh by prefs.autoRefreshSeconds.collectAsStateWithLifecycle()
     val recents by prefs.recents.collectAsStateWithLifecycle()
     val searches by prefs.searches.collectAsStateWithLifecycle()
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
@@ -70,6 +73,7 @@ fun SettingsScreen(
     gate.Dialogs()
     var confirmSignOut by remember { mutableStateOf(false) }
     var pickStart by remember { mutableStateOf(false) }
+    var pickRefresh by remember { mutableStateOf(false) }
     val user = (userState as? UiState.Success)?.data
 
     Scaffold(
@@ -174,6 +178,11 @@ fun SettingsScreen(
 
             Section("General")
             ClickRow("Start screen", startTab.label) { pickStart = true }
+            ClickRow(
+                "Auto refresh",
+                (if (autoRefresh <= 0) "Off" else "Every ${refreshLabel(autoRefresh)}") +
+                    ". Updates issues, pull requests and reviews while the app is open",
+            ) { pickRefresh = true }
 
             Section("Notifications")
             SwitchRow(
@@ -247,6 +256,46 @@ fun SettingsScreen(
         )
     }
 
+    if (pickRefresh) {
+        val presets = listOf(0, 15, 30, 60, 120, 300)
+        var custom by remember { mutableStateOf(if (autoRefresh in presets) "" else autoRefresh.toString()) }
+        val customValue = custom.toIntOrNull()
+        val customValid = customValue != null && customValue in UserPrefs.MIN_AUTO_REFRESH..UserPrefs.MAX_AUTO_REFRESH
+        AlertDialog(
+            onDismissRequest = { pickRefresh = false },
+            title = { Text("Auto refresh") },
+            text = {
+                Column {
+                    presets.forEach { seconds ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { prefs.setAutoRefreshSeconds(seconds); pickRefresh = false }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = autoRefresh == seconds, onClick = { prefs.setAutoRefreshSeconds(seconds); pickRefresh = false })
+                            Text(if (seconds == 0) "Off" else "Every ${refreshLabel(seconds)}")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = custom,
+                        onValueChange = { custom = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Custom, in seconds") },
+                        supportingText = { Text("${UserPrefs.MIN_AUTO_REFRESH} to ${UserPrefs.MAX_AUTO_REFRESH}. Lower is faster but uses more of GitHub's request limit.") },
+                        isError = custom.isNotEmpty() && !customValid,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = custom.isEmpty() || customValid,
+                    onClick = { if (customValid) prefs.setAutoRefreshSeconds(customValue!!); pickRefresh = false },
+                ) { Text(if (custom.isEmpty()) "Close" else "Save") }
+            },
+        )
+    }
+
     if (pickStart) {
         AlertDialog(
             onDismissRequest = { pickStart = false },
@@ -302,3 +351,6 @@ internal fun ClickRow(title: String, subtitle: String?, trailingIcon: Int? = nul
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
     )
 }
+
+private fun refreshLabel(seconds: Int) =
+    if (seconds >= 60 && seconds % 60 == 0) "${seconds / 60} min" else "$seconds seconds"
