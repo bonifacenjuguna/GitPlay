@@ -26,7 +26,6 @@ import com.gitplay.app.data.StartTab
 import com.gitplay.app.data.ThemeMode
 import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
-import com.gitplay.app.data.model.GhRate
 import com.gitplay.app.ui.MainViewModel
 import com.gitplay.app.ui.SettingsViewModel
 import com.gitplay.app.ui.components.*
@@ -60,10 +59,8 @@ fun SettingsScreen(
     val startTab by prefs.startTab.collectAsStateWithLifecycle()
     val recents by prefs.recents.collectAsStateWithLifecycle()
     val searches by prefs.searches.collectAsStateWithLifecycle()
-    val rate by vm.rate.collectAsStateWithLifecycle()
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
     val notifyOn by prefs.notificationsEnabled.collectAsStateWithLifecycle()
-    val watchRequests by prefs.watchRequests.collectAsStateWithLifecycle()
     val gate = rememberNotificationGate(prefs)
     var blocked by remember { mutableStateOf(!RunNotifier.canPost(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { blocked = !RunNotifier.canPost(context) }
@@ -197,19 +194,6 @@ fun SettingsScreen(
                 uriHandler.openUri("https://github.com/settings/profile")
             }
 
-            Section("Usage")
-            RateCard(rate, onRefresh = vm::loadRate)
-            val checks = remember(watchRequests) { watchRequests.count { it > System.currentTimeMillis() - 3_600_000L } }
-            if (checks > 0) {
-                Text(
-                    "Run watching made $checks check${if (checks == 1) "" else "s"} in the last hour. " +
-                        "Checks that find nothing new don’t use your quota.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp),
-                )
-            }
-
             Section("Data & privacy")
             ClickRow("Clear recently viewed", if (recents.isEmpty()) "Nothing to clear" else "${recents.size} repositories") {
                 prefs.clearRecents()
@@ -301,44 +285,4 @@ internal fun ClickRow(title: String, subtitle: String?, trailingIcon: Int? = nul
         },
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
     )
-}
-
-@Composable
-private fun RateCard(state: UiState<com.gitplay.app.data.model.GhRateLimit>, onRefresh: () -> Unit) {
-    Surface(
-        modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = androidx.compose.ui.graphics.Color.Transparent,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            when (state) {
-                UiState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                is UiState.Error -> {
-                    Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = onRefresh) { Text("Try again") }
-                }
-                is UiState.Success -> {
-                    RateRow("GitHub API", state.data.resources.core)
-                    RateRow("Search", state.data.resources.search)
-                    TextButton(onClick = onRefresh) { Text("Refresh") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RateRow(label: String, rate: GhRate) {
-    val remaining = rate.remaining.coerceAtLeast(0)
-    val fraction = if (rate.limit > 0) remaining.toFloat() / rate.limit else 0f
-    val minutes = ((rate.reset * 1000 - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
-            Text("$remaining / ${rate.limit} left", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-        }
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-        Text("Resets in $minutes min", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }

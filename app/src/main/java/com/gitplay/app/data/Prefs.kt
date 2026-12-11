@@ -396,6 +396,17 @@ class UserPrefs(context: Context) {
         sp.edit().remove(KEY_RECENTS).apply()
     }
 
+    private val _pinned = MutableStateFlow(readList(KEY_PINNED))
+    /** Repositories pinned to the top of the list (lower-case "owner/name"), in the order they were pinned. */
+    val pinned: StateFlow<List<String>> = _pinned.asStateFlow()
+
+    fun togglePin(fullName: String) {
+        val key = fullName.lowercase()
+        val next = if (key in _pinned.value) _pinned.value - key else _pinned.value + key
+        _pinned.value = next
+        writeList(KEY_PINNED, next)
+    }
+
     private val _searches = MutableStateFlow(readList(KEY_SEARCHES))
     val searches: StateFlow<List<String>> = _searches.asStateFlow()
 
@@ -422,6 +433,8 @@ class UserPrefs(context: Context) {
     fun clearPersonal() {
         clearRecents()
         clearSearches()
+        _pinned.value = emptyList()
+        sp.edit().remove(KEY_PINNED).apply()
         clearWatching()
         sp.edit().remove(KEY_INSTALL_PROMPTED).apply() // the next sign-in asks for repository access again
     }
@@ -454,6 +467,7 @@ class UserPrefs(context: Context) {
         private const val KEY_START = "start_tab"
         private const val KEY_RECENTS = "recents"
         private const val KEY_SEARCHES = "searches"
+        private const val KEY_PINNED = "pinned_repos"
         private const val KEY_NOTIFY = "notify"
         private const val KEY_WATCHED = "watched_runs"
         private const val KEY_NOTIFY_REPOS = "notify_repos"

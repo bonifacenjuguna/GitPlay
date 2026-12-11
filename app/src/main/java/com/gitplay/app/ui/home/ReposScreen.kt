@@ -62,7 +62,11 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit, onManag
     val state by vm.repos.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     val filters by vm.library.collectAsStateWithLifecycle()
-    val visible = remember(state.repos, filters) { state.repos.applyLibrary(filters) }
+    val pinned by vm.prefs.pinned.collectAsStateWithLifecycle()
+    val visible = remember(state.repos, filters, pinned) { state.repos.applyLibrary(filters, pinned) }
+    var quickRepo by remember { mutableStateOf<com.gitplay.app.data.model.GhRepo?>(null) }
+    val watch = com.gitplay.app.ui.notify.rememberWatchController(vm.prefs)
+    watch.gate.Dialogs()
     val languages = remember(state.repos) {
         state.repos.mapNotNull { it.language }.groupingBy { it }.eachCount().entries
             .sortedByDescending { it.value }.map { it.key }
@@ -161,10 +165,18 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit, onManag
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     items(visible, key = { it.id }) { repo ->
-                        RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
+                        RepoCard(
+                            repo,
+                            onClick = { actions.repo(repo.owner.login, repo.name) },
+                            onLongClick = { quickRepo = repo },
+                            pinned = repo.fullName.lowercase() in pinned,
+                        )
                     }
                 }
             }
         }
+    }
+    quickRepo?.let { r ->
+        RepoQuickSheet(repo = r, vm = vm, actions = actions, watch = watch, onDismiss = { quickRepo = null })
     }
 }

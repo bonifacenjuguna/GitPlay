@@ -49,6 +49,8 @@ import com.gitplay.app.ui.gists.GistEditorScreen
 import com.gitplay.app.ui.gists.GistScreen
 import com.gitplay.app.ui.gists.GistsScreen
 import com.gitplay.app.ui.settings.SettingsScreen
+import com.gitplay.app.ui.stats.StatisticsScreen
+import com.gitplay.app.ui.stats.StatsViewModel
 import com.gitplay.app.ui.user.OrgsScreen
 import com.gitplay.app.ui.user.StarredScreen
 import com.gitplay.app.ui.user.UserScreen
@@ -61,6 +63,7 @@ private const val USER = "user/{login}"
 private const val STARRED = "starred"
 private const val ORGS = "orgs"
 private const val SETTINGS = "settings"
+private const val STATS = "statistics"
 private const val THREAD = "thread/{owner}/{name}/{number}"
 private const val COMMIT = "commit/{owner}/{name}/{sha}"
 private const val RUN = "run/{owner}/{name}/{runId}"
@@ -91,6 +94,7 @@ class Actions(
     val starred: () -> Unit,
     val orgs: () -> Unit,
     val settings: () -> Unit,
+    val stats: () -> Unit,
     val run: (owner: String, name: String, runId: Long) -> Unit,
     val notifications: () -> Unit,
     val inbox: () -> Unit,
@@ -130,6 +134,7 @@ private fun actionsFor(nav: NavHostController) = Actions(
     starred = { nav.navigate(STARRED) },
     orgs = { nav.navigate(ORGS) },
     settings = { nav.navigate(SETTINGS) },
+    stats = { nav.navigate(STATS) },
     run = { o, n, id -> nav.navigate("run/${e(o)}/${e(n)}/$id") },
     notifications = { nav.navigate(NOTIFICATIONS) },
     inbox = { nav.navigate(INBOX) },
@@ -231,7 +236,7 @@ fun GitPlayRoot(container: AppContainer) {
             val owner = entry.arguments?.getString("owner").orEmpty()
             val name = entry.arguments?.getString("name").orEmpty()
             val vm: RepoDetailViewModel = viewModel(
-                factory = viewModelFactory { initializer { RepoDetailViewModel(container.gitHub, container.prefs, owner, name) } }
+                factory = viewModelFactory { initializer { container.stats.view("repo", "$owner/$name"); RepoDetailViewModel(container.gitHub, container.prefs, owner, name) } }
             )
             RepoDetailScreen(vm = vm, actions = actions, prefs = container.prefs)
         }
@@ -250,7 +255,7 @@ fun GitPlayRoot(container: AppContainer) {
             val path = decodePathArg(entry.arguments?.getString("path").orEmpty())
             val ref = decodePathArg(entry.arguments?.getString("ref").orEmpty()).ifEmpty { null }
             val vm: FileViewModel = viewModel(
-                factory = viewModelFactory { initializer { FileViewModel(container.gitHub, owner, name, path, ref) } }
+                factory = viewModelFactory { initializer { container.stats.view("file", "$owner/$name"); FileViewModel(container.gitHub, owner, name, path, ref) } }
             )
             FileViewerScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
@@ -259,7 +264,7 @@ fun GitPlayRoot(container: AppContainer) {
             val login = entry.arguments?.getString("login").orEmpty()
             val vm: UserViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { UserViewModel(container.gitHub, login, isMe = login.equals(me, ignoreCase = true)) }
+                    initializer { container.stats.view("user"); UserViewModel(container.gitHub, login, isMe = login.equals(me, ignoreCase = true)) }
                 }
             )
             val mainRepos by mainVm.repos.collectAsStateWithLifecycle()
@@ -281,6 +286,11 @@ fun GitPlayRoot(container: AppContainer) {
             SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user, onOpenNotifications = actions.notifications)
         }
 
+        page(STATS) {
+            val vm: StatsViewModel = viewModel(factory = viewModelFactory { initializer { StatsViewModel(container) } })
+            StatisticsScreen(vm = vm, actions = actions)
+        }
+
         page(INBOX) {
             val vm: InboxViewModel = viewModel(factory = viewModelFactory { initializer { InboxViewModel(container) } })
             InboxScreen(vm = vm, prefs = container.prefs, actions = actions)
@@ -298,7 +308,7 @@ fun GitPlayRoot(container: AppContainer) {
             val name = entry.arguments?.getString("name").orEmpty()
             val runId = entry.arguments?.getLong("runId") ?: 0L
             val vm: RunViewModel = viewModel(
-                factory = viewModelFactory { initializer { RunViewModel(container.gitHub, owner, name, runId) } }
+                factory = viewModelFactory { initializer { container.stats.view("run", "$owner/$name"); RunViewModel(container.gitHub, owner, name, runId) } }
             )
             val watch = rememberWatchController(container.prefs)
             watch.gate.Dialogs()
@@ -313,7 +323,7 @@ fun GitPlayRoot(container: AppContainer) {
             val name = entry.arguments?.getString("name").orEmpty()
             val number = entry.arguments?.getInt("number") ?: 0
             val vm: ThreadViewModel = viewModel(
-                factory = viewModelFactory { initializer { ThreadViewModel(container.gitHub, owner, name, number) } }
+                factory = viewModelFactory { initializer { container.stats.view("thread", "$owner/$name"); ThreadViewModel(container.gitHub, owner, name, number) } }
             )
             ThreadScreen(vm = vm, owner = owner, name = name, me = me, actions = actions)
         }
@@ -323,7 +333,7 @@ fun GitPlayRoot(container: AppContainer) {
             val name = entry.arguments?.getString("name").orEmpty()
             val sha = entry.arguments?.getString("sha").orEmpty()
             val vm: CommitViewModel = viewModel(
-                factory = viewModelFactory { initializer { CommitViewModel(container.gitHub, owner, name, sha) } }
+                factory = viewModelFactory { initializer { container.stats.view("commit", "$owner/$name"); CommitViewModel(container.gitHub, owner, name, sha) } }
             )
             CommitScreen(vm = vm, owner = owner, name = name, actions = actions)
         }
@@ -407,7 +417,7 @@ fun GitPlayRoot(container: AppContainer) {
 
         page(GIST, arguments = listOf(stringArg("id"))) { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
-            val vm: GistViewModel = viewModel(factory = viewModelFactory { initializer { GistViewModel(container.gitHub, id) } })
+            val vm: GistViewModel = viewModel(factory = viewModelFactory { initializer { container.stats.view("gist"); GistViewModel(container.gitHub, id) } })
             GistScreen(vm = vm, actions = actions)
         }
 

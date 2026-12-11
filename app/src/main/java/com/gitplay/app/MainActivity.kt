@@ -48,6 +48,12 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // The user may have allowed notifications (or signed in) while we were away.
         RunWatcher.sync(applicationContext)
+        (application as GitPlayApp).container.stats.sessionStart()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as GitPlayApp).container.stats.sessionEnd()
     }
 
     override fun onNewIntent(intent: Intent) {

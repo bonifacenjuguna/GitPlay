@@ -8,6 +8,8 @@ import com.gitplay.app.data.DeepLink
 import com.gitplay.app.data.GitHubApi
 import com.gitplay.app.data.GitHubOAuthApi
 import com.gitplay.app.data.GitHubRepository
+import com.gitplay.app.data.StatsInterceptor
+import com.gitplay.app.data.UsageStats
 import com.gitplay.app.data.TokenStore
 import com.gitplay.app.data.UserPrefs
 import com.gitplay.app.notify.RunNotifier
@@ -39,6 +41,9 @@ class AppContainer(context: Context) {
     val tokenStore = TokenStore(context)
     val prefs = UserPrefs(context)
 
+    /** Local, on-device usage statistics for the Statistics screen. */
+    val stats = UsageStats(context)
+
     /** Set when a github.com link is opened with GitPlay; consumed by the navigation host. */
     val pendingLink = MutableStateFlow<DeepLink?>(null)
 
@@ -54,6 +59,7 @@ class AppContainer(context: Context) {
 
     private val apiClient = OkHttpClient.Builder()
         .cache(httpCache)
+        .addInterceptor(StatsInterceptor(stats))
         .addInterceptor(AuthInterceptor(tokenStore))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)

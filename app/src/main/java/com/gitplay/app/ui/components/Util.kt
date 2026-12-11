@@ -52,6 +52,8 @@ object Ic {
     val HomeOutline = R.drawable.ic_home_outline
     val BellOutline = R.drawable.ic_bell_outline
     val BellFilled = R.drawable.ic_bell_filled
+    val Pin = R.drawable.ic_pin
+    val Stats = R.drawable.ic_stats
 }
 
 fun relativeTime(iso: String?): String {

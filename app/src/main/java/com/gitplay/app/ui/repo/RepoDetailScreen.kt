@@ -36,7 +36,7 @@ import com.gitplay.app.ui.RepoDetailViewModel
 import com.gitplay.app.ui.components.*
 
 private enum class RepoTab(val label: String) {
-    CODE("Code"), README("README"), ISSUES("Issues"), PULLS("Pull requests"),
+    README("README"), CODE("Code"), ISSUES("Issues"), PULLS("Pull requests"),
     COMMITS("Commits"), RELEASES("Releases"), ACTIONS("Actions"),
 }
 

@@ -154,6 +154,7 @@ fun HomeShell(
                     DrawerItem("Gists", painterResource(Ic.Code)) { fromMenu(actions.gists) }
                     DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
                     DrawerItem("Notifications", painterResource(Ic.BellOutline)) { fromMenu(actions.notifications) }
+                    DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
                     DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
                     HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
                     DrawerItem("Repository access", painterResource(Ic.OpenNew)) {

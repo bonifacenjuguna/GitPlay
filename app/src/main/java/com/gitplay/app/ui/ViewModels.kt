@@ -42,7 +42,7 @@ data class LibraryFilters(
     val language: String? = null,
 )
 
-fun List<GhRepo>.applyLibrary(f: LibraryFilters): List<GhRepo> {
+fun List<GhRepo>.applyLibrary(f: LibraryFilters, pinned: List<String> = emptyList()): List<GhRepo> {
     val q = f.query.trim()
     val filtered = filter { repo ->
         val passesFilter = when (f.filter) {
@@ -60,11 +60,15 @@ fun List<GhRepo>.applyLibrary(f: LibraryFilters): List<GhRepo> {
             repo.language.equals(q, ignoreCase = true) ||
             repo.topics.any { it.contains(q, ignoreCase = true) })
     }
-    return when (f.sort) {
+    val sorted = when (f.sort) {
         RepoSort.UPDATED -> filtered.sortedByDescending { it.updatedAt ?: "" }
         RepoSort.NAME -> filtered.sortedBy { it.name.lowercase() }
         RepoSort.STARS -> filtered.sortedByDescending { it.stars }
     }
+    if (pinned.isEmpty()) return sorted
+    // Pinned repositories float to the top (in the order they were pinned); everything else keeps the chosen sort.
+    val (top, rest) = sorted.partition { it.fullName.lowercase() in pinned }
+    return top.sortedBy { pinned.indexOf(it.fullName.lowercase()) } + rest
 }
 
 // ---------- Main (account + repositories + work counters) ----------
@@ -160,6 +164,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun refresh() = load(refresh = true)
+
+    /** Used by the repository quick menu: is [owner]/[name] starred by the signed-in user? null if unknown. */
+    fun loadStarred(owner: String, name: String, onResult: (Boolean?) -> Unit) {
+        viewModelScope.launch { onResult(safeCall { gitHub.isStarred(owner, name) }.getOrNull()) }
+    }
+
+    fun setStarred(owner: String, name: String, star: Boolean, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(safeCall { gitHub.setStarred(owner, name, star) }.isSuccess) }
+    }
 
     fun load(refresh: Boolean) {
         job?.cancel()
@@ -443,24 +456,11 @@ class AuthViewModel(private val auth: AuthRepository) : ViewModel() {
 // ---------- Settings ----------
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
-    private val _rate = MutableStateFlow<UiState<GhRateLimit>>(UiState.Loading)
-    val rate: StateFlow<UiState<GhRateLimit>> = _rate.asStateFlow()
     private val _cacheBytes = MutableStateFlow(0L)
     val cacheBytes: StateFlow<Long> = _cacheBytes.asStateFlow()
 
     init {
-        loadRate()
         refreshCache()
-    }
-
-    fun loadRate() {
-        viewModelScope.launch {
-            _rate.value = UiState.Loading
-            _rate.value = safeCall { container.gitHub.rateLimit() }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
-            )
-        }
     }
 
     fun refreshCache() {

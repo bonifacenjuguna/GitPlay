@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.filled.Lock
@@ -359,15 +360,21 @@ private val CardBorder
     @Composable get() = BorderStroke(1.dp, glassRim())
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun RepoCard(
     repo: GhRepo,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     showOwner: Boolean = false,
+    /** Long press. When set, the row shows the quick menu instead of doing nothing. */
+    onLongClick: (() -> Unit)? = null,
+    pinned: Boolean = false,
 ) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().rowRule(),
+        modifier = modifier.fillMaxWidth().rowRule().quickClickable(onClick, onLongClick?.let { go ->
+            { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
+        }),
         shape = RectangleShape,
         color = Color.Transparent,
     ) {
@@ -384,6 +391,10 @@ fun RepoCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
+                )
+                if (pinned) Icon(
+                    painterResource(Ic.Pin), "Pinned", Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (repo.isPrivate) PrivateMark()
                 if (repo.archived) Tag("ARCHIVED")
@@ -402,6 +413,10 @@ fun RepoCard(
         }
     }
 }
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.quickClickable(onClick: () -> Unit, onLongClick: (() -> Unit)?): Modifier =
+    this.then(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick))
 
 /** Compact card used in horizontal carousels (recently viewed). */
 @Composable
