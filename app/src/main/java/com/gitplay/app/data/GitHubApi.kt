@@ -9,6 +9,7 @@ import com.gitplay.app.data.model.GhComment
 import com.gitplay.app.data.model.GhCommit
 import com.gitplay.app.data.model.GhCommitFull
 import com.gitplay.app.data.model.GhContent
+import com.gitplay.app.data.model.GhLicenseTemplate
 import com.gitplay.app.data.model.GhContributor
 import com.gitplay.app.data.model.GhFileChange
 import com.gitplay.app.data.model.GhInstallations
