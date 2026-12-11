@@ -6,6 +6,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -26,9 +27,54 @@ private val preRegex = Regex("""<pre\b[^>]*>(.*?)</pre>""", RegexOption.DOT_MATC
 
 private fun Color.css() = "#%06X".format(toArgb() and 0xFFFFFF)
 
-/** Shows the HTML GitHub itself rendered for the README, styled to sit on the app's glass background. */
+private val mermaidBlock = Regex(
+    """(<section\b[^>]*data-type="mermaid"[^>]*>.*?</section>)|(<pre\b[^>]*lang="mermaid"[^>]*>.*?</pre>)""",
+    RegexOption.DOT_MATCHES_ALL,
+)
+private val mermaidPre = Regex("""<pre\b[^>]*lang="mermaid"[^>]*>(.*?)</pre>""", RegexOption.DOT_MATCHES_ALL)
+
+private sealed interface ReadmePart {
+    data class Html(val html: String) : ReadmePart
+    data class Diagram(val source: String) : ReadmePart
+}
+
+private fun String.htmlToText() = replace(Regex("<[^>]+>"), "")
+    .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").trim()
+
+/** GitHub marks Mermaid blocks for its own scripts to draw; split them out so the app can draw them. */
+private fun splitMermaid(html: String): List<ReadmePart> {
+    val parts = mutableListOf<ReadmePart>()
+    var last = 0
+    for (m in mermaidBlock.findAll(html)) {
+        val source = mermaidPre.find(m.value)?.groupValues?.get(1)?.htmlToText()?.takeIf { it.isNotBlank() } ?: continue
+        if (m.range.first > last) parts += ReadmePart.Html(html.substring(last, m.range.first))
+        parts += ReadmePart.Diagram(source)
+        last = m.range.last + 1
+    }
+    if (last < html.length) parts += ReadmePart.Html(html.substring(last))
+    return parts
+}
+
+/** Shows the README: GitHub's HTML in a script-free page, with any Mermaid diagrams drawn in their own sandboxed view. */
 @Composable
 fun ReadmeWebView(html: String, owner: String, repo: String, ref: String) {
+    val parts = remember(html) { splitMermaid(html) }
+    if (parts.none { it is ReadmePart.Diagram }) {
+        ReadmeHtml(html, owner, repo, ref)
+        return
+    }
+    Column(Modifier.fillMaxWidth()) {
+        parts.forEach { part ->
+            when (part) {
+                is ReadmePart.Html -> if (part.html.isNotBlank()) ReadmeHtml(part.html, owner, repo, ref)
+                is ReadmePart.Diagram -> MermaidDiagram(part.source)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadmeHtml(html: String, owner: String, repo: String, ref: String) {
     val context = LocalContext.current
     val openUri = rememberUpdatedState(LocalUriHandler.current)
     val colors = MaterialTheme.colorScheme
