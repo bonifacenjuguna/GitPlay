@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,7 +54,6 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val userState by main.user.collectAsStateWithLifecycle()
     val theme by prefs.themeMode.collectAsStateWithLifecycle()
     val dynamic by prefs.dynamicColor.collectAsStateWithLifecycle()
     val pureBlack by prefs.pureBlack.collectAsStateWithLifecycle()
@@ -71,10 +72,8 @@ fun SettingsScreen(
     var blocked by remember { mutableStateOf(!RunNotifier.canPost(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { blocked = !RunNotifier.canPost(context) }
     gate.Dialogs()
-    var confirmSignOut by remember { mutableStateOf(false) }
     var pickStart by remember { mutableStateOf(false) }
     var pickRefresh by remember { mutableStateOf(false) }
-    val user = (userState as? UiState.Success)?.data
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -83,177 +82,196 @@ fun SettingsScreen(
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
         ) {
-            // Account
-            if (user != null) {
-                Surface(
-                    onClick = { onOpenProfile(user.login) },
-                    modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth(),
-                    shape = androidx.compose.ui.graphics.RectangleShape,
-                    color = androidx.compose.ui.graphics.Color.Transparent,
-                ) {
-                    Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Avatar(user.avatarUrl, 52.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(user.name ?: user.login, style = MaterialTheme.typography.titleMedium)
-                            Text("Signed in as @${user.login}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup("Appearance") {
+                row {
+                    ChoiceBlock("Theme") {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            ThemeMode.entries.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = theme == mode,
+                                    onClick = { prefs.setThemeMode(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
+                                    label = { Text(mode.label) },
+                                )
+                            }
                         }
-                        TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") }
+                    }
+                }
+                row {
+                    SwitchSetting(
+                        "Material You colors",
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Use your wallpaper’s colors instead of the neutral GitPlay palette"
+                        else "Requires Android 12 or newer",
+                        dynamic,
+                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                        onChange = prefs::setDynamicColor,
+                    )
+                }
+                row {
+                    SwitchSetting("AMOLED black", "Always dark with true black, whatever theme is chosen. Saves battery on OLED screens", pureBlack, onChange = prefs::setPureBlack)
+                }
+            }
+
+            SettingsGroup("File icons") {
+                row {
+                    ChoiceBlock(
+                        description = when (fileIcons) {
+                            FileIconStyle.VIVID -> "Full-color icons for every file type and folder, like VS Code"
+                            FileIconStyle.TONAL -> "Soft tinted icons that blend with your theme"
+                            FileIconStyle.PLAIN -> "Classic single-color file and folder icons"
+                        },
+                    ) {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            FileIconStyle.entries.forEachIndexed { index, style ->
+                                SegmentedButton(
+                                    selected = fileIcons == style,
+                                    onClick = { prefs.setFileIconStyle(style) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, FileIconStyle.entries.size),
+                                    label = { Text(style.label) },
+                                )
+                            }
+                        }
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.background) {
+                            FileIconPreviewStrip(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp))
+                        }
                     }
                 }
             }
 
-            Section("Appearance")
-            Column(Modifier.padding(horizontal = ScreenPadding)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = theme == mode,
-                            onClick = { prefs.setThemeMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
-                            label = { Text(mode.label) },
+            SettingsGroup("Code & reading") {
+                row {
+                    ChoiceBlock {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Code font size", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "${"%.1f".format(fontSize)} sp",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Slider(
+                            value = fontSize,
+                            onValueChange = prefs::setCodeFontSize,
+                            valueRange = UserPrefs.MIN_FONT_SIZE..UserPrefs.MAX_FONT_SIZE,
+                            steps = 15,
                         )
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.background) {
+                            Text(
+                                "fun greet(name: String) = \"Hello, \$name\"",
+                                fontFamily = MonoFont,
+                                fontSize = fontSize.sp,
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            )
+                        }
                     }
                 }
+                row { SwitchSetting("Wrap long lines", null, wrap, onChange = prefs::setWrapLines) }
+                row { SwitchSetting("Show line numbers", null, lineNumbers, onChange = prefs::setLineNumbers) }
+                row {
+                    SwitchSetting("Render Markdown files", "Open .md files as formatted text instead of source", renderMd, onChange = prefs::setRenderMarkdown)
+                }
             }
-            SwitchRow(
-                "Material You colors",
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Use your wallpaper’s colors instead of the neutral GitPlay palette"
-                else "Requires Android 12 or newer",
-                dynamic,
-                enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-                onChange = prefs::setDynamicColor,
-            )
-            SwitchRow("AMOLED black", "True black in dark mode. Saves battery on OLED screens", pureBlack, onChange = prefs::setPureBlack)
-            Column(
-                Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+
+            SettingsGroup("General") {
+                row { NavSetting("Start screen", value = startTab.label) { pickStart = true } }
+                row {
+                    NavSetting(
+                        "Auto refresh",
+                        subtitle = "Updates issues, pull requests and reviews while the app is open",
+                        value = if (autoRefresh <= 0) "Off" else refreshLabel(autoRefresh),
+                    ) { pickRefresh = true }
+                }
+            }
+
+            SettingsGroup(
+                "Notifications",
+                footer = "Android 13 and newer asks for permission to show notifications the first time you start watching a run. " +
+                    "GitPlay only uses it for the runs and repositories you pick. While this switch is off, the bell and " +
+                    "“Notify me for this repo” do nothing.",
             ) {
-                Text("File icons", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    when (fileIcons) {
-                        FileIconStyle.VIVID -> "Full-color icons for every file type and folder, like VS Code"
-                        FileIconStyle.TONAL -> "Soft tinted icons that blend with your theme"
-                        FileIconStyle.PLAIN -> "Classic single-color file and folder icons"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    FileIconStyle.entries.forEachIndexed { index, style ->
-                        SegmentedButton(
-                            selected = fileIcons == style,
-                            onClick = { prefs.setFileIconStyle(style) },
-                            shape = SegmentedButtonDefaults.itemShape(index, FileIconStyle.entries.size),
-                            label = { Text(style.label) },
-                        )
+                row {
+                    SwitchSetting(
+                        "Workflow notifications",
+                        "Tell me when a GitHub Actions run I’m watching finishes",
+                        notifyOn,
+                        onChange = { on ->
+                            if (on) gate.ensurePermission {
+                                prefs.setNotificationsEnabled(true)
+                                RunWatcher.sync(context.applicationContext)
+                            } else {
+                                prefs.setNotificationsEnabled(false)
+                                RunWatcher.sync(context.applicationContext)
+                            }
+                        },
+                    )
+                }
+                if (blocked) {
+                    row {
+                        NavSetting(
+                            "Android is blocking notifications",
+                            subtitle = "Allow them for GitPlay in system settings",
+                            external = true,
+                            titleColor = MaterialTheme.colorScheme.error,
+                        ) { openSystemNotificationSettings(context) }
                     }
                 }
-                FileIconPreviewStrip(Modifier.fillMaxWidth().padding(top = 4.dp))
+                row { NavSetting("Notification settings", "Watching now, filters, quiet hours, sounds") { onOpenNotifications() } }
             }
 
-            Section("Code & reading")
-            Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("Code font size", style = MaterialTheme.typography.bodyLarge)
-                    Text("${"%.1f".format(fontSize)} sp", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup("GitHub") {
+                row {
+                    NavSetting("Repository access", "Choose which repositories GitPlay can see", external = true) {
+                        uriHandler.openUri(installUrl())
+                    }
                 }
-                Slider(
-                    value = fontSize,
-                    onValueChange = prefs::setCodeFontSize,
-                    valueRange = UserPrefs.MIN_FONT_SIZE..UserPrefs.MAX_FONT_SIZE,
-                    steps = 15,
-                )
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Text(
-                        "fun greet(name: String) = \"Hello, \$name\"",
-                        fontFamily = MonoFont,
-                        fontSize = fontSize.sp,
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    row {
+                        NavSetting("Open GitHub links in GitPlay", "Turn on “github.com” under Open by default", external = true) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:${context.packageName}"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    }
+                }
+                row {
+                    NavSetting("GitHub profile settings", "Manage your account on github.com", external = true) {
+                        uriHandler.openUri("https://github.com/settings/profile")
+                    }
+                }
+            }
+
+            SettingsGroup("Data & privacy") {
+                row { NavSetting("Downloads", "Repository ZIPs saved to this phone") { onOpenDownloads() } }
+                row {
+                    SettingRow(
+                        "Clear recently viewed",
+                        subtitle = if (recents.isEmpty()) "Nothing to clear" else "${recents.size} repositories",
+                        onClick = { prefs.clearRecents() },
+                    )
+                }
+                row {
+                    SettingRow(
+                        "Clear search history",
+                        subtitle = if (searches.isEmpty()) "Nothing to clear" else "${searches.size} searches",
+                        onClick = { prefs.clearSearches() },
+                    )
+                }
+                row {
+                    SettingRow(
+                        "Clear cached data",
+                        subtitle = "${formatSize(cacheBytes)} of saved GitHub responses",
+                        onClick = { vm.clearCache() },
                     )
                 }
             }
-            SwitchRow("Wrap long lines", null, wrap, onChange = prefs::setWrapLines)
-            SwitchRow("Show line numbers", null, lineNumbers, onChange = prefs::setLineNumbers)
-            SwitchRow("Render Markdown files", "Open .md files as formatted text instead of source", renderMd, onChange = prefs::setRenderMarkdown)
-
-            Section("General")
-            ClickRow("Start screen", startTab.label) { pickStart = true }
-            ClickRow(
-                "Auto refresh",
-                (if (autoRefresh <= 0) "Off" else "Every ${refreshLabel(autoRefresh)}") +
-                    ". Updates issues, pull requests and reviews while the app is open",
-            ) { pickRefresh = true }
-
-            Section("Notifications")
-            SwitchRow(
-                "Workflow notifications",
-                "Tell me when a GitHub Actions run I’m watching finishes",
-                notifyOn,
-                onChange = { on ->
-                    if (on) gate.ensurePermission {
-                        prefs.setNotificationsEnabled(true)
-                        RunWatcher.sync(context.applicationContext)
-                    } else {
-                        prefs.setNotificationsEnabled(false)
-                        RunWatcher.sync(context.applicationContext)
-                    }
-                },
-            )
-            Text(
-                "Android 13 and newer asks for permission to show notifications the first time you start watching a run. " +
-                    "GitPlay only uses it for the runs and repositories you pick. While this switch is off, the bell and " +
-                    "“Notify me for this repo” do nothing.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = ScreenPadding),
-            )
-            if (blocked) {
-                ClickRow("Android is blocking notifications", "Allow them for GitPlay in system settings", trailingIcon = Ic.OpenNew) {
-                    openSystemNotificationSettings(context)
-                }
-            }
-            ClickRow("Notification settings", "Watching now, filters, quiet hours, sounds") { onOpenNotifications() }
-
-            Section("GitHub")
-            ClickRow("Repository access", "Choose which repositories GitPlay can see", trailingIcon = Ic.OpenNew) {
-                uriHandler.openUri(installUrl())
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                ClickRow("Open GitHub links in GitPlay", "Turn on “github.com” under Open by default", trailingIcon = Ic.OpenNew) {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:${context.packageName}"))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                }
-            }
-            ClickRow("GitHub profile settings", "Manage your account on github.com", trailingIcon = Ic.OpenNew) {
-                uriHandler.openUri("https://github.com/settings/profile")
-            }
-
-            Section("Data & privacy")
-            ClickRow("Downloads", "Repository ZIPs saved to this phone") { onOpenDownloads() }
-            ClickRow("Clear recently viewed", if (recents.isEmpty()) "Nothing to clear" else "${recents.size} repositories") {
-                prefs.clearRecents()
-            }
-            ClickRow("Clear search history", if (searches.isEmpty()) "Nothing to clear" else "${searches.size} searches") {
-                prefs.clearSearches()
-            }
-            ClickRow("Clear cached data", "${formatSize(cacheBytes)} of saved GitHub responses") { vm.clearCache() }
         }
-    }
-
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out?") },
-            text = { Text("Recent repositories and search history on this device will be cleared too.") },
-            confirmButton = {
-                TextButton(onClick = { confirmSignOut = false; main.signOut() }) { Text("Sign out") }
-            },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
-        )
     }
 
     if (pickRefresh) {
@@ -316,40 +334,6 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { pickStart = false }) { Text("Close") } },
         )
     }
-}
-
-@Composable
-internal fun Section(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = 24.dp, bottom = 6.dp),
-    )
-}
-
-@Composable
-internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    ListItem(
-        modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) },
-        headlineContent = { Text(title) },
-        supportingContent = subtitle?.let { { Text(it) } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
-        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-    )
-}
-
-@Composable
-internal fun ClickRow(title: String, subtitle: String?, trailingIcon: Int? = null, onClick: () -> Unit) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        headlineContent = { Text(title) },
-        supportingContent = subtitle?.let { { Text(it) } },
-        trailingContent = trailingIcon?.let { icon ->
-            { Icon(painterResource(icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        },
-        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-    )
 }
 
 private fun refreshLabel(seconds: Int) =

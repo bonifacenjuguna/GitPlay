@@ -294,7 +294,7 @@ fun GitPlayRoot(container: AppContainer) {
                 }
             )
             val mainRepos by mainVm.repos.collectAsStateWithLifecycle()
-            UserScreen(vm = vm, actions = actions, myRepos = mainRepos.repos.takeIf { !mainRepos.loading })
+            UserScreen(vm = vm, actions = actions, myRepos = mainRepos.repos.takeIf { !mainRepos.loading }, onSignOut = mainVm::signOut)
         }
 
         page(STARRED) {

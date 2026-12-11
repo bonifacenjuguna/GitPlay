@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import com.gitplay.app.ui.components.liquidGlass
+import com.gitplay.app.ui.components.rememberAmbient
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +21,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Box
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +85,7 @@ import com.gitplay.app.ui.components.shareText
 
 /** Profile of a user or organization: header, stats, repositories and (for people) followers / following. */
 @Composable
-fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = null) {
+fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = null, onSignOut: (() -> Unit)? = null) {
     val userState by vm.user.collectAsStateWithLifecycle()
     val following by vm.following.collectAsStateWithLifecycle()
     val repos by vm.repos.state.collectAsStateWithLifecycle()
@@ -75,7 +93,10 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
     val followingList by vm.followingList.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var accountMenu by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
 
     var socials by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { socials = vm.socials() }
@@ -94,6 +115,17 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
         if (vm.isMe) myRepos?.filter { it.owner.login.equals(vm.login, ignoreCase = true) }?.sortedByDescending { it.lastActivity ?: "" } else null
     }
     val user = (userState as? UiState.Success)?.data
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("Log out?") },
+            text = { Text("Recent repositories and search history on this device will be cleared too.") },
+            confirmButton = {
+                TextButton(onClick = { confirmLogout = false; onSignOut?.invoke() }) { Text("Log out") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
+        )
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -107,10 +139,45 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
                         IconButton(onClick = actions.editProfile) {
                             Icon(androidx.compose.material.icons.Icons.Default.Edit, "Edit profile")
                         }
-                    }
-                    if (user != null) {
-                        IconButton(onClick = { shareText(context, "https://github.com/${user.login}") }) {
-                            Icon(painterResource(Ic.Link), "Share profile")
+                        if (onSignOut != null) {
+                            Box {
+                                AccountSwitcherButton(user.avatarUrl, onClick = { accountMenu = true })
+                                DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
+                                    Row(
+                                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Avatar(user.avatarUrl, 32.dp, openable = false)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column {
+                                            Text(user.name ?: user.login, style = MaterialTheme.typography.titleSmall)
+                                            Text("@${user.login}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                    DropdownMenuItem(
+                                        text = { Text("Add account") },
+                                        leadingIcon = { Icon(Icons.Default.Add, null) },
+                                        trailingIcon = {
+                                            Text("Soon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        },
+                                        onClick = {
+                                            accountMenu = false
+                                            scope.launch { snackbar.showSnackbar("Adding another account is coming soon") }
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Log out", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = {
+                                            Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
+                                        },
+                                        onClick = {
+                                            accountMenu = false
+                                            confirmLogout = true
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 },
@@ -128,7 +195,7 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    item { ProfileHeader(u, vm.isMe, following, vm::toggleFollow) }
+                    item { ProfileHeader(u, vm.isMe, following, vm::toggleFollow, onShare = { shareText(context, "https://github.com/${u.login}") }) }
                     item { SocialRow(u.twitter, socials) }
                     item {
                         StatStrip(
@@ -201,7 +268,7 @@ private fun ListStatus(state: PageState<*>, emptyText: String, retry: () -> Unit
 }
 
 @Composable
-private fun ProfileHeader(user: GhUser, isMe: Boolean, following: Boolean?, onToggleFollow: () -> Unit) {
+private fun ProfileHeader(user: GhUser, isMe: Boolean, following: Boolean?, onToggleFollow: () -> Unit, onShare: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -212,14 +279,23 @@ private fun ProfileHeader(user: GhUser, isMe: Boolean, following: Boolean?, onTo
             }
         }
         user.about?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            user.company?.takeIf { it.isNotBlank() }?.let { InfoLine(Ic.Org, it) }
-            user.location?.takeIf { it.isNotBlank() }?.let { InfoLine(Ic.Explore, it) }
-            user.blog?.takeIf { it.isNotBlank() }?.let { blog ->
-                val url = if (blog.startsWith("http")) blog else "https://$blog"
-                InfoLine(Ic.Link, blog, MaterialTheme.colorScheme.primary, Modifier.clickable { uriHandler.openUri(url) })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                user.company?.takeIf { it.isNotBlank() }?.let { InfoLine(Ic.Org, it) }
+                user.location?.takeIf { it.isNotBlank() }?.let { InfoLine(Ic.Explore, it) }
+                user.blog?.takeIf { it.isNotBlank() }?.let { blog ->
+                    val url = if (blog.startsWith("http")) blog else "https://$blog"
+                    InfoLine(Ic.Link, blog, MaterialTheme.colorScheme.primary, Modifier.clickable { uriHandler.openUri(url) })
+                }
+                monthYear(user.createdAt)?.let { InfoLine(Ic.History, "Joined $it") }
             }
-            monthYear(user.createdAt)?.let { InfoLine(Ic.History, "Joined $it") }
+            // Icon only: the share glyph says it all.
+            Box(
+                Modifier.size(44.dp).liquidGlass(CircleShape, 22.dp, rememberAmbient()).clip(CircleShape).clickable(onClick = onShare),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(Ic.Share), "Share profile", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
         if (!isMe && !user.isOrg) {
             if (following == true) {
@@ -242,5 +318,30 @@ private fun InfoLine(
         Icon(painterResource(icon), null, Modifier.size(16.dp), tint = color)
         Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
+    }
+}
+
+/**
+ * Account switcher: your own picture with a small chevron badge, the pattern used by Gmail, Google and GitHub
+ * for "tap to change account", so it reads as switching without a label.
+ */
+@Composable
+private fun AccountSwitcherButton(avatarUrl: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    IconButton(onClick = onClick) {
+        Box(Modifier.size(34.dp)) {
+            Avatar(avatarUrl, 30.dp, Modifier.align(Alignment.TopStart), openable = false)
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHighest)
+                    .border(1.dp, scheme.outlineVariant, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.KeyboardArrowDown, "Switch account", Modifier.size(13.dp), tint = scheme.onSurface)
+            }
+        }
     }
 }

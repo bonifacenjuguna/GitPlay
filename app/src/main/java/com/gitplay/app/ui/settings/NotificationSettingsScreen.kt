@@ -6,6 +6,8 @@ import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -101,238 +104,251 @@ fun NotificationSettingsScreen(prefs: UserPrefs, onBack: () -> Unit, actions: Ac
         topBar = { BackTopBar("Notifications", onBack, subtitle = "Workflow runs") },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            SwitchRow(
-                "Workflow notifications",
-                if (master) "On" else "Off · the bell and repo switches have no effect",
-                master,
-                onChange = { on ->
-                    if (on) gate.ensurePermission { prefs.setNotificationsEnabled(true); sync() }
-                    else { prefs.setNotificationsEnabled(false); sync() }
-                },
-            )
-            if (blocked) {
-                ClickRow("Android is blocking notifications", "Allow them for GitPlay in system settings", trailingIcon = Ic.OpenNew) {
-                    openSystemNotificationSettings(context)
+            // Master switch
+            SettingsGroup {
+                row {
+                    SwitchSetting(
+                        "Workflow notifications",
+                        if (master) "On" else "Off · the bell and repo switches have no effect",
+                        master,
+                        onChange = { on ->
+                            if (on) gate.ensurePermission { prefs.setNotificationsEnabled(true); sync() }
+                            else { prefs.setNotificationsEnabled(false); sync() }
+                        },
+                    )
+                }
+                if (blocked) {
+                    row {
+                        NavSetting(
+                            "Android is blocking notifications",
+                            subtitle = "Allow them for GitPlay in system settings",
+                            external = true,
+                            titleColor = MaterialTheme.colorScheme.error,
+                        ) { openSystemNotificationSettings(context) }
+                    }
                 }
             }
 
-            Section("Watching now")
-            if (watched.isEmpty()) {
-                Hint("Nothing yet. Tap the bell on a queued or running workflow in a repository’s Actions tab.")
-            } else {
-                watched.forEach { w ->
-                    Row(
-                        Modifier
-                            .padding(horizontal = ScreenPadding)
-                            .fillMaxWidth()
-                            .rowRule()
-                            .clickable { actions.run(w.owner, w.repo, w.runId) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(w.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOfNotNull(
+            // What is being watched
+            SettingsGroup("Watching now") {
+                if (watched.isEmpty()) {
+                    row { NoteRow("Nothing yet. Tap the bell on a queued or running workflow in a repository’s Actions tab.") }
+                } else {
+                    watched.forEach { w ->
+                        row {
+                            SettingRow(
+                                title = w.label,
+                                subtitle = listOfNotNull(
                                     w.fullName,
                                     w.branch,
                                     if (w.status == "in_progress") "Running" else "Queued",
                                     if (w.auto) "via repo switch" else null,
                                 ).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                onClick = { actions.run(w.owner, w.repo, w.runId) },
+                                trailing = {
+                                    IconButton(onClick = { prefs.unwatch(w.runId); sync() }) {
+                                        Icon(painterResource(Ic.BellFilled), "Stop watching ${w.label}", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
                             )
                         }
-                        IconButton(onClick = { prefs.unwatch(w.runId); sync() }) {
-                            Icon(painterResource(Ic.BellFilled), "Stop watching ${w.label}", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            SettingsGroup("Repositories") {
+                if (repos.isEmpty()) {
+                    row {
+                        NoteRow("Switch on “Notify me for this repo” at the top of a repository’s Actions tab and every new run there is watched for you.")
+                    }
+                } else {
+                    repos.keys.sorted().forEach { full ->
+                        row {
+                            SettingRow(
+                                title = full,
+                                subtitle = "Every new run",
+                                onClick = { actions.repo(full.substringBefore('/'), full.substringAfter('/')) },
+                                trailing = {
+                                    IconButton(onClick = { prefs.setRepoNotify(full, false); sync() }) {
+                                        Icon(Icons.Default.Close, "Stop notifying for $full")
+                                    }
+                                },
+                            )
                         }
                     }
                 }
             }
 
-            Section("Repositories")
-            if (repos.isEmpty()) {
-                Hint("Switch on “Notify me for this repo” at the top of a repository’s Actions tab and every new run there is watched for you.")
-            } else {
-                repos.keys.sorted().forEach { full ->
-                    Row(
-                        Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().rowRule().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(
-                            Modifier.weight(1f).clickable { actions.repo(full.substringBefore('/'), full.substringAfter('/')) },
-                        ) {
-                            Text(full, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Every new run", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup(
+                "All repositories at once",
+                footer = when (scope) {
+                    RepoScope.OFF -> "Turn on to be told about runs in many repositories without switching each one on."
+                    RepoScope.MINE -> "Every new run in repositories you own. Checked about every 15 minutes."
+                    RepoScope.ALL -> "Every new run in repositories you can access, including organisations. Checked about every 15 minutes."
+                } + if (scope != RepoScope.OFF) " Covers your 40 most recently updated repositories; forks and archived ones are skipped." else "",
+            ) {
+                row {
+                    ChoiceBlock {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            RepoScope.entries.forEachIndexed { index, option ->
+                                SegmentedButton(
+                                    selected = scope == option,
+                                    onClick = {
+                                        if (option == RepoScope.OFF) { prefs.setRepoScope(option); sync() }
+                                        else gate.require { prefs.setRepoScope(option); sync() }
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(index, RepoScope.entries.size),
+                                    label = { Text(when (option) { RepoScope.OFF -> "Off"; RepoScope.MINE -> "My repos"; RepoScope.ALL -> "All" }, maxLines = 1) },
+                                )
+                            }
                         }
-                        IconButton(onClick = { prefs.setRepoNotify(full, false); sync() }) {
-                            Icon(Icons.Default.Close, "Stop notifying for $full")
+                    }
+                }
+                if (scope != RepoScope.OFF) {
+                    muted.sorted().forEach { full ->
+                        row {
+                            SettingRow(
+                                title = full,
+                                subtitle = "Muted",
+                                trailing = { TextButton(onClick = { prefs.unmuteRepo(full); sync() }) { Text("Unmute") } },
+                            )
                         }
                     }
                 }
             }
 
-            Section("All repositories at once")
-            Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    RepoScope.entries.forEachIndexed { index, option ->
-                        SegmentedButton(
-                            selected = scope == option,
-                            onClick = {
-                                if (option == RepoScope.OFF) { prefs.setRepoScope(option); sync() }
-                                else gate.require { prefs.setRepoScope(option); sync() }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index, RepoScope.entries.size),
-                            label = { Text(when (option) { RepoScope.OFF -> "Off"; RepoScope.MINE -> "My repos"; RepoScope.ALL -> "All I can see" }) },
-                        )
-                    }
-                }
-                Text(
-                    when (scope) {
-                        RepoScope.OFF -> "Turn on to be told about runs in many repositories without switching each one on."
-                        RepoScope.MINE -> "Every new run in repositories you own. Checked about every 15 minutes."
-                        RepoScope.ALL -> "Every new run in repositories you can access, including organisations. Checked about every 15 minutes."
-                    } + if (scope != RepoScope.OFF) " Covers your 40 most recently updated repositories; forks and archived ones are skipped." else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (scope != RepoScope.OFF && muted.isNotEmpty()) {
-                muted.sorted().forEach { full ->
-                    Row(
-                        Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().rowRule().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(full, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Muted", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { prefs.unmuteRepo(full); sync() }) { Text("Unmute") }
-                    }
-                }
-            }
             if (watched.isNotEmpty() || repos.isNotEmpty() || scope != RepoScope.OFF) {
-                ClickRow("Stop all notifications for runs", "Clears watched runs, repository switches and this scope") {
-                    prefs.stopAllWatching(); sync()
-                }
-            }
-
-            Section("What’s worth a notification")
-            Text(
-                "For repositories you switched on. Runs you watch with the bell always notify you.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = ScreenPadding),
-            )
-            FlowRow(
-                Modifier.padding(horizontal = ScreenPadding, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(selected = filter.succeeded, onClick = { prefs.setNotifyFilter(filter.copy(succeeded = !filter.succeeded)) }, label = { Text("Passed") })
-                FilterChip(selected = filter.failed, onClick = { prefs.setNotifyFilter(filter.copy(failed = !filter.failed)) }, label = { Text("Failed") })
-                FilterChip(selected = filter.cancelled, onClick = { prefs.setNotifyFilter(filter.copy(cancelled = !filter.cancelled)) }, label = { Text("Cancelled") })
-            }
-            SwitchRow(
-                "Only runs I trigger",
-                "Skip runs started by teammates, bots and schedules",
-                filter.onlyMine,
-                onChange = { prefs.setNotifyFilter(filter.copy(onlyMine = it)) },
-            )
-
-            Section("While a run is going")
-            SwitchRow(
-                "Live progress notification",
-                "A quiet notification with “2 of 5 jobs done” until the run finishes",
-                live,
-                onChange = { prefs.setLiveProgress(it); sync() },
-            )
-
-            Section("Quiet hours")
-            SwitchRow(
-                "Silence notifications at set times",
-                "Finished runs still arrive, just without sound or vibration",
-                quiet.enabled,
-                onChange = { prefs.setQuietHours(quiet.copy(enabled = it)) },
-            )
-            if (quiet.enabled) {
-                ClickRow("From", formatMinute(context, quiet.startMinute)) { pickTime = TimeField.START }
-                ClickRow("Until", formatMinute(context, quiet.endMinute)) { pickTime = TimeField.END }
-            }
-
-            Section("How often to check")
-            Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    CheckFrequency.entries.forEachIndexed { index, f ->
-                        SegmentedButton(
-                            selected = frequency == f,
-                            onClick = { prefs.setCheckFrequency(f) },
-                            shape = SegmentedButtonDefaults.itemShape(index, CheckFrequency.entries.size),
-                            label = { Text(f.label) },
+                SettingsGroup {
+                    row {
+                        SettingRow(
+                            title = "Stop all notifications for runs",
+                            subtitle = "Clears watched runs, repository switches and this scope",
+                            titleColor = MaterialTheme.colorScheme.error,
+                            onClick = { prefs.stopAllWatching(); sync() },
                         )
                     }
                 }
-                Text(
-                    "GitPlay only checks while something you watch is unfinished. Longer gaps save battery and rate limit. " +
-                        "Android may delay checks further when the phone is idle.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
-            Section("Sound & vibration")
-            ClickRow("Failed runs", "Choose sound, vibration and lock-screen look in Android", trailingIcon = Ic.OpenNew) {
-                openSystemNotificationSettings(context, RunNotifier.CH_FAILED)
-            }
-            ClickRow("Finished runs", "Passed, cancelled and needs-approval runs", trailingIcon = Ic.OpenNew) {
-                openSystemNotificationSettings(context, RunNotifier.CH_FINISHED)
-            }
-            ClickRow(
-                "Send a test notification",
-                when (testSent) {
-                    true -> "Sent. Check your notification shade."
-                    false -> "Android is blocking notifications"
-                    null -> "See what a finished run looks like"
-                },
+            // Preferences
+            SettingsGroup(
+                "What’s worth a notification",
+                footer = "For repositories you switched on. Runs you watch with the bell always notify you.",
             ) {
-                gate.require { testSent = RunNotifier.postTest(context) }
+                row {
+                    ChoiceBlock {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ResultChip("Passed", filter.succeeded) { prefs.setNotifyFilter(filter.copy(succeeded = !filter.succeeded)) }
+                            ResultChip("Failed", filter.failed) { prefs.setNotifyFilter(filter.copy(failed = !filter.failed)) }
+                            ResultChip("Cancelled", filter.cancelled) { prefs.setNotifyFilter(filter.copy(cancelled = !filter.cancelled)) }
+                        }
+                    }
+                }
+                row {
+                    SwitchSetting(
+                        "Only runs I trigger",
+                        "Skip runs started by teammates, bots and schedules",
+                        filter.onlyMine,
+                        onChange = { prefs.setNotifyFilter(filter.copy(onlyMine = it)) },
+                    )
+                }
+            }
+
+            SettingsGroup("While a run is going") {
+                row {
+                    SwitchSetting(
+                        "Live progress notification",
+                        "A quiet notification with “2 of 5 jobs done” until the run finishes",
+                        live,
+                        onChange = { prefs.setLiveProgress(it); sync() },
+                    )
+                }
+            }
+
+            SettingsGroup("Quiet hours") {
+                row {
+                    SwitchSetting(
+                        "Silence notifications at set times",
+                        "Finished runs still arrive, just without sound or vibration",
+                        quiet.enabled,
+                        onChange = { prefs.setQuietHours(quiet.copy(enabled = it)) },
+                    )
+                }
+                if (quiet.enabled) {
+                    row { NavSetting("From", value = formatMinute(context, quiet.startMinute)) { pickTime = TimeField.START } }
+                    row { NavSetting("Until", value = formatMinute(context, quiet.endMinute)) { pickTime = TimeField.END } }
+                }
+            }
+
+            SettingsGroup(
+                "How often to check",
+                footer = "GitPlay only checks while something you watch is unfinished. Longer gaps save battery and rate limit. " +
+                    "Android may delay checks further when the phone is idle.",
+            ) {
+                row {
+                    ChoiceBlock {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            CheckFrequency.entries.forEachIndexed { index, f ->
+                                SegmentedButton(
+                                    selected = frequency == f,
+                                    onClick = { prefs.setCheckFrequency(f) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, CheckFrequency.entries.size),
+                                    label = { Text(f.label, maxLines = 1) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsGroup("Sound & vibration") {
+                row {
+                    NavSetting("Failed runs", "Choose sound, vibration and lock-screen look in Android", external = true) {
+                        openSystemNotificationSettings(context, RunNotifier.CH_FAILED)
+                    }
+                }
+                row {
+                    NavSetting("Finished runs", "Passed, cancelled and needs-approval runs", external = true) {
+                        openSystemNotificationSettings(context, RunNotifier.CH_FINISHED)
+                    }
+                }
+                row {
+                    SettingRow(
+                        title = "Send a test notification",
+                        subtitle = when (testSent) {
+                            true -> "Sent. Check your notification shade."
+                            false -> "Android is blocking notifications"
+                            null -> "See what a finished run looks like"
+                        },
+                        onClick = { gate.require { testSent = RunNotifier.postTest(context) } },
+                    )
+                }
             }
 
             if (recent.isNotEmpty()) {
-                Section("Recently notified")
-                recent.forEach { r ->
-                    Row(
-                        Modifier
-                            .padding(horizontal = ScreenPadding)
-                            .fillMaxWidth()
-                            .rowRule()
-                            .clickable { actions.run(r.owner, r.repo, r.runId) }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        ResultMark(r.conclusion)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(r.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOfNotNull(
+                SettingsGroup("Recently notified") {
+                    recent.forEach { r ->
+                        row {
+                            SettingRow(
+                                title = r.label,
+                                subtitle = listOfNotNull(
                                     "${r.owner}/${r.repo}",
                                     r.branch,
                                     DateUtils.getRelativeTimeSpanString(r.at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
                                 ).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                onClick = { actions.run(r.owner, r.repo, r.runId) },
+                                leading = { ResultMark(r.conclusion) },
                             )
                         }
                     }
+                    row {
+                        SettingRow(
+                            title = "Clear list",
+                            titleColor = MaterialTheme.colorScheme.primary,
+                            onClick = prefs::clearRecentRuns,
+                        )
+                    }
                 }
-                TextButton(onClick = prefs::clearRecentRuns, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Clear list") }
             }
         }
     }
@@ -353,12 +369,14 @@ fun NotificationSettingsScreen(prefs: UserPrefs, onBack: () -> Unit, actions: Ac
 private enum class TimeField { START, END }
 
 @Composable
-private fun Hint(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp),
+private fun ResultChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
+        } else null,
     )
 }
 

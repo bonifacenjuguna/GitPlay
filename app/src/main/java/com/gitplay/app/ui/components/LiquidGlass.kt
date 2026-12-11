@@ -170,6 +170,8 @@ fun rememberAmbient(): DrawScope.(Offset) -> Unit {
  * [exact] is for glass that sits over live, moving content (the nav bar, the drawer): its backdrop follows every
  * pixel of movement. Everything else sits over the smooth ambient field and only refreshes after a short move,
  * which keeps scrolling lists of cards cheap.
+ *
+ * [depth] is how far in from the rim the glass bends light. Small surfaces want a shallow lens so their middle stays readable.
  */
 fun Modifier.liquidGlass(
     shape: Shape,
@@ -178,6 +180,7 @@ fun Modifier.liquidGlass(
     blur: Dp = 3.dp,
     tint: Float? = null,
     exact: Boolean = false,
+    depth: Dp = 32.dp,
 ): Modifier = composed {
     val layer = rememberGraphicsLayer()
     val scheme = MaterialTheme.colorScheme
@@ -188,7 +191,7 @@ fun Modifier.liquidGlass(
     val rim = glassRim()
     val sheen = remember { Brush.verticalGradient(0f to Color.White.copy(alpha = 0.14f), 0.45f to Color.Transparent) }
     val step = if (exact) 0.5f else RECORD_STEP
-    val built = remember(dark, blur, radius) { arrayOf(Size.Unspecified) }
+    val built = remember(dark, blur, radius, depth) { arrayOf(Size.Unspecified) }
     // Where this surface is, kept outside the snapshot system so scrolling does not invalidate every card each frame.
     val pos = remember { floatArrayOf(0f, 0f) }
     // What the backdrop layer last recorded: x, y, width, height. NaN means nothing yet.
@@ -212,7 +215,7 @@ fun Modifier.liquidGlass(
                     layer.renderEffect = if (Build.VERSION.SDK_INT >= 33 && shader != null) {
                         shader.setFloatUniform("size", size.width, size.height)
                         shader.setFloatUniform("radius", minOf(radius.toPx(), size.minDimension / 2))
-                        shader.setFloatUniform("depth", minOf(32.dp.toPx(), size.minDimension / 2))
+                        shader.setFloatUniform("depth", minOf(depth.toPx(), size.minDimension / 2))
                         shader.setFloatUniform("shade", if (dark) 0f else 1f)
                         RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader, "img"), frost)
                             .asComposeRenderEffect()

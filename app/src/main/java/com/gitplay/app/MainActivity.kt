@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
             val dynamic by container.prefs.dynamicColor.collectAsStateWithLifecycle()
             val pureBlack by container.prefs.pureBlack.collectAsStateWithLifecycle()
             val fileIcons by container.prefs.fileIconStyle.collectAsStateWithLifecycle()
-            val dark = isDarkFor(mode)
+            // AMOLED black wins over the theme choice: turning it on always means a dark, true-black app.
+            val dark = isDarkFor(mode) || pureBlack
             // Keep status / navigation bar icons readable when the in-app theme differs from the system theme.
             LaunchedEffect(dark) {
                 enableEdgeToEdge(

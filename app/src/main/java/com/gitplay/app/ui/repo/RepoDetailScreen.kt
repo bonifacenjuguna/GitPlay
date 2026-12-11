@@ -260,8 +260,8 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 Text(repo.fullName, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     VisibilityBadge(repo.isPrivate)
-                    if (repo.fork) Tag("FORK")
-                    if (repo.archived) Tag("ARCHIVED")
+                    if (repo.fork) ForkTag()
+                    if (repo.archived) ArchivedTag()
                 }
             }
         }

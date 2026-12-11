@@ -54,6 +54,8 @@ object Ic {
     val BellFilled = R.drawable.ic_bell_filled
     val Pin = R.drawable.ic_pin
     val Stats = R.drawable.ic_stats
+    val SwitchAccount = R.drawable.ic_switch_account
+    val Share = R.drawable.ic_share
 }
 
 fun relativeTime(iso: String?): String {

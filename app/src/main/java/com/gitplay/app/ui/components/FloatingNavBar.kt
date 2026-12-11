@@ -2,6 +2,13 @@ package com.gitplay.app.ui.components
 
 import android.os.Build
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -97,12 +104,17 @@ fun navBarClearance(): androidx.compose.ui.unit.Dp =
         androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /**
- * Floating, pill-shaped bottom navigation with the label below each icon.
+ * Floating, pill-shaped bottom navigation.
  *
- * The selected item grows to make room for its label (icon + name side by side) while the others shrink to
- * icon-only, and one highlight pill glides to it. The pill's leading edge moves on a snappy spring while the
- * trailing edge follows on a softer one, so it stretches and then settles. Colours come from the active theme,
- * so it follows light / dark / pure-black / dynamic colour automatically.
+ * One glass lens marks the selected tab and behaves like a drop of liquid:
+ *  - it travels on a single spring (a little overshoot, then it settles), so it always flows between tabs
+ *    rather than appearing at the new one;
+ *  - it stretches while it still has distance to cover and relaxes to its resting width on arrival;
+ *  - it rises slightly while you hold it, and you can press and slide it across the bar. The tab changes when
+ *    you let go, so content never switches under your finger;
+ *  - the lens starts moving one frame before the screen behind it changes, so the heavy work of showing a
+ *    tab can never delay the first frames of the motion.
+ * Colours come from the active theme, so it follows light / dark / pure-black / dynamic colour automatically.
  */
 @Composable
 fun FloatingNavBar(
@@ -110,20 +122,39 @@ fun FloatingNavBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: GraphicsLayer? = null,
 ) {
-    val ambient = rememberAmbient()
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val pillColor = scheme.primary.copy(alpha = if (LocalBase.current.luminance() < 0.5f) 0.20f else 0.10f)
-    val rim = glassRim()
-
     val dark = LocalBase.current.luminance() < 0.5f
-    // Both the bar and the moving lens look through to the live content behind them.
-    val glassBackdrop: DrawScope.(Offset) -> Unit = remember(ambient, backdrop) {
-        { origin ->
-            ambient(origin)
-            if (backdrop != null) translate(-origin.x, -origin.y) { drawLayer(backdrop) }
+    val pillColor = scheme.primary.copy(alpha = if (dark) 0.20f else 0.10f)
+    val barColor = (if (dark) scheme.surfaceContainerHigh else Color.White).copy(alpha = if (dark) 0.94f else 0.92f)
+
+    val count = items.size
+    val scope = rememberCoroutineScope()
+    val currentSelected by rememberUpdatedState(selectedIndex)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    // Position of the lens in tab units: 0f is the first tab, 1f the second, and so on.
+    val pos = remember { Animatable(selectedIndex.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    val glide = remember { spring<Float>(dampingRatio = 0.82f, stiffness = 420f) }
+    val lift by animateFloatAsState(if (dragging) 1f else 0f, spring(0.62f, 600f), label = "navLift")
+    // The tab the lens is nearest to; icons and labels follow it, so colour changes as the lens passes.
+    val nearest by remember(count) { derivedStateOf { pos.value.roundToInt().coerceIn(0, count - 1) } }
+
+    // Selection can also change from outside (for example "open Work" from Home): glide there too.
+    LaunchedEffect(selectedIndex) {
+        if (!dragging && pos.targetValue != selectedIndex.toFloat()) pos.animateTo(selectedIndex.toFloat(), glide)
+    }
+    LaunchedEffect(nearest) {
+        if (dragging) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    /** Start the lens moving now, and switch the screen one frame later. */
+    fun commit(index: Int) {
+        scope.launch {
+            launch { pos.animateTo(index.toFloat(), glide) }
+            withFrameNanos { }
+            if (index != currentSelected) currentOnSelect(index)
         }
     }
 
@@ -135,86 +166,107 @@ fun FloatingNavBar(
             .padding(top = 6.dp, bottom = NavBarLift),
         contentAlignment = Alignment.Center,
     ) {
+        // The bar is plain paint (one rounded fill and a hairline rim): nothing behind it is captured or blurred,
+        // so scrolling content costs the bar nothing and it can never stutter the page.
         BoxWithConstraints(
             Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .height(BarHeight)
                 .shadow(
-                    elevation = 14.dp,
+                    elevation = 10.dp,
                     shape = BarShape,
-                    ambientColor = Color.Black.copy(alpha = 0.18f),
-                    spotColor = Color.Black.copy(alpha = 0.32f),
+                    ambientColor = Color.Black.copy(alpha = 0.10f),
+                    spotColor = Color.Black.copy(alpha = 0.22f),
                 )
-                .liquidGlass(BarShape, 32.dp, glassBackdrop, blur = 6.dp, tint = if (dark) 0.24f else 0.30f, exact = true)
+                .clip(BarShape)
+                .background(barColor)
                 .drawBehind {
-                    // Thickness of the glass: light catching the top edge, a soft shade pooling along the bottom edge.
                     val r = CornerRadius(size.height / 2)
-                    val w = 1.5.dp.toPx()
-                    val inset = w / 2 + 0.5.dp.toPx()
+                    val w = 1.dp.toPx()
+                    val inset = w / 2
                     drawRoundRect(
                         Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = if (dark) 0.55f else 0.95f),
-                            0.35f to Color.Transparent,
-                            0.7f to Color.Transparent,
-                            1f to (if (dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)),
+                            0f to Color.White.copy(alpha = if (dark) 0.30f else 0.95f),
+                            0.35f to (if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)),
+                            1f to (if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)),
                         ),
                         topLeft = Offset(inset, inset),
-                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        size = Size(size.width - w, size.height - w),
                         cornerRadius = r,
                         style = Stroke(w),
                     )
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to (if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.05f)),
-                        ),
-                        cornerRadius = r,
-                    )
                 }
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 6.dp)
+                .pointerInput(count) {
+                    // Press and slide the lens. It is "grabbed" where it sits and eases onto the finger.
+                    val slot = size.width.toFloat() / count
+                    var grab = 0f
+                    fun target(x: Float) = (x / slot - 0.5f - grab).coerceIn(0f, (count - 1).toFloat())
+                    detectHorizontalDragGestures(
+                        onDragStart = { at ->
+                            dragging = true
+                            grab = at.x / slot - 0.5f - pos.value
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            commit(pos.value.roundToInt().coerceIn(0, count - 1))
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            commit(currentSelected)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            grab *= 0.82f
+                            val v = target(change.position.x)
+                            scope.launch { pos.snapTo(v) }
+                        },
+                    )
+                },
         ) {
             val total = constraints.maxWidth.toFloat()
-            val gap = with(LocalDensity.current) { 2.dp.toPx() }
-
-            val targetEdges = FloatArray(items.size + 1) { total * it / items.size }
-            val left = remember { Animatable(targetEdges[selectedIndex] + gap) }
-            val right = remember { Animatable(targetEdges[selectedIndex + 1] - gap) }
-            LaunchedEffect(selectedIndex, total) {
-                val newLeft = targetEdges[selectedIndex] + gap
-                val newRight = targetEdges[selectedIndex + 1] - gap
-                val goingRight = newRight >= right.value
-                val lead = spring<Float>(dampingRatio = 0.78f, stiffness = 520f)
-                val trail = spring<Float>(dampingRatio = 0.85f, stiffness = 280f)
-                launch { left.animateTo(newLeft, if (goingRight) trail else lead) }
-                launch { right.animateTo(newRight, if (goingRight) lead else trail) }
-            }
-
-            // The highlight is a lens of its own: it bends what is behind it, and the left and right edges
-            // still stretch and settle on different springs.
-            val insetPx = with(LocalDensity.current) { PillInset.toPx() }
-            val pillHeight = (constraints.maxHeight - insetPx * 2).coerceAtLeast(0f)
+            val slot = total / count
+            val density = LocalDensity.current
+            val gap = with(density) { 2.dp.toPx() }
+            val insetPx = with(density) { PillInset.toPx() }
+            val liftPx = with(density) { 3.dp.toPx() }
+            val barH = constraints.maxHeight.toFloat()
+            val pillW = (slot - gap * 2).coerceAtLeast(0f)
+            val pillH = (barH - insetPx * 2).coerceAtLeast(0f)
             val pillShape = RoundedCornerShape(50)
+
+            // The highlight has a fixed size and is only moved and stretched inside a graphics layer, so a tab change
+            // never re-measures or re-lays-out anything: it is a transform on the GPU, one value per frame.
             Box(
                 Modifier
-                    .offset { IntOffset(left.value.roundToInt(), insetPx.roundToInt()) }
-                    .layout { measurable, _ ->
-                        val w = (right.value - left.value).coerceAtLeast(0f).roundToInt()
-                        val h = pillHeight.roundToInt()
-                        val placeable = measurable.measure(Constraints.fixed(w, h))
-                        layout(w, h) { placeable.place(0, 0) }
+                    .size(with(density) { pillW.toDp() }, with(density) { pillH.toDp() })
+                    .offset { IntOffset(0, insetPx.roundToInt()) }
+                    .graphicsLayer {
+                        val remaining = abs((if (dragging) currentSelected.toFloat() else pos.targetValue) - pos.value).coerceAtMost(1.4f)
+                        val stretch = 1f + remaining * 0.22f
+                        translationX = (pos.value * slot + gap).coerceIn(0f, (total - pillW).coerceAtLeast(0f))
+                        translationY = -lift * liftPx
+                        scaleX = stretch + lift * 0.06f
+                        scaleY = 1f + lift * 0.05f
                     }
-                    .liquidGlass(pillShape, 28.dp, glassBackdrop, blur = 2.dp, tint = if (dark) 0.16f else 0.22f, exact = true)
-                    .background(pillColor, pillShape)
+                    .clip(pillShape)
+                    .background(pillColor)
                     .drawBehind {
-                        // A bright bead along the top and a soft pool of light at the bottom, so it reads as raised glass.
                         val r = CornerRadius(size.height / 2)
-                        val w = 1.5.dp.toPx()
+                        // A soft sheen over the upper half and a thin rim: raised, but still plain paint.
                         drawRoundRect(
                             Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = if (dark) 0.6f else 0.95f),
-                                0.4f to Color.Transparent,
-                                1f to Color.White.copy(alpha = if (dark) 0.25f else 0.7f),
+                                0f to Color.White.copy(alpha = if (dark) 0.14f else 0.45f),
+                                0.55f to Color.Transparent,
+                            ),
+                            cornerRadius = r,
+                        )
+                        val w = 1.dp.toPx()
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = if (dark) 0.40f else 0.90f),
+                                1f to Color.White.copy(alpha = if (dark) 0.10f else 0.40f),
                             ),
                             topLeft = Offset(w / 2, w / 2),
                             size = Size(size.width - w, size.height - w),
@@ -228,12 +280,12 @@ fun FloatingNavBar(
                 items.forEachIndexed { index, item ->
                     NavBarButton(
                         item = item,
-                        selected = index == selectedIndex,
+                        selected = index == nearest,
                         onClick = {
-                            if (index != selectedIndex) {
+                            if (index != nearest) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(index)
                             }
+                            commit(index)
                         },
                         modifier = Modifier
                             .fillMaxHeight()
@@ -263,11 +315,11 @@ private fun NavBarButton(
     )
     val tint by animateColorAsState(
         targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant,
-        animationSpec = tween(280),
+        animationSpec = tween(160),
         label = "navTint",
     )
 
-    val pop by animateFloatAsState(if (selected) 1.14f else 1f, spring(0.55f, 380f), label = "navPop")
+    val pop by animateFloatAsState(if (selected) 1.14f else 1f, spring(0.6f, 700f), label = "navPop")
 
     Box(
         modifier

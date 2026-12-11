@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -105,17 +106,41 @@ fun RowDivider(modifier: Modifier = Modifier) {
 
 // ---------- Small pieces ----------
 
+/**
+ * Small status chip. Without [accent] it is a quiet neutral pill; with one it is tinted and its text takes the colour.
+ * [icon] is optional and sits before the label.
+ */
 @Composable
-fun Tag(label: String, modifier: Modifier = Modifier) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.extraSmall)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
+fun Tag(label: String, modifier: Modifier = Modifier, accent: Color? = null, icon: Int? = null) {
+    val dark = LocalBase.current.luminance() < 0.5f
+    val base = accent ?: MaterialTheme.colorScheme.onSurfaceVariant
+    // Accents are picked for light pages; lift them a little on dark ones so the text stays readable.
+    val ink = if (accent != null && dark) androidx.compose.ui.graphics.lerp(accent, Color.White, 0.35f) else base
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(base.copy(alpha = if (accent != null) (if (dark) 0.20f else 0.13f) else 0.12f))
+            .border(1.dp, base.copy(alpha = if (accent != null) 0.28f else 0.16f), CircleShape)
+            .padding(start = if (icon != null) 6.dp else 9.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(painterResource(icon), null, Modifier.size(11.dp), tint = ink)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
 }
+
+private val ForkAccent = Color(0xFF8B5CF6)
+private val ArchiveAccent = Color(0xFFD97706)
+
+/** Marks a repository that was forked from another one. */
+@Composable
+fun ForkTag(modifier: Modifier = Modifier) = Tag("Fork", modifier, accent = ForkAccent, icon = Ic.Fork)
+
+@Composable
+fun ArchivedTag(modifier: Modifier = Modifier) = Tag("Archived", modifier, accent = ArchiveAccent)
 
 @Composable
 fun TopicPill(label: String, modifier: Modifier = Modifier) {
@@ -425,8 +450,8 @@ fun RepoCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (repo.isPrivate) PrivateMark()
-                if (repo.archived) Tag("ARCHIVED")
-                if (repo.fork) Tag("FORK")
+                if (repo.archived) ArchivedTag()
+                if (repo.fork) ForkTag()
             }
             if (!repo.description.isNullOrBlank()) {
                 Text(
@@ -468,8 +493,8 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             Text(repo.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                repo.description ?: "Tap to open",
+            if (!repo.description.isNullOrBlank()) Text(
+                repo.description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

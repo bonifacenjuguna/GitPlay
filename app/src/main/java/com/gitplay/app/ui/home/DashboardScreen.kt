@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -168,14 +169,15 @@ fun DashboardScreen(
                         }
                     }
 
-                    item { SectionHeader("Needs your attention") }
                     item {
-                        AttentionTiles(counts.assigned, counts.pulls, counts.reviews, onOpenWork)
+                        Box(Modifier.padding(top = 10.dp)) {
+                            AttentionTiles(counts.assigned, counts.pulls, counts.reviews, onOpenWork)
+                        }
                     }
 
                     // Continue
                     if (recents.isNotEmpty()) {
-                        item { SectionHeader("Continue where you left off") }
+                        item { Spacer(Modifier.height(14.dp)) }
                         item {
                             val byName = remember(repoState.repos) { repoState.repos.associateBy { it.fullName.lowercase() } }
                             if (recents.size == 1) {
@@ -197,7 +199,7 @@ fun DashboardScreen(
 
                     // Insights
                     if (repoState.repos.isNotEmpty()) {
-                        item { SectionHeader("Your code at a glance") }
+                        item { Spacer(Modifier.height(14.dp)) }
                         item {
                             val repos = repoState.repos
                             val languages = remember(repos) {
