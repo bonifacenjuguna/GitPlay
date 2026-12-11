@@ -2,6 +2,8 @@
 
 package com.gitplay.app.ui.user
 
+import com.gitplay.app.ui.components.SectionHeader
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -75,6 +77,9 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
+    var socials by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(Unit) { socials = vm.socials() }
+    androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(tab) {
         when (tab) {
@@ -124,6 +129,7 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item { ProfileHeader(u, vm.isMe, following, vm::toggleFollow) }
+                    item { SocialRow(u.twitter, socials) }
                     item {
                         StatStrip(
                             buildList {
@@ -132,17 +138,11 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
                                 if (!u.isOrg) add(compactCount(u.following) to "Following")
                             },
                             Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp),
+                            selected = tab,
+                            onSelect = { if (!u.isOrg) tab = it },
                         )
                     }
-                    if (tabs.size > 1) {
-                        item {
-                            PrimaryTabRow(selectedTabIndex = tab.coerceAtMost(tabs.lastIndex), containerColor = MaterialTheme.colorScheme.background) {
-                                tabs.forEachIndexed { i, label ->
-                                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
-                                }
-                            }
-                        }
-                    }
+                    item { SectionHeader(tabs[tab.coerceAtMost(tabs.lastIndex)]) }
                     when (if (u.isOrg) 0 else tab) {
                         0 -> if (mine != null) {
                             if (mine.isEmpty()) {

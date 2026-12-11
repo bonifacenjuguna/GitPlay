@@ -1,5 +1,8 @@
 package com.gitplay.app.ui.components
 
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +70,24 @@ private val tableSepRegex = Regex("""^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$
 private val inlineRegex = Regex(
     """\[([^\]]+)]\(([^)\s]+)[^)]*\)|\*\*([^*]+)\*\*|`([^`]+)`|(?<![*\w])\*([^*\n]+)\*(?!\w)|~~([^~]+)~~"""
 )
+
+private val entityRegex = Regex("""&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);""")
+private val entities = mapOf(
+    "nbsp" to "\u00A0", "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'",
+    "middot" to "·", "bull" to "•", "mdash" to "—", "ndash" to "–", "hellip" to "…",
+    "copy" to "©", "reg" to "®", "trade" to "™", "rarr" to "→", "larr" to "←", "times" to "×",
+)
+
+private fun decodeEntities(s: String): String = entityRegex.replace(s) { m ->
+    val key = m.groupValues[1]
+    val code = when {
+        key.startsWith("#x") -> key.drop(2).toIntOrNull(16)
+        key.startsWith("#") -> key.drop(1).toIntOrNull()
+        else -> null
+    }
+    if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code))
+    else entities[key] ?: m.value
+}
 
 private fun sanitize(s: String): String =
     s.replace(emptyLinkRegex, "").replace(tagRegex, "").trim()
@@ -161,36 +182,33 @@ private fun parseMarkdown(source: String): List<MdBlock> {
     return out
 }
 
-private fun buildInline(raw: String, linkColor: Color, codeBg: Color): AnnotatedString {
-    val text = sanitize(raw)
-    return buildAnnotatedString {
-        var last = 0
-        for (m in inlineRegex.findAll(text)) {
-            append(text.substring(last, m.range.first))
-            when {
-                m.groups[1] != null -> {
-                    val label = m.groupValues[1]
-                    val url = m.groupValues[2]
-                    if (url.startsWith("http")) {
-                        withLink(
-                            LinkAnnotation.Url(
-                                url,
-                                TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-                            )
-                        ) { append(label) }
-                    } else append(label)
-                }
-                m.groups[3] != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(m.groupValues[3]) }
-                m.groups[4] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) {
-                    append(" ${m.groupValues[4]} ")
-                }
-                m.groups[5] != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(m.groupValues[5]) }
-                m.groups[6] != null -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(m.groupValues[6]) }
+private fun buildInline(raw: String, linkColor: Color, codeBg: Color): AnnotatedString =
+    buildAnnotatedString { appendInline(sanitize(raw), linkColor, codeBg) }
+
+/** Recursive, so links inside bold (and bold inside links) are both rendered. */
+private fun AnnotatedString.Builder.appendInline(text: String, linkColor: Color, codeBg: Color) {
+    var last = 0
+    for (m in inlineRegex.findAll(text)) {
+        append(decodeEntities(text.substring(last, m.range.first)))
+        fun nested(style: SpanStyle, group: Int) =
+            withStyle(style) { appendInline(m.groupValues[group], linkColor, codeBg) }
+        when {
+            m.groups[1] != null -> withLink(
+                LinkAnnotation.Url(
+                    m.groupValues[2],
+                    TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                )
+            ) { appendInline(m.groupValues[1], linkColor, codeBg) }
+            m.groups[3] != null -> nested(SpanStyle(fontWeight = FontWeight.Bold), 3)
+            m.groups[4] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) {
+                append(" ${m.groupValues[4]} ")
             }
-            last = m.range.last + 1
+            m.groups[5] != null -> nested(SpanStyle(fontStyle = FontStyle.Italic), 5)
+            m.groups[6] != null -> nested(SpanStyle(textDecoration = TextDecoration.LineThrough), 6)
         }
-        append(text.substring(last))
+        last = m.range.last + 1
     }
+    append(decodeEntities(text.substring(last)))
 }
 
 /** Badges are SVGs, which this build can't draw, so they are skipped instead of showing as blank gaps. */
@@ -220,6 +238,23 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier, rawBase: Strin
     val blocks = remember(markdown) { parseMarkdown(markdown) }
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val parent = LocalUriHandler.current
+    val handler = remember(parent, rawBase) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val page = rawBase?.replace("raw.githubusercontent.com", "github.com")
+                    ?.replaceFirst(Regex("(github\\.com/[^/]+/[^/]+/)"), "$1blob/")
+                val target = when {
+                    Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(uri) -> uri
+                    page == null -> return
+                    uri.startsWith("#") -> "${page}README.md$uri"
+                    else -> page + uri.removePrefix("./").removePrefix("/")
+                }
+                runCatching { parent.openUri(target) }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalUriHandler provides handler) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block ->
             when (block) {
@@ -290,6 +325,7 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier, rawBase: Strin
                 MdBlock.Rule -> HorizontalDivider()
             }
         }
+    }
     }
 }
 

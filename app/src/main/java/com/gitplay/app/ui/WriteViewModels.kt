@@ -440,6 +440,14 @@ class RepoSettingsViewModel(
 
     init { load() }
 
+    /** True when another repository of this owner already uses [candidate]. */
+    suspend fun nameTaken(candidate: String): Boolean {
+        if (candidate.equals(name, ignoreCase = true)) return false
+        val found = safeCall { gitHub.repo(owner, candidate) }.getOrNull() ?: return false
+        // GitHub redirects old names to the renamed repository, so compare what actually came back.
+        return found.name.equals(candidate, ignoreCase = true)
+    }
+
     fun load() {
         viewModelScope.launch {
             _repo.value = UiState.Loading
@@ -574,6 +582,7 @@ data class ProfileForm(
     val location: String = "",
     val blog: String = "",
     val twitter: String = "",
+    val links: List<String> = List(4) { "" },
 )
 
 class EditProfileViewModel(private val gitHub: GitHubRepository) : ViewModel() {
@@ -586,6 +595,7 @@ class EditProfileViewModel(private val gitHub: GitHubRepository) : ViewModel() {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
     private var original = ProfileForm()
+    private var savedLinks: List<String>? = null
 
     init { load() }
 
@@ -594,7 +604,9 @@ class EditProfileViewModel(private val gitHub: GitHubRepository) : ViewModel() {
             _user.value = UiState.Loading
             safeCall { gitHub.user() }.fold(
                 onSuccess = {
+                    savedLinks = safeCall { gitHub.socials(it.login) }.getOrNull()
                     val f = ProfileForm(
+                        links = List(4) { i -> savedLinks?.getOrNull(i).orEmpty() },
                         name = it.name.orEmpty(),
                         bio = it.bio.orEmpty(),
                         company = it.company.orEmpty(),
@@ -621,7 +633,14 @@ class EditProfileViewModel(private val gitHub: GitHubRepository) : ViewModel() {
         _saving.value = true
         _error.value = null
         viewModelScope.launch {
-            safeCall { gitHub.updateProfile(f.name, f.bio, f.company, f.location, f.blog, f.twitter) }.fold(
+            safeCall {
+                gitHub.updateProfile(f.name, f.bio, f.company, f.location, f.blog, f.twitter)
+                val links = f.links.map { it.trim() }.filter { it.isNotEmpty() }
+                    .map { if (it.startsWith("http")) it else "https://$it" }.distinct()
+                val old = savedLinks
+                if (old != null) gitHub.setSocials(old, links)
+                else check(links.isEmpty()) { "Profile saved, but GitHub didn’t allow access to social links." }
+            }.fold(
                 onSuccess = { onDone() },
                 onFailure = { _error.value = it.toUserMessage() },
             )

@@ -30,6 +30,9 @@ data class GhUser(
     val about: String? get() = bio?.takeIf { it.isNotBlank() } ?: description?.takeIf { it.isNotBlank() }
 }
 
+@Serializable
+data class SocialAccount(val provider: String = "", val url: String = "")
+
 /** The small "actor" object GitHub embeds everywhere (authors, assignees, commit users…). */
 @Serializable
 data class GhActor(

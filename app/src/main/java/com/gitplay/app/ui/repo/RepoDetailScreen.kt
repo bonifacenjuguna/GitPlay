@@ -36,7 +36,7 @@ import com.gitplay.app.ui.RepoDetailViewModel
 import com.gitplay.app.ui.components.*
 
 private enum class RepoTab(val label: String) {
-    README("README"), CODE("Code"), ISSUES("Issues"), PULLS("Pull requests"),
+    CODE("Code"), ISSUES("Issues"), PULLS("Pull requests"),
     COMMITS("Commits"), RELEASES("Releases"), ACTIONS("Actions"),
 }
 
@@ -103,6 +103,9 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                         DropdownMenuItem(text = { Text("View ${vm.owner}") }, onClick = { menu = false; actions.user(vm.owner) })
                         if (repo != null) {
                             HorizontalDivider()
+                            if (repo.canAdmin) {
+                                DropdownMenuItem(text = { Text("Edit name, description, tags & URL") }, onClick = { menu = false; actions.repoSettings(vm.owner, vm.name) })
+                            }
                             if (watching != null) {
                                 DropdownMenuItem(
                                     text = { Text(if (watching == true) "Stop watching" else "Watch this repository") },
@@ -130,9 +133,6 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                                     text = { Text("New pull request") },
                                     onClick = { menu = false; actions.newPull(vm.owner, vm.name, vm.currentRef()?.takeIf { it != repo.defaultBranch }) },
                                 )
-                            }
-                            if (repo.canAdmin) {
-                                DropdownMenuItem(text = { Text("Repository settings") }, onClick = { menu = false; actions.repoSettings(vm.owner, vm.name) })
                             }
                         }
                     }
@@ -202,8 +202,10 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                         }
                     }
                     when (tab) {
-                        RepoTab.CODE -> codeTab(vm, r, actions, onNewBranch = { newBranch = true })
-                        RepoTab.README -> readmeTab(vm)
+                        RepoTab.CODE -> {
+                            codeTab(vm, r, actions, onNewBranch = { newBranch = true })
+                            readmeTab(vm)
+                        }
                         RepoTab.ISSUES -> threadsTab(vm, r, pulls = false, actions = actions)
                         RepoTab.PULLS -> threadsTab(vm, r, pulls = true, actions = actions)
                         RepoTab.COMMITS -> commitsTab(vm, actions)
@@ -438,17 +440,24 @@ private fun FileRow(name: String, isDir: Boolean, size: Long?, onClick: () -> Un
 private fun LazyListScope.readmeTab(vm: RepoDetailViewModel) {
     item(key = "readme") {
         val readme by vm.readme.collectAsStateWithLifecycle()
+        val path by vm.path.collectAsStateWithLifecycle()
+        // Like GitHub: the repository README sits under the root file list.
+        if (path.isNotEmpty()) return@item
         when (val r = readme) {
             UiState.Loading -> SkeletonList(rows = 3)
             is UiState.Error -> ErrorState(r.message, vm::loadReadme)
             is UiState.Success -> if (r.data == null) {
                 MessageState(painterResource(Ic.Book), "No README", "This repository doesn’t have a README yet.")
             } else {
+                androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 12.dp))
+                Text("README.md", Modifier.padding(start = ScreenPadding, top = 12.dp), style = MaterialTheme.typography.titleSmall)
                 MarkdownText(
                     r.data,
                     modifier = Modifier.padding(ScreenPadding),
                     rawBase = "https://raw.githubusercontent.com/${vm.owner}/${vm.name}/${vm.currentRef() ?: "HEAD"}/",
                 )
+                }
             }
         }
     }

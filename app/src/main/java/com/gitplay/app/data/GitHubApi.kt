@@ -1,5 +1,6 @@
 package com.gitplay.app.data
 
+import com.gitplay.app.data.model.SocialAccount
 import com.gitplay.app.data.model.AccessTokenResponse
 import com.gitplay.app.data.model.DeviceCodeResponse
 import com.gitplay.app.data.model.GhBranch
@@ -318,6 +319,16 @@ interface GitHubApi {
     // =====================================================================
 
     // ----- Profile -----
+    @Headers("Cache-Control: no-cache")
+    @GET("users/{login}/social_accounts")
+    suspend fun socials(@Path("login") login: String): List<SocialAccount>
+
+    @POST("user/social_accounts")
+    suspend fun addSocials(@Body body: JsonObject): List<SocialAccount>
+
+    @retrofit2.http.HTTP(method = "DELETE", path = "user/social_accounts", hasBody = true)
+    suspend fun removeSocials(@Body body: JsonObject): retrofit2.Response<Unit>
+
     @PATCH("user")
     suspend fun updateProfile(@Body body: JsonObject): GhUser
 

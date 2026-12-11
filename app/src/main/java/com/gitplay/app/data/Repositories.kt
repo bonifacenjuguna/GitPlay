@@ -364,6 +364,17 @@ class GitHubRepository(private val api: GitHubApi) {
         )
     }
 
+    suspend fun socials(login: String): List<String> = api.socials(login).map { it.url }
+
+    suspend fun setSocials(old: List<String>, new: List<String>) = write {
+        fun body(urls: List<String>) = buildJsonObject { putJsonArray("account_urls") { urls.forEach { add(JsonPrimitive(it)) } } }
+        val remove = old - new.toSet()
+        val add = new - old.toSet()
+        // Remove first: GitHub allows four links at most.
+        if (remove.isNotEmpty()) ensureOk(api.removeSocials(body(remove)))
+        if (add.isNotEmpty()) api.addSocials(body(add))
+    }
+
     // ----- Repositories -----
 
     /** Creates a repository for the signed-in user, or for [org] when given. */

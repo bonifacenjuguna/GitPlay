@@ -23,6 +23,7 @@ class UserViewModel(
     val isMe: Boolean,
 ) : ViewModel() {
     private val _user = MutableStateFlow<UiState<GhUser>>(UiState.Loading)
+    suspend fun socials(): List<String> = safeCall { gitHub.socials(login) }.getOrNull().orEmpty()
     val user: StateFlow<UiState<GhUser>> = _user.asStateFlow()
     private val _following = MutableStateFlow<Boolean?>(null)
     val following: StateFlow<Boolean?> = _following.asStateFlow()

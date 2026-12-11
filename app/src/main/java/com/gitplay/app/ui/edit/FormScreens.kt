@@ -140,6 +140,13 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
     val snackbar = remember { SnackbarHostState() }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmArchive by remember { mutableStateOf(false) }
+    // null while checking
+    var nameOk by remember { mutableStateOf<Boolean?>(true) }
+    LaunchedEffect(form.name) {
+        nameOk = null
+        kotlinx.coroutines.delay(400)
+        nameOk = !vm.nameTaken(form.name)
+    }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -148,10 +155,10 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             BackTopBar(
-                "Repository settings", onBack = actions.back, subtitle = "${vm.owner}/${vm.name}",
+                "Edit repository", onBack = actions.back, subtitle = "${vm.owner}/${vm.name}",
                 actions = {
                     TextButton(
-                        enabled = !saving && vm.isDirty,
+                        enabled = !saving && vm.isDirty && nameOk == true && form.name.isNotBlank(),
                         onClick = { vm.save { newName -> onReposChanged(); if (!newName.equals(vm.name, true)) actions.replaceRepo(vm.owner, newName) } },
                     ) { Text("Save") }
                 },
@@ -163,7 +170,9 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
             is UiState.Error -> ErrorState(r.message, vm::load, Modifier.padding(padding))
             is UiState.Success -> FormBody(padding) {
                 FormSection("General") {
-                    OutlinedTextField(form.name, { v -> vm.update { it.copy(name = v.replace(' ', '-')) } }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(form.name, { v -> vm.update { it.copy(name = v.replace(' ', '-')) } }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        isError = nameOk == false,
+                        supportingText = if (nameOk == false) { { Text("You already have a repository with this name.") } } else null)
                     OutlinedTextField(form.description, { v -> vm.update { it.copy(description = v) } }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         form.homepage, { v -> vm.update { it.copy(homepage = v) } }, label = { Text("Website") },
@@ -332,6 +341,15 @@ fun EditProfileScreen(vm: EditProfileViewModel, actions: Actions, onSaved: () ->
                     form.twitter, { v -> vm.update { it.copy(twitter = v) } }, label = { Text("X / Twitter username") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
+                Text("Social links (X, Instagram, YouTube, LinkedIn…)", style = MaterialTheme.typography.titleSmall)
+                form.links.forEachIndexed { i, link ->
+                    OutlinedTextField(
+                        link, { v -> vm.update { it.copy(links = it.links.toMutableList().also { l -> l[i] = v }) } },
+                        label = { Text("Link ${i + 1}") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = if (link.contains('.')) { { com.gitplay.app.ui.user.SiteIcon(link) } } else null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                }
                 OutlinedButton(onClick = { uriHandler.openUri("https://github.com/settings/profile") }, modifier = Modifier.fillMaxWidth()) {
                     Text("Change profile picture on GitHub")
                 }

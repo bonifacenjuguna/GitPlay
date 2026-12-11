@@ -169,7 +169,12 @@ fun LabelChip(label: GhLabel, modifier: Modifier = Modifier) {
 
 /** Quiet inline stats: a value over a label, separated by hairlines. */
 @Composable
-fun StatStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+fun StatStrip(
+    items: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    selected: Int = -1,
+    onSelect: ((Int) -> Unit)? = null,
+) {
     Row(
         modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(24.dp), 24.dp, rememberAmbient()).padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -178,7 +183,14 @@ fun StatStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) 
             if (index > 0) {
                 Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)))
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            val picked = index == selected
+            Column(
+                Modifier.weight(1f).padding(horizontal = 6.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
+                    .then(if (onSelect != null) Modifier.clickable { onSelect(index) } else Modifier)
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(value, style = MaterialTheme.typography.titleMedium)
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
