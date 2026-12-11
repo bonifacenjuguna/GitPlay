@@ -52,7 +52,7 @@ fun openThread(actions: Actions, issue: GhIssue, fallbackOwner: String? = null, 
 
 /** The signed-in user's issues and pull requests across every repository. */
 @Composable
-fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: () -> Unit) {
+fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
     val filters by vm.filters.collectAsStateWithLifecycle()
     val state by vm.items.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.ensureLoaded() }

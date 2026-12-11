@@ -67,7 +67,7 @@ private val QuickLanguages = listOf("Kotlin", "Java", "Python", "JavaScript", "T
 
 /** Search all of GitHub, or browse what's trending when the search box is empty. */
 @Composable
-fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: () -> Unit) {
+fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: (() -> Unit)?) {
     val state by vm.state.collectAsStateWithLifecycle()
     val repos by vm.repos.state.collectAsStateWithLifecycle()
     val users by vm.users.state.collectAsStateWithLifecycle()

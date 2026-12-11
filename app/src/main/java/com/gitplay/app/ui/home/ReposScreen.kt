@@ -58,7 +58,7 @@ private val ChipButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp
 
 /** All repositories the GitHub App can see, with search, type filter, language filter and sorting. */
 @Composable
-fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: () -> Unit, onManageAccess: () -> Unit) {
+fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onManageAccess: () -> Unit) {
     val state by vm.repos.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     val filters by vm.library.collectAsStateWithLifecycle()

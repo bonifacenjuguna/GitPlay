@@ -49,6 +49,7 @@ import com.gitplay.app.ui.gists.GistEditorScreen
 import com.gitplay.app.ui.gists.GistScreen
 import com.gitplay.app.ui.gists.GistsScreen
 import com.gitplay.app.ui.settings.SettingsScreen
+import com.gitplay.app.ui.about.AboutScreen
 import com.gitplay.app.ui.stats.StatisticsScreen
 import com.gitplay.app.ui.stats.StatsViewModel
 import com.gitplay.app.ui.user.OrgsScreen
@@ -64,6 +65,7 @@ private const val STARRED = "starred"
 private const val ORGS = "orgs"
 private const val SETTINGS = "settings"
 private const val STATS = "statistics"
+private const val ABOUT = "about"
 private const val THREAD = "thread/{owner}/{name}/{number}"
 private const val COMMIT = "commit/{owner}/{name}/{sha}"
 private const val RUN = "run/{owner}/{name}/{runId}"
@@ -95,6 +97,7 @@ class Actions(
     val orgs: () -> Unit,
     val settings: () -> Unit,
     val stats: () -> Unit,
+    val about: () -> Unit,
     val run: (owner: String, name: String, runId: Long) -> Unit,
     val notifications: () -> Unit,
     val inbox: () -> Unit,
@@ -135,6 +138,7 @@ private fun actionsFor(nav: NavHostController) = Actions(
     orgs = { nav.navigate(ORGS) },
     settings = { nav.navigate(SETTINGS) },
     stats = { nav.navigate(STATS) },
+    about = { nav.navigate(ABOUT) },
     run = { o, n, id -> nav.navigate("run/${e(o)}/${e(n)}/$id") },
     notifications = { nav.navigate(NOTIFICATIONS) },
     inbox = { nav.navigate(INBOX) },
@@ -284,6 +288,10 @@ fun GitPlayRoot(container: AppContainer) {
         page(SETTINGS) {
             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(container) } })
             SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user, onOpenNotifications = actions.notifications)
+        }
+
+        page(ABOUT) {
+            AboutScreen(onBack = actions.back, onRepositoryAccess = { mainVm.markInstallOpened() })
         }
 
         page(STATS) {

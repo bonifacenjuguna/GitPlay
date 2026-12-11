@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -101,16 +102,18 @@ fun HomeShell(
     prefs: UserPrefs,
     actions: Actions,
 ) {
-    val startTab = remember(prefs) { prefs.startTab.value.ordinal }
-    var tabIndex by rememberSaveable { mutableIntStateOf(startTab) }
+    // The hamburger lives on the start screen only, so it follows the "Start screen" setting live.
+    val startIndex = prefs.startTab.collectAsStateWithLifecycle().value.ordinal
+    var tabIndex by rememberSaveable { mutableIntStateOf(prefs.startTab.value.ordinal) }
     val navItems = remember { Tab.entries.map { NavBarItem(it.label, it.icon) } }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val openMenu: () -> Unit = { scope.launch { drawer.open() } }
+    val menuFor: (Int) -> (() -> Unit)? = { index -> if (index == startIndex) openMenu else null }
     val uriHandler = LocalUriHandler.current
     val userState by main.user.collectAsStateWithLifecycle()
     val me = (userState as? UiState.Success)?.data
 
-    val openMenu: () -> Unit = { scope.launch { drawer.open() } }
 
     // Repository access lives on GitHub. Remember that we sent the user there so we reload when they come back.
     val openAccess: () -> Unit = {
@@ -130,13 +133,14 @@ fun HomeShell(
     val fromMenu: (() -> Unit) -> Unit = { action -> action() }
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(enabled = !drawer.isOpen && tabIndex != 0) { tabIndex = 0 }
+    BackHandler(enabled = !drawer.isOpen && tabIndex != startIndex) { tabIndex = startIndex }
 
     val backdrop = rememberGraphicsLayer()
     val tabState = rememberSaveableStateHolder()
     val ambient = rememberAmbient()
     ModalNavigationDrawer(
         drawerState = drawer,
+        gesturesEnabled = tabIndex == startIndex || drawer.isOpen,
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.fillMaxWidth(0.82f).widthIn(max = 310.dp).padding(8.dp).liquidGlass(
@@ -156,13 +160,7 @@ fun HomeShell(
                     DrawerItem("Notifications", painterResource(Ic.BellOutline)) { fromMenu(actions.notifications) }
                     DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
                     DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
-                    HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
-                    DrawerItem("Repository access", painterResource(Ic.OpenNew)) {
-                        fromMenu(openAccess)
-                    }
-                    DrawerItem("Open GitHub", painterResource(Ic.OpenNew)) {
-                        fromMenu { uriHandler.openUri("https://github.com") }
-                    }
+                    DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }
                     Spacer(Modifier.weight(1f))
                     Text(
                         "GitPlay ${BuildConfig.VERSION_NAME}",
@@ -203,7 +201,7 @@ fun HomeShell(
                         Tab.HOME -> DashboardScreen(
                             vm = main,
                             actions = actions,
-                            onMenu = openMenu,
+                            onMenu = menuFor(Tab.HOME.ordinal),
                             onOpenWork = { kind, role ->
                                 work.show(kind, role)
                                 tabIndex = Tab.WORK.ordinal
@@ -213,9 +211,9 @@ fun HomeShell(
                                 tabIndex = Tab.EXPLORE.ordinal
                             },
                         )
-                        Tab.REPOS -> ReposScreen(vm = main, actions = actions, onMenu = openMenu, onManageAccess = openAccess)
-                        Tab.WORK -> WorkScreen(vm = work, actions = actions, onMenu = openMenu)
-                        Tab.EXPLORE -> ExploreScreen(vm = explore, actions = actions, onMenu = openMenu)
+                        Tab.REPOS -> ReposScreen(vm = main, actions = actions, onMenu = menuFor(Tab.REPOS.ordinal), onManageAccess = openAccess)
+                        Tab.WORK -> WorkScreen(vm = work, actions = actions, onMenu = menuFor(Tab.WORK.ordinal))
+                        Tab.EXPLORE -> ExploreScreen(vm = explore, actions = actions, onMenu = menuFor(Tab.EXPLORE.ordinal))
                     } }
                 }
                 }

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+The menu (hamburger) now appears only on your start screen. Pick it in Settings → Start screen.
+New About page: what’s new, send feedback, repository access and GitHub links.
 README now opens first on a repository, with Code next to it.
 Long-press a repository in the list for a quick menu: pin to top, star, find in repository, notify me about runs, share, copy clone URL, open on GitHub and (for admins) repository settings. Pinned repositories stay at the top of the list.
 New Statistics screen in the menu (Usage moved out of Settings): time in the app, activity heatmap, streaks, screens opened, most opened repositories, GitHub quota gauges, requests per hour and by area, cache savings. Everything is counted on the device and nothing is uploaded.

@@ -87,7 +87,7 @@ private fun greeting(): String {
 fun DashboardScreen(
     vm: MainViewModel,
     actions: Actions,
-    onMenu: () -> Unit,
+    onMenu: (() -> Unit)?,
     onOpenWork: (WorkKind, WorkRole) -> Unit,
     onSearch: () -> Unit,
 ) {

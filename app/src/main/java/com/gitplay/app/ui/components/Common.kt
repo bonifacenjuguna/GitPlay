@@ -96,15 +96,16 @@ fun BackTopBar(
 @Composable
 fun MenuTopBar(
     title: String,
-    onMenu: () -> Unit,
+    onMenu: (() -> Unit)?,
     modifier: Modifier = Modifier,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     TopAppBar(
         modifier = modifier,
         title = { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        // Only the start screen carries the hamburger; the other tabs pass null.
         navigationIcon = {
-            GlassCapsule { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") } }
+            if (onMenu != null) GlassCapsule { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") } }
         },
         actions = { GlassCapsule { actions() } },
         colors = TopAppBarDefaults.topAppBarColors(

@@ -202,20 +202,6 @@ fun SettingsScreen(
                 prefs.clearSearches()
             }
             ClickRow("Clear cached data", "${formatSize(cacheBytes)} of saved GitHub responses") { vm.clearCache() }
-
-            Section("About")
-            ListItem(
-                headlineContent = { Text("GitPlay") },
-                supportingContent = { Text("Version ${BuildConfig.VERSION_NAME}") },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            )
-            Text(
-                "Your GitHub token is stored encrypted with the Android Keystore. GitPlay has no analytics or ads; " +
-                    "it only talks to GitHub.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = ScreenPadding),
-            )
         }
     }
 
