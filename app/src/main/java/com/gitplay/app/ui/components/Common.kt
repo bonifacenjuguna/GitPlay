@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.components
 
+import androidx.compose.foundation.clickable
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableLongStateOf
@@ -283,15 +284,27 @@ fun LazyListScope.pagerFooter(state: PageState<*>, onMore: () -> Unit, onRetry: 
 // ---------- Small pieces ----------
 
 @Composable
-fun Avatar(url: String, size: Dp, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = CircleShape) {
+fun Avatar(
+    url: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
+    onViewProfile: (() -> Unit)? = null,
+    openable: Boolean = true,
+) {
+    val show = androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(false) }
+    // Tiny repository icons stay part of their row; anything bigger opens full screen.
+    val canOpen = openable && url.isNotBlank() && size >= 28.dp
     AsyncImage(
         model = url.ifBlank { null },
         contentDescription = "Avatar",
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .then(if (canOpen) Modifier.clickable { show.value = true } else Modifier),
     )
+    if (show.value) AvatarViewer(url, onViewProfile) { show.value = false }
 }
 
 @Composable

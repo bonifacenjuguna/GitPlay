@@ -1,5 +1,8 @@
 package com.gitplay.app.ui.home
 
+import java.time.format.DateTimeFormatter
+import java.time.LocalDate
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,28 +39,25 @@ private fun Modifier.card(radius: Int = 28) =
     liquidGlass(RoundedCornerShape(radius.dp), radius.dp, rememberAmbient())
 
 @Composable
-fun HeroCard(avatar: String?, greeting: String, name: String, waiting: Int) {
+fun HeroCard(avatar: String?, greeting: String, name: String) {
+    val today = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) }
     Row(
         Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp).fillMaxWidth().card()
-            .background(Brush.linearGradient(listOf(Blue.copy(alpha = .16f), Violet.copy(alpha = .10f), Color.Transparent)), RoundedCornerShape(28.dp))
-            .padding(18.dp),
+            .padding(horizontal = 22.dp, vertical = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (avatar != null) {
-            Box(Modifier.border(2.5.dp, Brush.sweepGradient(listOf(Blue, Violet, Teal, Blue)), CircleShape).padding(5.dp)) {
-                Avatar(avatar, 56.dp)
-            }
-        }
         Column(Modifier.weight(1f)) {
-            Text(greeting, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(greeting, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                if (waiting == 0) "✨ You're all caught up" else "$waiting waiting for you",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                name.substringBefore(' '),
+                style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(6.dp))
+            Text(today, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (avatar != null) Avatar(avatar, 68.dp)
     }
 }
 
@@ -130,9 +130,9 @@ fun CodeCard(languages: List<Pair<String, Long>>, repos: Int, stars: Int, forks:
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("★ Stars" to stars, "⑂ Forks" to forks, "Followers" to followers).forEach { (label, n) ->
+            listOf("Stars" to stars, "Forks" to forks, "Followers" to followers).forEach { (label, n) ->
                 Column(
-                    Modifier.weight(1f).background(MaterialTheme.colorScheme.primary.copy(alpha = .07f), RoundedCornerShape(16.dp)).padding(vertical = 10.dp),
+                    Modifier.weight(1f).padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(compactCount(n), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

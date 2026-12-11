@@ -19,7 +19,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.viewinterop.AndroidView
 import com.gitplay.app.GitPlayApp
+import com.gitplay.app.ui.components.copyText
 import okhttp3.Request
+
+private val preRegex = Regex("""<pre\b[^>]*>(.*?)</pre>""", RegexOption.DOT_MATCHES_ALL)
 
 private fun Color.css() = "#%06X".format(toArgb() and 0xFFFFFF)
 
@@ -33,9 +36,21 @@ fun ReadmeWebView(html: String, owner: String, repo: String, ref: String) {
     val blob = "https://github.com/$owner/$repo/blob/$ref/"
     val raw = "https://raw.githubusercontent.com/$owner/$repo/$ref/"
 
+    val codes = remember(html) {
+        preRegex.findAll(html).map { m ->
+            m.groupValues[1].replace(Regex("<[^>]+>"), "")
+                .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                .replace("&#39;", "'").replace("&amp;", "&").trimEnd()
+        }.toList()
+    }
+    val currentCodes = rememberUpdatedState(codes)
+
     val page = remember(html, colors, blob) {
+        var index = 0
         // Images must point at raw files, and in-page anchors open the same section on GitHub.
         val body = html
+            // Scripts are off, so each Copy button is a link the app handles itself.
+            .replace(preRegex) { m -> """<div class="cb"><a class="copy" href="gitplay-copy:${index++}">Copy</a>${m.value}</div>""" }
             .replace(Regex("""(<(?:img|source)\b[^>]*?\b(?:src|srcset)=")([^"]+)(")""")) { m ->
                 val url = m.groupValues[2]
                 val fixed = when {
@@ -64,8 +79,12 @@ fun ReadmeWebView(html: String, owner: String, repo: String, ref: String) {
         blockquote{margin:0 0 16px;padding:0 1em;opacity:.75;border-left:4px solid $line}
         hr{border:0;border-top:2px solid $line;margin:24px 0}ul,ol{padding-left:1.6em}
         summary{font-weight:600}.anchor,.zeroclipboard-container,svg.octicon-link{display:none}
-        .markdown-alert{border-left:4px solid ${colors.primary.css()};padding:0 1em;margin-bottom:16px}
-        .markdown-alert-title{font-weight:600}.markdown-alert svg{display:none}
+        .markdown-alert{border-left:4px solid var(--a);background:color-mix(in srgb,var(--a) 9%,transparent);border-radius:0 12px 12px 0;padding:2px 14px;margin-bottom:16px}
+        .markdown-alert-title{font-weight:700;color:var(--a)}.markdown-alert svg{display:none}
+        .markdown-alert{--a:#0969da}.markdown-alert-tip{--a:#1a7f37}.markdown-alert-important{--a:#8250df}.markdown-alert-warning{--a:#9a6700}.markdown-alert-caution{--a:#cf222e}
+        .cb{position:relative;margin:0 0 16px}.cb pre{margin:0;padding-top:40px}
+        .copy{position:absolute;top:8px;right:8px;font-size:12px;font-weight:600;padding:3px 12px;border:1px solid $line;border-radius:20px}
+        .pl-c{opacity:.6}.pl-k{color:#cf222e}.pl-s,.pl-pds{color:${if (dark) "#a5d6ff" else "#0a3069"}}.pl-c1{color:${if (dark) "#79c0ff" else "#0550ae"}}.pl-en{color:#8250df}
         .task-list-item{list-style:none}
         </style></head><body>$body</body></html>"""
     }
@@ -83,7 +102,14 @@ fun ReadmeWebView(html: String, owner: String, repo: String, ref: String) {
                 settings.allowContentAccess = false
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                        runCatching { openUri.value.openUri(request.url.toString()) }
+                        if (request.url.scheme == "gitplay-copy") {
+                            currentCodes.value.getOrNull(request.url.schemeSpecificPart.toIntOrNull() ?: -1)?.let {
+                                copyText(context, "Code", it)
+                                android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            runCatching { openUri.value.openUri(request.url.toString()) }
+                        }
                         return true
                     }
 

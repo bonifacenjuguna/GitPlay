@@ -130,8 +130,7 @@ fun DashboardScreen(
                     item { SearchPill(onClick = onSearch) }
 
                     item {
-                        val waiting = listOfNotNull(counts.assigned, counts.pulls, counts.reviews).sum()
-                        HeroCard(user?.avatarUrl, greeting(), user?.name ?: user?.login ?: "Welcome", waiting)
+                        HeroCard(user?.avatarUrl, greeting(), user?.name ?: user?.login ?: "Welcome")
                     }
 
                     // Runs the user is watching right now

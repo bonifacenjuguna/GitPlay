@@ -253,7 +253,7 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Avatar(
                 repo.owner.avatarUrl, 48.dp,
-                modifier = Modifier.clickable { actions.user(repo.owner.login) },
+                onViewProfile = { actions.user(repo.owner.login) },
                 shape = MaterialTheme.shapes.medium,
             )
             Column(Modifier.weight(1f)) {
@@ -319,7 +319,7 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 Text("Top contributors", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     contributors.forEach { c ->
-                        Avatar(c.avatarUrl, 34.dp, Modifier.clickable { actions.user(c.login) })
+                        Avatar(c.avatarUrl, 34.dp, onViewProfile = { actions.user(c.login) })
                     }
                 }
             }

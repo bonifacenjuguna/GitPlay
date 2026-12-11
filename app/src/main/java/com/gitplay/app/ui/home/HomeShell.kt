@@ -237,7 +237,7 @@ private fun DrawerHeader(user: GhUser?, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (user != null) {
-            Avatar(user.avatarUrl, 64.dp)
+            Avatar(user.avatarUrl, 64.dp, openable = false) // the whole header opens the profile
             Column {
                 Text(user.name ?: user.login, style = MaterialTheme.typography.titleLarge)
                 Text("@${user.login}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

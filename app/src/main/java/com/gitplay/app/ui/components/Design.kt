@@ -185,14 +185,19 @@ fun StatStrip(
             }
             val picked = index == selected
             Column(
-                Modifier.weight(1f).padding(horizontal = 6.dp).clip(RoundedCornerShape(16.dp))
-                    .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
-                    .then(if (onSelect != null) Modifier.clickable { onSelect(index) } else Modifier)
-                    .padding(vertical = 4.dp),
+                Modifier.weight(1f)
+                    .then(if (onSelect != null) Modifier.clickable { onSelect(index) } else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(value, style = MaterialTheme.typography.titleMedium)
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.titleMedium, color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                // A short accent line marks the open list; no filled box over the glass.
+                if (onSelect != null) {
+                    Box(
+                        Modifier.padding(top = 5.dp).width(22.dp).height(3.dp)
+                            .background(if (picked) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(2.dp))
+                    )
+                }
             }
         }
     }
