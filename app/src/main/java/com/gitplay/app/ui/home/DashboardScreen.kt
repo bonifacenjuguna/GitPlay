@@ -99,8 +99,6 @@ fun DashboardScreen(
     val finishedRuns by vm.prefs.recentRuns.collectAsStateWithLifecycle()
     val seenAt by vm.prefs.inboxSeenAt.collectAsStateWithLifecycle()
     val unreadRuns = remember(finishedRuns, seenAt) { finishedRuns.count { it.at > seenAt } }
-    val lastUpdated by vm.lastUpdated.collectAsStateWithLifecycle()
-    val autoSeconds by vm.prefs.autoRefreshSeconds.collectAsStateWithLifecycle()
     val user = (userState as? UiState.Success)?.data
 
     Column(Modifier.fillMaxSize()) {
@@ -171,7 +169,6 @@ fun DashboardScreen(
                     }
 
                     item { SectionHeader("Needs your attention") }
-                    item { LiveStatus(lastUpdated, autoSeconds) }
                     item {
                         AttentionTiles(counts.assigned, counts.pulls, counts.reviews, onOpenWork)
                     }
