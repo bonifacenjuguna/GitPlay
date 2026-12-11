@@ -223,7 +223,7 @@ private fun SearchPill(onClick: () -> Unit) {
         onClick = onClick,
         shape = CircleShape,
         color = androidx.compose.ui.graphics.Color.Transparent,
-        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth().heightIn(min = 52.dp).liquidGlass(CircleShape, 40.dp, rememberAmbient()),
+        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth().heightIn(min = 46.dp).liquidGlass(CircleShape, 40.dp, rememberAmbient()),
     ) {
         Row(
             Modifier.padding(horizontal = 18.dp),

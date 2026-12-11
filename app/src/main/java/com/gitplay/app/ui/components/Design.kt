@@ -440,14 +440,14 @@ private fun Modifier.quickClickable(onClick: () -> Unit, onLongClick: (() -> Uni
 fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = (if (modifier == Modifier) modifier.width(224.dp) else modifier).liquidGlass(MaterialTheme.shapes.medium, 14.dp, rememberAmbient()),
+        modifier = (if (modifier == Modifier) modifier.width(196.dp) else modifier).liquidGlass(MaterialTheme.shapes.medium, 14.dp, rememberAmbient()),
         shape = MaterialTheme.shapes.medium,
         color = Color.Transparent,
         border = CardBorder,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Avatar(repo.owner.avatarUrl, 22.dp, shape = RoundedCornerShape(6.dp))
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Avatar(repo.owner.avatarUrl, 18.dp, shape = RoundedCornerShape(6.dp))
                 Text(
                     repo.owner.login,
                     style = MaterialTheme.typography.labelMedium,
@@ -461,8 +461,7 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 repo.description ?: "Tap to open",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 2,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

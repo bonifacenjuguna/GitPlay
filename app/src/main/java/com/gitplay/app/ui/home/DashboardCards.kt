@@ -80,13 +80,13 @@ fun AttentionTiles(issues: Int?, pulls: Int?, reviews: Int?, open: (WorkKind, Wo
 private fun Tile(label: String, count: Int?, icon: Int, accent: Color, modifier: Modifier, onClick: () -> Unit) {
     val active = (count ?: 0) > 0
     Column(
-        modifier.card(24).clip(RoundedCornerShape(24.dp))
+        modifier.card(20).clip(RoundedCornerShape(20.dp))
             .background(accent.copy(alpha = if (active) .18f else .05f))
-            .clickable(onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Box(Modifier.size(34.dp).background(accent.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(18.dp), tint = accent)
+        Box(Modifier.size(26.dp).background(accent.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(14.dp), tint = accent)
         }
         // A new number slides in, so a change is easy to notice.
         AnimatedContent(
@@ -94,7 +94,7 @@ private fun Tile(label: String, count: Int?, icon: Int, accent: Color, modifier:
             transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) },
             label = "count",
         ) { value ->
-            Text(value?.toString() ?: "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(value?.toString() ?: "–", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
@@ -108,13 +108,13 @@ fun CodeCard(languages: List<Pair<String, Long>>, repos: Int, stars: Int, forks:
     val total = shown.sumOf { it.second }.coerceAtLeast(1).toFloat()
 
     Column(
-        Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().card().padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().card(22).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Box(Modifier.size(118.dp), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
-                    val w = 14.dp.toPx()
+                    val w = 10.dp.toPx()
                     var start = -90f
                     shown.forEach { (language, value) ->
                         val sweep = value / total * 360f
@@ -126,11 +126,11 @@ fun CodeCard(languages: List<Pair<String, Long>>, repos: Int, stars: Int, forks:
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(compactCount(repos), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("repos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(compactCount(repos), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("repos", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 shown.forEach { (language, value) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).background(languageColor(language), CircleShape))
@@ -144,10 +144,10 @@ fun CodeCard(languages: List<Pair<String, Long>>, repos: Int, stars: Int, forks:
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Stars" to stars, "Forks" to forks, "Followers" to followers).forEach { (label, n) ->
                 Column(
-                    Modifier.weight(1f).padding(vertical = 4.dp),
+                    Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(compactCount(n), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(compactCount(n), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

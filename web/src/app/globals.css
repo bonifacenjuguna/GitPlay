@@ -68,9 +68,22 @@ body { background: var(--bg); color: var(--ink); line-height: 1.55; }
 .gp-nav button.on { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); font-weight: 600; }
 .gp-nav button:focus-visible, .screen button:focus-visible { outline: 2px solid var(--blue); }
 
-.features { display: grid; column-gap: 3rem; padding-bottom: 4rem; }
-@media (min-width: 44rem) { .features { grid-template-columns: 1fr 1fr; } }
-.features article { border-top: 1px solid var(--rim); padding: 1.5rem 0; }
-.features h2 { font-size: 1.25rem; font-weight: 700; }
-.features p { color: var(--muted); margin-top: .35rem; }
+.features { display: grid; gap: 1rem; padding-bottom: 5rem; }
+@media (min-width: 40rem) { .features { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 64rem) {
+  .features { grid-template-columns: repeat(12, 1fr); }
+  .features article:nth-child(1) { grid-column: span 7; }
+  .features article:nth-child(2) { grid-column: span 5; }
+  .features article:nth-child(3) { grid-column: span 5; }
+  .features article:nth-child(4) { grid-column: span 7; }
+  .features article:nth-child(5), .features article:nth-child(6) { grid-column: span 6; }
+}
+.features article { position: relative; overflow: hidden; padding: 1.6rem 1.6rem 1.7rem; border-radius: 1.75rem; border: 1px solid var(--rim);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 10%, var(--glass)), var(--glass) 60%); box-shadow: inset 0 1px 0 var(--shine); backdrop-filter: blur(16px); transition: border-color .2s, translate .2s; }
+.features article::after { content: ""; position: absolute; width: 9rem; height: 9rem; right: -3rem; top: -3rem; border-radius: 50%; background: var(--c); opacity: .12; filter: blur(30px); pointer-events: none; }
+.features article:hover { border-color: color-mix(in srgb, var(--c) 45%, var(--rim)); translate: 0 -2px; }
+@media (prefers-reduced-motion: reduce) { .features article { transition: none; } .features article:hover { translate: none; } }
+.fi { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: 1.1rem; border-radius: 50%; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.features h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; }
+.features p { color: var(--muted); margin-top: .4rem; max-width: 30rem; }
 .foot { border-top: 1px solid var(--rim); padding: 1.5rem 0 2.5rem; font-size: .85rem; color: var(--muted); }
