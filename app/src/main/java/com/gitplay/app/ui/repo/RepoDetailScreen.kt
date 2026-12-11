@@ -413,10 +413,7 @@ private fun FileRow(name: String, isDir: Boolean, size: Long?, onClick: () -> Un
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Icon(
-                painterResource(if (isDir) Ic.Folder else Ic.File), null, Modifier.size(22.dp),
-                tint = if (isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            FileTypeIcon(name, isDir)
             Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (size != null) Text(formatSize(size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

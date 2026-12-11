@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -73,11 +74,15 @@ fun FileChangeCard(file: GhFileChange, modifier: Modifier = Modifier, initiallyE
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val color = statusColor(file.status)
-                Box(
-                    Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(statusLetter(file.status), style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
+                // File-type icon with a small status badge (A / M / D / R) in the corner, like VS Code's source control view.
+                Box(Modifier.size(26.dp)) {
+                    FileTypeIcon(file.filename, isDir = false, modifier = Modifier.align(Alignment.TopStart), size = 22.dp)
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(13.dp).clip(CircleShape).background(color),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(statusLetter(file.status), color = Color.White, fontSize = 8.sp, lineHeight = 8.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(

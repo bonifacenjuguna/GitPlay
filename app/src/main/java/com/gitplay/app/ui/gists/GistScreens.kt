@@ -66,6 +66,7 @@ import com.gitplay.app.ui.GistViewModel
 import com.gitplay.app.ui.GistsViewModel
 import com.gitplay.app.ui.components.BackTopBar
 import com.gitplay.app.ui.components.ErrorState
+import com.gitplay.app.ui.components.FileTypeIcon
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.LoadingState
 import com.gitplay.app.ui.components.MarkdownText
@@ -169,6 +170,8 @@ fun GistScreen(vm: GistViewModel, actions: Actions) {
                     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                FileTypeIcon(file.filename, isDir = false, size = 20.dp)
+                                Spacer(Modifier.size(10.dp))
                                 Text(file.filename, style = MaterialTheme.typography.titleSmall, fontFamily = MonoFont, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 TextButton(onClick = { copyText(context, file.filename, file.content.orEmpty()) }) { Text("Copy") }
                             }

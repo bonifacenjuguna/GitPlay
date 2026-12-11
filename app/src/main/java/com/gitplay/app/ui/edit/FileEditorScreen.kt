@@ -56,6 +56,7 @@ import com.gitplay.app.ui.FileEditorViewModel
 import com.gitplay.app.ui.UploadViewModel
 import com.gitplay.app.ui.components.BackTopBar
 import com.gitplay.app.ui.components.ErrorState
+import com.gitplay.app.ui.components.FileTypeIcon
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.LoadingState
 import com.gitplay.app.ui.components.MarkdownText
@@ -204,7 +205,7 @@ fun UploadScreen(vm: UploadViewModel, actions: Actions) {
             }
             files.forEach { file ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(painterResource(Ic.File), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FileTypeIcon(file.name, isDir = false)
                     Column(Modifier.weight(1f)) {
                         Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (file.size >= 0) {

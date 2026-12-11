@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
             val mode by container.prefs.themeMode.collectAsStateWithLifecycle()
             val dynamic by container.prefs.dynamicColor.collectAsStateWithLifecycle()
             val pureBlack by container.prefs.pureBlack.collectAsStateWithLifecycle()
+            val fileIcons by container.prefs.fileIconStyle.collectAsStateWithLifecycle()
             val dark = isDarkFor(mode)
             // Keep status / navigation bar icons readable when the in-app theme differs from the system theme.
             LaunchedEffect(dark) {
@@ -39,7 +40,9 @@ class MainActivity : ComponentActivity() {
                 )
             }
             GitPlayTheme(darkTheme = dark, dynamicColor = dynamic, pureBlack = pureBlack) {
-                GitPlayRoot(container)
+                androidx.compose.runtime.CompositionLocalProvider(com.gitplay.app.ui.components.LocalFileIconStyle provides fileIcons) {
+                    GitPlayRoot(container)
+                }
             }
         }
     }

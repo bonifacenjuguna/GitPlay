@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
+/** How file & folder icons look in browsers, search, diffs and gists. */
+enum class FileIconStyle(val label: String) { VIVID("Vivid"), TONAL("Tonal"), PLAIN("Plain") }
+
 /** Which tab GitPlay opens on. */
 enum class StartTab(val label: String) {
     HOME("Home"), REPOS("Repositories"), WORK("Work"), EXPLORE("Explore")
@@ -37,6 +40,15 @@ class UserPrefs(context: Context) {
     fun setThemeMode(mode: ThemeMode) {
         sp.edit().putString(KEY_THEME, mode.name).apply()
         _themeMode.value = mode
+    }
+
+    private val _fileIconStyle = MutableStateFlow(
+        runCatching { FileIconStyle.valueOf(sp.getString(KEY_FILE_ICONS, null) ?: "VIVID") }.getOrDefault(FileIconStyle.VIVID)
+    )
+    val fileIconStyle: StateFlow<FileIconStyle> = _fileIconStyle.asStateFlow()
+    fun setFileIconStyle(style: FileIconStyle) {
+        sp.edit().putString(KEY_FILE_ICONS, style.name).apply()
+        _fileIconStyle.value = style
     }
 
     private val _dynamicColor = MutableStateFlow(sp.getBoolean(KEY_DYNAMIC, false))
@@ -457,6 +469,7 @@ class UserPrefs(context: Context) {
         const val DEFAULT_FONT_SIZE = 12.5f
 
         private const val KEY_THEME = "theme"
+        private const val KEY_FILE_ICONS = "file_icons"
         private const val KEY_DYNAMIC = "dynamic"
         private const val KEY_BLACK = "black"
         private const val KEY_INSTALL_PROMPTED = "install_prompted"

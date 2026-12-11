@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.BuildConfig
 import com.gitplay.app.data.StartTab
 import com.gitplay.app.data.ThemeMode
+import com.gitplay.app.data.FileIconStyle
 import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
 import com.gitplay.app.ui.MainViewModel
@@ -52,6 +53,7 @@ fun SettingsScreen(
     val theme by prefs.themeMode.collectAsStateWithLifecycle()
     val dynamic by prefs.dynamicColor.collectAsStateWithLifecycle()
     val pureBlack by prefs.pureBlack.collectAsStateWithLifecycle()
+    val fileIcons by prefs.fileIconStyle.collectAsStateWithLifecycle()
     val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
     val lineNumbers by prefs.lineNumbers.collectAsStateWithLifecycle()
     val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
@@ -117,6 +119,32 @@ fun SettingsScreen(
                 onChange = prefs::setDynamicColor,
             )
             SwitchRow("AMOLED black", "True black in dark mode. Saves battery on OLED screens", pureBlack, onChange = prefs::setPureBlack)
+            Column(
+                Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("File icons", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    when (fileIcons) {
+                        FileIconStyle.VIVID -> "Full-color icons for every file type and folder, like VS Code"
+                        FileIconStyle.TONAL -> "Soft tinted icons that blend with your theme"
+                        FileIconStyle.PLAIN -> "Classic single-color file and folder icons"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    FileIconStyle.entries.forEachIndexed { index, style ->
+                        SegmentedButton(
+                            selected = fileIcons == style,
+                            onClick = { prefs.setFileIconStyle(style) },
+                            shape = SegmentedButtonDefaults.itemShape(index, FileIconStyle.entries.size),
+                            label = { Text(style.label) },
+                        )
+                    }
+                }
+                FileIconPreviewStrip(Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
 
             Section("Code & reading")
             Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {

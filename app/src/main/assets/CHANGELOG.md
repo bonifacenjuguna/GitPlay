@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+Colored file and folder icons, like VS Code: hundreds of file types (Kotlin, TypeScript, Gradle, Docker, lock files, licenses, READMEs and more) and smart folder icons (src, docs, tests, .github, assets…). Diffs show the file icon with an A / M / D badge. Pick Vivid, Tonal or Plain in Settings → Appearance.
 The menu (hamburger) now appears only on your start screen. Pick it in Settings → Start screen.
 New About page: what’s new, send feedback, repository access and GitHub links.
 README now opens first on a repository, with Code next to it.

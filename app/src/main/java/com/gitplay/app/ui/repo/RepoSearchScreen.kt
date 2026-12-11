@@ -146,7 +146,7 @@ private fun PathRow(path: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(painterResource(Ic.File), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        FileTypeIcon(path.substringAfterLast('/'), isDir = false, size = 20.dp)
         Column(Modifier.weight(1f)) {
             Text(path.substringAfterLast('/'), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val folder = path.substringBeforeLast('/', "")
