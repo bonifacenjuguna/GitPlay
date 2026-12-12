@@ -323,6 +323,8 @@ data class GhAsset(
     val size: Long = 0,
     @SerialName("download_count") val downloadCount: Int = 0,
     @SerialName("browser_download_url") val url: String = "",
+    /** "uploaded", or "starter" for the empty leftover of an upload that broke off. */
+    val state: String = "uploaded",
 )
 
 @Serializable

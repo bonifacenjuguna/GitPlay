@@ -625,6 +625,22 @@ interface GitHubApi {
         @Path("id") id: Long,
     ): retrofit2.Response<Unit>
 
+    @GET("repos/{owner}/{repo}/releases/{id}/assets")
+    suspend fun getReleaseAssets(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("id") releaseId: Long,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<com.gitplay.app.data.model.GhAsset>
+
+    @DELETE("repos/{owner}/{repo}/releases/assets/{assetId}")
+    suspend fun deleteReleaseAsset(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("assetId") assetId: Long,
+    ): retrofit2.Response<Unit>
+
     // ----- Gists -----
     @GET("gists")
     suspend fun getGists(

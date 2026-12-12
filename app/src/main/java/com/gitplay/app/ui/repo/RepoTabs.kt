@@ -76,7 +76,11 @@ fun LazyListScope.releasesTab(vm: RepoDetailViewModel, canWrite: Boolean = false
                 state.items.isEmpty() -> MessageState(painterResource(Ic.Tag), "No releases", "This repository hasn’t published a release.")
                 else -> {
                     state.items.forEach { r ->
-                        ReleaseCard(r, "https://raw.githubusercontent.com/${vm.owner}/${vm.name}/HEAD/", onDelete = if (canWrite) ({ vm.deleteRelease(r) }) else null)
+                        ReleaseCard(
+                            r, "https://raw.githubusercontent.com/${vm.owner}/${vm.name}/HEAD/",
+                            onDelete = if (canWrite) ({ vm.deleteRelease(r) }) else null,
+                            owner = vm.owner, repo = vm.name,
+                        )
                     }
                     InlineFooter(state, vm.releases::loadMore)
                 }
@@ -86,7 +90,7 @@ fun LazyListScope.releasesTab(vm: RepoDetailViewModel, canWrite: Boolean = false
 }
 
 @Composable
-private fun ReleaseCard(release: GhRelease, rawBase: String, onDelete: (() -> Unit)? = null) {
+private fun ReleaseCard(release: GhRelease, rawBase: String, onDelete: (() -> Unit)? = null, owner: String, repo: String) {
     var confirmDelete by remember(release.id) { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     var expanded by remember(release.id) { mutableStateOf(false) }
@@ -136,9 +140,12 @@ private fun ReleaseCard(release: GhRelease, rawBase: String, onDelete: (() -> Un
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        if (onDelete != null) DeleteAssetButton(owner, repo, asset)
                     }
                 }
             }
+            // onDelete is only passed to people who can write to the repository.
+            if (onDelete != null) ReleaseUploadSection(owner, repo, release)
         }
     }
     if (confirmDelete && onDelete != null) {

@@ -927,6 +927,22 @@ class GitHubRepository(private val api: GitHubApi) {
 
     suspend fun deleteRelease(owner: String, name: String, id: Long) = write { ensureOk(api.deleteRelease(owner, name, id)) }
 
+    suspend fun releaseAssets(owner: String, name: String, releaseId: Long): List<com.gitplay.app.data.model.GhAsset> {
+        val all = mutableListOf<com.gitplay.app.data.model.GhAsset>()
+        var page = 1
+        do {
+            val batch = api.getReleaseAssets(owner, name, releaseId, page = page++)
+            all += batch
+        } while (batch.size == 100)
+        return all
+    }
+
+    suspend fun deleteReleaseAsset(owner: String, name: String, assetId: Long) =
+        write { ensureOk(api.deleteReleaseAsset(owner, name, assetId)) }
+
+    /** Uploads bypass Retrofit, so this tells open screens (and the cache) that something changed. */
+    suspend fun assetsChanged() = write { }
+
     // ----- Gists -----
 
     suspend fun gists(page: Int): List<GhGist> = api.getGists(page = page)

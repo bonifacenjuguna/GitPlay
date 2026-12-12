@@ -88,6 +88,7 @@ class AppContainer(context: Context) {
         // After any write, drop cached reads (GitHub allows caching for 60 s) so edits show up immediately.
         repo.onWrite = { runCatching { httpCache.evictAll() } }
     }
+    val releaseUploader = com.gitplay.app.data.upload.ReleaseUploader(appContext, apiClient, gitHub, tokenStore)
     val projects = com.gitplay.app.data.ProjectsClient(api)
     val auth = AuthRepository(oauthApi, tokenStore, context)
 
