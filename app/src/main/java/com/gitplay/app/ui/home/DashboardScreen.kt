@@ -105,8 +105,10 @@ fun DashboardScreen(
     val recents by vm.prefs.recents.collectAsStateWithLifecycle()
     val watching by vm.prefs.watchedRuns.collectAsStateWithLifecycle()
     val finishedRuns by vm.prefs.recentRuns.collectAsStateWithLifecycle()
-    val seenAt by vm.prefs.inboxSeenAt.collectAsStateWithLifecycle()
-    val unreadRuns = remember(finishedRuns, seenAt) { finishedRuns.count { it.at > seenAt } }
+    val inboxMarks by vm.prefs.inboxMarks.collectAsStateWithLifecycle()
+    val unreadRuns = remember(finishedRuns, inboxMarks) {
+        finishedRuns.count { inboxMarks.isUnread("run-${it.runId}", it.at) && !inboxMarks.isCleared("run-${it.runId}", it.at) }
+    }
     val bookmarks by vm.prefs.bookmarks.collectAsStateWithLifecycle()
     val updatedAt by vm.lastUpdated.collectAsStateWithLifecycle()
     val user = (userState as? UiState.Success)?.data

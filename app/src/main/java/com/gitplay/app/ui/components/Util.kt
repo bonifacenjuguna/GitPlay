@@ -85,6 +85,11 @@ object Ic {
     val Feedback = R.drawable.ic_feedback
     val Mail = R.drawable.ic_mail
     val CheckCircle = R.drawable.ic_check_circle
+    val DoneAll = R.drawable.ic_done_all
+    val SelectAll = R.drawable.ic_select_all
+    val Sort = R.drawable.ic_sort
+    val ClearAll = R.drawable.ic_clear_all
+    val Unread = R.drawable.ic_unread
 }
 
 fun relativeTime(iso: String?): String {

@@ -35,6 +35,36 @@ sealed interface DeepLink {
     data class Run(val owner: String, val name: String, val runId: Long) : DeepLink
 }
 
+/** How Bookmarks and Recent are ordered. SAVED keeps the order they were added (or opened). */
+enum class LibrarySort(val label: String) {
+    SAVED("Newest first"), NAME("Name A–Z"), OWNER("Owner A–Z"), STARS("Most stars"), ACTIVE("Recently active")
+}
+
+/** One notification, named so a newer update to the same item counts as new again. */
+fun inboxStamp(key: String, atMillis: Long): String = "$key|$atMillis"
+
+/**
+ * What you did with the notifications inbox. Anything newer than [seenAt] is unread unless it was marked read by hand,
+ * and anything marked unread by hand stays unread. [cleared] items are hidden until they change.
+ */
+data class InboxMarks(
+    val seenAt: Long = 0L,
+    val read: Set<String> = emptySet(),
+    val unread: Set<String> = emptySet(),
+    val cleared: Set<String> = emptySet(),
+) {
+    fun isUnread(key: String, atMillis: Long): Boolean {
+        val stamp = inboxStamp(key, atMillis)
+        return when {
+            stamp in unread -> true
+            stamp in read -> false
+            else -> atMillis > seenAt
+        }
+    }
+
+    fun isCleared(key: String, atMillis: Long): Boolean = inboxStamp(key, atMillis) in cleared
+}
+
 /** Small on-device preferences: appearance, reading options, recent repositories and search history. */
 class UserPrefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("gitplay_prefs", Context.MODE_PRIVATE)
@@ -418,11 +448,76 @@ class UserPrefs(context: Context) {
     )
     /** Everything in the notifications inbox newer than this is "unread". */
     val inboxSeenAt: StateFlow<Long> = _inboxSeen.asStateFlow()
-    fun markInboxSeen() {
+    fun markInboxSeen() = synchronized(notifyLock) {
         val now = System.currentTimeMillis()
-        sp.edit().putLong(KEY_INBOX_SEEN, now).apply()
+        sp.edit().putLong(KEY_INBOX_SEEN, now).remove(KEY_INBOX_READ).remove(KEY_INBOX_UNREAD).apply()
         _inboxSeen.value = now
+        _inboxMarks.value = _inboxMarks.value.copy(seenAt = now, read = emptySet(), unread = emptySet())
     }
+
+    private val _inboxMarks = MutableStateFlow(
+        InboxMarks(
+            seenAt = _inboxSeen.value,
+            read = readList(KEY_INBOX_READ).toSet(),
+            unread = readList(KEY_INBOX_UNREAD).toSet(),
+            cleared = readList(KEY_INBOX_CLEARED).toSet(),
+        )
+    )
+    /** Per-notification read, unread and cleared marks, on top of the "seen everything up to" time. */
+    val inboxMarks: StateFlow<InboxMarks> = _inboxMarks.asStateFlow()
+
+    private fun Set<String>.capped(): Set<String> = if (size <= MAX_MARKS) this else toList().takeLast(MAX_MARKS).toSet()
+
+    private fun commitMarks(next: InboxMarks) {
+        _inboxMarks.value = next
+        _inboxSeen.value = next.seenAt
+        sp.edit()
+            .putLong(KEY_INBOX_SEEN, next.seenAt)
+            .putString(KEY_INBOX_READ, next.read.joinToString("\n"))
+            .putString(KEY_INBOX_UNREAD, next.unread.joinToString("\n"))
+            .putString(KEY_INBOX_CLEARED, next.cleared.joinToString("\n"))
+            .apply()
+    }
+
+    /** [stamps] come from [inboxStamp]. */
+    fun markInboxRead(stamps: Collection<String>) = synchronized(notifyLock) {
+        val m = _inboxMarks.value
+        commitMarks(m.copy(read = (m.read + stamps).capped(), unread = m.unread - stamps.toSet()))
+    }
+
+    fun markInboxUnread(stamps: Collection<String>) = synchronized(notifyLock) {
+        val m = _inboxMarks.value
+        commitMarks(m.copy(unread = (m.unread + stamps).capped(), read = m.read - stamps.toSet()))
+    }
+
+    /** Hides notifications from the inbox until they change. Nothing on GitHub is touched. */
+    fun clearInboxItems(stamps: Collection<String>) = synchronized(notifyLock) {
+        val m = _inboxMarks.value
+        commitMarks(m.copy(cleared = (m.cleared + stamps).capped()))
+    }
+
+    /** Brings every cleared notification back. */
+    fun restoreClearedInbox() = synchronized(notifyLock) {
+        commitMarks(_inboxMarks.value.copy(cleared = emptySet()))
+    }
+
+    /** Puts the marks back exactly as they were (for Undo). */
+    fun restoreInboxMarks(marks: InboxMarks) = synchronized(notifyLock) { commitMarks(marks) }
+
+    private val _inboxMarkOnLeave = MutableStateFlow(sp.getBoolean(KEY_INBOX_LEAVE, true))
+    /** Leaving the inbox with Back marks everything as read. */
+    val inboxMarkOnLeave: StateFlow<Boolean> = _inboxMarkOnLeave.asStateFlow()
+    fun setInboxMarkOnLeave(on: Boolean) { sp.edit().putBoolean(KEY_INBOX_LEAVE, on).apply(); _inboxMarkOnLeave.value = on }
+
+    private val _inboxMarkOnOpen = MutableStateFlow(sp.getBoolean(KEY_INBOX_OPEN, true))
+    /** Opening a notification marks that one as read. */
+    val inboxMarkOnOpen: StateFlow<Boolean> = _inboxMarkOnOpen.asStateFlow()
+    fun setInboxMarkOnOpen(on: Boolean) { sp.edit().putBoolean(KEY_INBOX_OPEN, on).apply(); _inboxMarkOnOpen.value = on }
+
+    private val _inboxGroupByDay = MutableStateFlow(sp.getBoolean(KEY_INBOX_GROUP, true))
+    /** Today / Yesterday / Earlier headings in the inbox. */
+    val inboxGroupByDay: StateFlow<Boolean> = _inboxGroupByDay.asStateFlow()
+    fun setInboxGroupByDay(on: Boolean) { sp.edit().putBoolean(KEY_INBOX_GROUP, on).apply(); _inboxGroupByDay.value = on }
 
     private val _recentRuns = MutableStateFlow(readFinished())
     /** Runs GitPlay recently notified about, newest first. */
@@ -466,9 +561,11 @@ class UserPrefs(context: Context) {
         commitWatched(emptyList())
         _notifyRepos.value = emptyMap()
         _recentRuns.value = emptyList()
+        _inboxMarks.value = InboxMarks(seenAt = _inboxSeen.value)
         _requestLog.value = emptyList()
         notified = emptyList()
         sp.edit()
+            .remove(KEY_INBOX_READ).remove(KEY_INBOX_UNREAD).remove(KEY_INBOX_CLEARED)
             .remove(KEY_NOTIFY_REPOS).remove(KEY_FINISHED).remove(KEY_REQUEST_LOG).remove(KEY_NOTIFIED)
             .remove(KEY_MY_LOGIN).remove(KEY_BLOCK_EXPLAINED).remove(KEY_LIVE_DISMISSED)
             .remove(KEY_SCOPE).remove(KEY_SCOPE_SINCE).remove(KEY_MUTED)
@@ -531,7 +628,35 @@ class UserPrefs(context: Context) {
     /** Recently opened repositories ("owner/name"), newest first. */
     val recents: StateFlow<List<String>> = _recents.asStateFlow()
 
+    private val _trackRecents = MutableStateFlow(sp.getBoolean(KEY_TRACK_RECENTS, true))
+    /** Whether opening a repository adds it to Recent. */
+    val trackRecents: StateFlow<Boolean> = _trackRecents.asStateFlow()
+    fun setTrackRecents(on: Boolean) { sp.edit().putBoolean(KEY_TRACK_RECENTS, on).apply(); _trackRecents.value = on }
+
+    private val _recentSort = MutableStateFlow(readSort(KEY_RECENT_SORT))
+    val recentSort: StateFlow<LibrarySort> = _recentSort.asStateFlow()
+    fun setRecentSort(sort: LibrarySort) { sp.edit().putString(KEY_RECENT_SORT, sort.name).apply(); _recentSort.value = sort }
+
+    private val _bookmarkSort = MutableStateFlow(readSort(KEY_BOOKMARK_SORT))
+    val bookmarkSort: StateFlow<LibrarySort> = _bookmarkSort.asStateFlow()
+    fun setBookmarkSort(sort: LibrarySort) { sp.edit().putString(KEY_BOOKMARK_SORT, sort.name).apply(); _bookmarkSort.value = sort }
+
+    private fun readSort(key: String): LibrarySort =
+        runCatching { LibrarySort.valueOf(sp.getString(key, null) ?: "SAVED") }.getOrDefault(LibrarySort.SAVED)
+
+    /** Replaces the whole list (used by Undo to put things back exactly where they were). */
+    fun setRecents(list: List<String>) {
+        _recents.value = list
+        writeList(nsKey(KEY_RECENTS), list)
+    }
+
+    fun removeRecents(names: Collection<String>) {
+        val gone = names.map { it.lowercase() }.toSet()
+        setRecents(_recents.value.filterNot { it.lowercase() in gone })
+    }
+
     fun markViewed(fullName: String) {
+        if (!_trackRecents.value) return
         val next = (listOf(fullName) + _recents.value.filterNot { it.equals(fullName, true) }).take(MAX_RECENTS)
         _recents.value = next
         writeList(nsKey(KEY_RECENTS), next)
@@ -573,6 +698,32 @@ class UserPrefs(context: Context) {
         _bookmarks.value = next
         writeList(nsKey(KEY_BOOKMARKS), next)
         return !had
+    }
+
+    /** Replaces the whole list (used by Undo to put things back exactly where they were). */
+    fun setBookmarks(list: List<String>) {
+        _bookmarks.value = list
+        writeList(nsKey(KEY_BOOKMARKS), list)
+    }
+
+    fun removeBookmarks(names: Collection<String>) {
+        val gone = names.map { it.lowercase() }.toSet()
+        setBookmarks(_bookmarks.value.filterNot { it.lowercase() in gone })
+    }
+
+    /** Bookmarks several at once, newest on top. Returns how many were new. */
+    fun addBookmarks(names: Collection<String>): Int {
+        val fresh = names.filterNot { isBookmarked(it) }
+        if (fresh.isNotEmpty()) setBookmarks((fresh + _bookmarks.value).take(MAX_BOOKMARKS))
+        return fresh.size
+    }
+
+    /** Pins every name, or unpins every name when [pin] is false. */
+    fun setPinnedAll(names: Collection<String>, pin: Boolean) {
+        val keys = names.map { it.lowercase() }
+        val next = if (pin) _pinned.value + keys.filterNot { it in _pinned.value } else _pinned.value - keys.toSet()
+        _pinned.value = next
+        writeList(nsKey(KEY_PINNED), next)
     }
 
     fun clearBookmarks() {
@@ -675,6 +826,16 @@ class UserPrefs(context: Context) {
         private const val KEY_SCOPE_SINCE = "notify_scope_since"
         private const val KEY_MUTED = "notify_muted"
         private const val KEY_INBOX_SEEN = "inbox_seen"
+        private const val KEY_INBOX_READ = "inbox_read"
+        private const val KEY_INBOX_UNREAD = "inbox_unread"
+        private const val KEY_INBOX_CLEARED = "inbox_cleared"
+        private const val KEY_INBOX_LEAVE = "inbox_mark_on_leave"
+        private const val KEY_INBOX_OPEN = "inbox_mark_on_open"
+        private const val KEY_INBOX_GROUP = "inbox_group_by_day"
+        private const val KEY_TRACK_RECENTS = "track_recents"
+        private const val KEY_RECENT_SORT = "recent_sort"
+        private const val KEY_BOOKMARK_SORT = "bookmark_sort"
+        private const val MAX_MARKS = 400
         private const val KEY_REQUEST_LOG = "watch_requests"
         private const val MAX_NOTIFIED = 300
         private const val MAX_FINISHED = 30

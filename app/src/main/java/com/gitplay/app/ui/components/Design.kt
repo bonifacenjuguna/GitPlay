@@ -445,6 +445,9 @@ fun RepoCard(
     /** Long press. When set, the row shows the quick menu instead of doing nothing. */
     onLongClick: (() -> Unit)? = null,
     pinned: Boolean = false,
+    /** While rows are being selected every card shows a tick circle; [selected] fills it and tints the row. */
+    selecting: Boolean = false,
+    selected: Boolean = false,
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Surface(
@@ -452,10 +455,11 @@ fun RepoCard(
             { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
         }),
         shape = RectangleShape,
-        color = Color.Transparent,
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
     ) {
         Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (selecting) SelectMark(selected)
                 Avatar(repo.owner.avatarUrl, 24.dp, shape = RoundedCornerShape(6.dp))
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
                 Text(

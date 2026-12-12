@@ -3,6 +3,7 @@ package com.gitplay.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gitplay.app.AppContainer
+import com.gitplay.app.data.inboxStamp
 import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
@@ -41,7 +42,10 @@ data class InboxItem(
     val conclusion: String? = null,
     /** Issue and pull request items: used for the row icon. */
     val issue: GhIssue? = null,
-)
+) {
+    /** Names this item at this moment: a newer update to the same thread is a new stamp, so it shows as unread again. */
+    val stamp: String get() = inboxStamp(key, atMillis)
+}
 
 /**
  * One place for everything that wants your attention. GitHub's own notifications endpoint is not available to
@@ -60,8 +64,12 @@ class InboxViewModel(private val container: AppContainer) : ViewModel() {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    /** Everything, newest first. Workflow items come straight from the device, so they are there instantly. */
-    val all: StateFlow<List<InboxItem>> = combine(prefs.recentRuns, _remote) { runs, remote ->
+    private val _unreadOnly = MutableStateFlow(false)
+    /** Show only what you haven't read. */
+    val unreadOnly: StateFlow<Boolean> = _unreadOnly.asStateFlow()
+
+    /** Everything, newest first, cleared or not. Workflow items come straight from the device, so they are there instantly. */
+    private val everything: StateFlow<List<InboxItem>> = combine(prefs.recentRuns, _remote) { runs, remote ->
         val local = runs.map { r ->
             InboxItem(
                 key = "run-${r.runId}",
@@ -77,13 +85,24 @@ class InboxViewModel(private val container: AppContainer) : ViewModel() {
         (local + remote).sortedByDescending { it.atMillis }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val visible: StateFlow<List<InboxItem>> = combine(all, _kind) { items, kind ->
-        if (kind == InboxKind.ALL) items else items.filter { kind in it.kinds }
+    /** What the inbox holds: everything except what you cleared. */
+    val all: StateFlow<List<InboxItem>> = combine(everything, prefs.inboxMarks) { items, marks ->
+        items.filterNot { marks.isCleared(it.key, it.atMillis) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** How many notifications are hidden because you cleared them. */
+    val clearedCount: StateFlow<Int> = combine(everything, prefs.inboxMarks) { items, marks ->
+        items.count { marks.isCleared(it.key, it.atMillis) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val visible: StateFlow<List<InboxItem>> = combine(all, _kind, _unreadOnly, prefs.inboxMarks) { items, kind, unreadOnly, marks ->
+        items.filter { (kind == InboxKind.ALL || kind in it.kinds) && (!unreadOnly || marks.isUnread(it.key, it.atMillis)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init { refresh() }
 
     fun setKind(kind: InboxKind) { _kind.value = kind }
+    fun setUnreadOnly(on: Boolean) { _unreadOnly.value = on }
 
     fun refresh() {
         viewModelScope.launch {

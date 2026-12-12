@@ -6,6 +6,7 @@
 -->
 
 ## v1.2.0-beta.1
+- Notifications, Bookmarks and Recent got real controls, and holding a row no longer deletes it. Notifications: every item can be read or unread on its own (opening one marks just that one), an Unread filter chip sits before the types, rows are grouped under Today, Yesterday, This week and Earlier, and the top bar has Mark all as read plus a ⋮ menu with Unread only, Clear read, Clear all and Bring back cleared. Clearing only hides things in GitPlay, an item that gets a new update shows up again, and every bulk action has Undo. Settings → Notifications gained an Inbox group (mark as read when opened, mark all as read when leaving, group by day, mark everything read, bring back cleared). Bookmarks and Recent: hold a repository to start selecting, tap more to add them, then Pin (Bookmarks) or Bookmark (Recent), Share the links, or Remove, all with Undo. The top bar has Sort (newest, name, owner, most stars, recently active; remembered), ⋮ has Select and Settings, a chip row filters by Pinned, Private, Public, Forks or Archived, and pinned repositories show a pin. Recent's settings can pause history. New icons for select all, done all, sort, clear all and unread.
 - Every screen size: side navigation on tablets and in landscape, centred pages on wide screens, and nothing hidden under a fold or hinge.
 - Material You: wallpaper colors are now on by default (Android 12+).
 - Developer: About shows who makes GitPlay, and emails now go straight to them.

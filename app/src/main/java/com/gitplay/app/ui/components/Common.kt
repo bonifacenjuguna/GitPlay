@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Warning
@@ -88,6 +89,40 @@ fun BackTopBar(
             GlassCapsule { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
         },
         actions = { GlassCapsule { actions() } },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
+        ),
+    )
+}
+
+/**
+ * Replaces a screen's top bar while rows are selected: close, "N selected", select all, and the actions that apply
+ * to the selection.
+ */
+@Composable
+fun SelectionTopBar(
+    count: Int,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit,
+    allSelected: Boolean,
+    modifier: Modifier = Modifier,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        modifier = modifier,
+        title = { Text("$count selected", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        navigationIcon = {
+            GlassCapsule { IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Cancel selection") } }
+        },
+        actions = {
+            GlassCapsule {
+                IconButton(onClick = onSelectAll) {
+                    Icon(painterResource(Ic.SelectAll), if (allSelected) "Deselect all" else "Select all")
+                }
+                actions()
+            }
+        },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
             scrolledContainerColor = Color.Transparent,

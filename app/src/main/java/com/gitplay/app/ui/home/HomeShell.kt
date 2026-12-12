@@ -152,8 +152,10 @@ fun HomeShell(
     val activeLogin by main.activeLogin.collectAsStateWithLifecycle()
     val bookmarks by prefs.bookmarks.collectAsStateWithLifecycle()
     val finishedRuns by prefs.recentRuns.collectAsStateWithLifecycle()
-    val seenAt by prefs.inboxSeenAt.collectAsStateWithLifecycle()
-    val unread = remember(finishedRuns, seenAt) { finishedRuns.count { it.at > seenAt } }
+    val inboxMarks by prefs.inboxMarks.collectAsStateWithLifecycle()
+    val unread = remember(finishedRuns, inboxMarks) {
+        finishedRuns.count { inboxMarks.isUnread("run-${it.runId}", it.at) && !inboxMarks.isCleared("run-${it.runId}", it.at) }
+    }
     var accountSheet by remember { mutableStateOf(false) }
     var createKind by remember { mutableStateOf<CreateKind?>(null) }
     val reposState by main.repos.collectAsStateWithLifecycle()

@@ -92,6 +92,10 @@ fun NotificationSettingsScreen(prefs: UserPrefs, onBack: () -> Unit, actions: Ac
     val live by prefs.liveProgress.collectAsStateWithLifecycle()
     val frequency by prefs.checkFrequency.collectAsStateWithLifecycle()
     val recent by prefs.recentRuns.collectAsStateWithLifecycle()
+    val markOnOpen by prefs.inboxMarkOnOpen.collectAsStateWithLifecycle()
+    val markOnLeave by prefs.inboxMarkOnLeave.collectAsStateWithLifecycle()
+    val groupByDay by prefs.inboxGroupByDay.collectAsStateWithLifecycle()
+    val inboxMarks by prefs.inboxMarks.collectAsStateWithLifecycle()
     var blocked by remember { mutableStateOf(!RunNotifier.canPost(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { blocked = !RunNotifier.canPost(context) }
     var pickTime by remember { mutableStateOf<TimeField?>(null) }
@@ -262,6 +266,52 @@ fun NotificationSettingsScreen(prefs: UserPrefs, onBack: () -> Unit, actions: Ac
                         live,
                         onChange = { prefs.setLiveProgress(it); sync() },
                     )
+                }
+            }
+
+            SettingsGroup(
+                "Inbox",
+                footer = "Clearing only hides things in GitPlay. Nothing changes on GitHub, and an item that gets a new update shows up again.",
+            ) {
+                row {
+                    SwitchSetting(
+                        "Mark as read when opened",
+                        "Opening a notification marks just that one",
+                        markOnOpen,
+                        onChange = prefs::setInboxMarkOnOpen,
+                    )
+                }
+                row {
+                    SwitchSetting(
+                        "Mark all as read when I leave",
+                        "Going back from the inbox clears every unread dot",
+                        markOnLeave,
+                        onChange = prefs::setInboxMarkOnLeave,
+                    )
+                }
+                row {
+                    SwitchSetting(
+                        "Group by day",
+                        "Today, Yesterday, This week and Earlier headings",
+                        groupByDay,
+                        onChange = prefs::setInboxGroupByDay,
+                    )
+                }
+                row {
+                    SettingRow(
+                        title = "Mark everything as read",
+                        titleColor = MaterialTheme.colorScheme.primary,
+                        onClick = prefs::markInboxSeen,
+                    )
+                }
+                if (inboxMarks.cleared.isNotEmpty()) {
+                    row {
+                        SettingRow(
+                            title = "Bring back cleared notifications",
+                            titleColor = MaterialTheme.colorScheme.primary,
+                            onClick = prefs::restoreClearedInbox,
+                        )
+                    }
                 }
             }
 

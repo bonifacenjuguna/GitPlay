@@ -9,3 +9,11 @@ Rules: keep the existing UI/UX and theme. No new colours or gradients. New icons
 4. [ ] Home screen widgets (native setup; most likely to break the build)
 5. [ ] Merge conflict helper, "mine or theirs" per file. No API call exists for it: fetch both
        versions, create a tree and a merge commit, update the branch. Riskiest; its own careful step.
+
+## Thin pages pass (three pages at a time, then a build)
+
+Hold-to-select instead of delete-on-hold, real settings and bulk controls on each page.
+
+- [x] Batch 1: Notifications, Bookmarks, Recent (code written, waiting for a build and test)
+- [ ] Batch 2: Downloads, Projects, plus one more page found while auditing
+- [ ] Later batches: whatever else the audit finds (Starred, Gists, Statistics and others)
