@@ -388,7 +388,7 @@ fun GitPlayRoot(container: AppContainer) {
 
         page(ORGS) {
             val vm: OrgsViewModel = viewModel(factory = viewModelFactory { initializer { OrgsViewModel(container.gitHub) } })
-            OrgsScreen(vm = vm, actions = actions)
+            OrgsScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
 
         page(DOWNLOADS) {
@@ -551,12 +551,12 @@ fun GitPlayRoot(container: AppContainer) {
         page(PROJECT, arguments = listOf(stringArg("id"))) { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
             val vm: ProjectViewModel = viewModel(factory = viewModelFactory { initializer { ProjectViewModel(container.projects, id) } })
-            ProjectScreen(vm = vm, actions = actions)
+            ProjectScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
 
         page(GISTS) {
             val vm: GistsViewModel = viewModel(factory = viewModelFactory { initializer { GistsViewModel(container.gitHub) } })
-            GistsScreen(vm = vm, actions = actions)
+            GistsScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
 
         page(GIST, arguments = listOf(stringArg("id"))) { entry ->

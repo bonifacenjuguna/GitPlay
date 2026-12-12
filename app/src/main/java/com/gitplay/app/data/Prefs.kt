@@ -232,6 +232,8 @@ class UserPrefs(context: Context) {
     fun clearLibraryData() {
         clearBookmarks(); clearPins(); clearRecents(); clearSearches()
         _pinnedProjects.value = emptyList(); sp.edit().remove(nsKey(KEY_PINNED_PROJECTS)).apply()
+        _pinnedGists.value = emptyList(); sp.edit().remove(nsKey(KEY_PINNED_GISTS)).apply()
+        _pinnedOrgs.value = emptyList(); sp.edit().remove(nsKey(KEY_PINNED_ORGS)).apply()
     }
 
     fun clearPins() {
@@ -624,6 +626,8 @@ class UserPrefs(context: Context) {
         _pinned.value = readList(nsKey(KEY_PINNED))
         _bookmarks.value = readList(nsKey(KEY_BOOKMARKS))
         _pinnedProjects.value = readList(nsKey(KEY_PINNED_PROJECTS))
+        _pinnedGists.value = readList(nsKey(KEY_PINNED_GISTS))
+        _pinnedOrgs.value = readList(nsKey(KEY_PINNED_ORGS))
     }
 
     private val _recents = MutableStateFlow(emptyList<String>())
@@ -793,6 +797,58 @@ class UserPrefs(context: Context) {
         get() = sp.getBoolean(KEY_INSTALL_PROMPTED, false)
         set(value) { sp.edit().putBoolean(KEY_INSTALL_PROMPTED, value).apply() }
 
+    // ----- Gists, Organizations and project boards -----
+
+    private val _pinnedGists = MutableStateFlow(emptyList<String>())
+    val pinnedGists: StateFlow<List<String>> = _pinnedGists.asStateFlow()
+    fun setGistsPinned(ids: Collection<String>, pin: Boolean) {
+        val next = if (pin) _pinnedGists.value + ids.filterNot { it in _pinnedGists.value } else _pinnedGists.value - ids.toSet()
+        _pinnedGists.value = next
+        writeList(nsKey(KEY_PINNED_GISTS), next)
+    }
+
+    private val _pinnedOrgs = MutableStateFlow(emptyList<String>())
+    val pinnedOrgs: StateFlow<List<String>> = _pinnedOrgs.asStateFlow()
+    fun setOrgsPinned(logins: Collection<String>, pin: Boolean) {
+        val next = if (pin) _pinnedOrgs.value + logins.filterNot { it in _pinnedOrgs.value } else _pinnedOrgs.value - logins.toSet()
+        _pinnedOrgs.value = next
+        writeList(nsKey(KEY_PINNED_ORGS), next)
+    }
+
+    private val _gistSort = MutableStateFlow(
+        runCatching { GistSort.valueOf(sp.getString(KEY_GIST_SORT, null) ?: "UPDATED") }.getOrDefault(GistSort.UPDATED),
+    )
+    val gistSort: StateFlow<GistSort> = _gistSort.asStateFlow()
+    fun setGistSort(sort: GistSort) { sp.edit().putString(KEY_GIST_SORT, sort.name).apply(); _gistSort.value = sort }
+
+    private val _gistFileNames = MutableStateFlow(sp.getBoolean(KEY_GIST_FILE_NAMES, true))
+    val gistFileNames: StateFlow<Boolean> = _gistFileNames.asStateFlow()
+    fun setGistFileNames(on: Boolean) { sp.edit().putBoolean(KEY_GIST_FILE_NAMES, on).apply(); _gistFileNames.value = on }
+
+    private val _orgSort = MutableStateFlow(
+        runCatching { OrgSort.valueOf(sp.getString(KEY_ORG_SORT, null) ?: "GITHUB") }.getOrDefault(OrgSort.GITHUB),
+    )
+    val orgSort: StateFlow<OrgSort> = _orgSort.asStateFlow()
+    fun setOrgSort(sort: OrgSort) { sp.edit().putString(KEY_ORG_SORT, sort.name).apply(); _orgSort.value = sort }
+
+    private val _boardAsList = MutableStateFlow(sp.getBoolean(KEY_BOARD_AS_LIST, false))
+    val boardAsList: StateFlow<Boolean> = _boardAsList.asStateFlow()
+    fun setBoardAsList(on: Boolean) { sp.edit().putBoolean(KEY_BOARD_AS_LIST, on).apply(); _boardAsList.value = on }
+
+    private val _boardSort = MutableStateFlow(
+        runCatching { BoardSort.valueOf(sp.getString(KEY_BOARD_SORT, null) ?: "PROJECT") }.getOrDefault(BoardSort.PROJECT),
+    )
+    val boardSort: StateFlow<BoardSort> = _boardSort.asStateFlow()
+    fun setBoardSort(sort: BoardSort) { sp.edit().putString(KEY_BOARD_SORT, sort.name).apply(); _boardSort.value = sort }
+
+    private val _boardHideEmpty = MutableStateFlow(sp.getBoolean(KEY_BOARD_HIDE_EMPTY, false))
+    val boardHideEmpty: StateFlow<Boolean> = _boardHideEmpty.asStateFlow()
+    fun setBoardHideEmpty(on: Boolean) { sp.edit().putBoolean(KEY_BOARD_HIDE_EMPTY, on).apply(); _boardHideEmpty.value = on }
+
+    private val _boardHideDone = MutableStateFlow(sp.getBoolean(KEY_BOARD_HIDE_DONE, false))
+    val boardHideDone: StateFlow<Boolean> = _boardHideDone.asStateFlow()
+    fun setBoardHideDone(on: Boolean) { sp.edit().putBoolean(KEY_BOARD_HIDE_DONE, on).apply(); _boardHideDone.value = on }
+
     private fun readList(key: String): List<String> =
         sp.getString(key, "").orEmpty().split('\n').filter { it.isNotBlank() }
 
@@ -866,6 +922,15 @@ class UserPrefs(context: Context) {
         private const val KEY_PROJECT_SORT = "project_sort"
         private const val KEY_PROJECTS_BY_OWNER = "projects_by_owner"
         private const val KEY_STAR_SORT = "starred_sort"
+        private const val KEY_PINNED_GISTS = "pinned_gists"
+        private const val KEY_PINNED_ORGS = "pinned_orgs"
+        private const val KEY_GIST_SORT = "gist_sort"
+        private const val KEY_GIST_FILE_NAMES = "gist_file_names"
+        private const val KEY_ORG_SORT = "org_sort"
+        private const val KEY_BOARD_AS_LIST = "board_as_list"
+        private const val KEY_BOARD_SORT = "board_sort"
+        private const val KEY_BOARD_HIDE_EMPTY = "board_hide_empty"
+        private const val KEY_BOARD_HIDE_DONE = "board_hide_done"
         private const val MAX_MARKS = 400
         private const val KEY_REQUEST_LOG = "watch_requests"
         private const val MAX_NOTIFIED = 300

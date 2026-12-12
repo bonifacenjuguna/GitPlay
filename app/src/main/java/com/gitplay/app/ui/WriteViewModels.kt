@@ -14,6 +14,7 @@ import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -552,8 +553,37 @@ class GistsViewModel(private val gitHub: GitHubRepository) : ViewModel() {
 
     init {
         gists.ensureLoaded()
-        // Creating, editing or deleting a gist anywhere in the app refreshes this list.
-        viewModelScope.launch { gitHub.writes.collect { gists.refresh() } }
+        // Creating, editing or deleting a gist anywhere in the app refreshes this list, without blanking it.
+        viewModelScope.launch { gitHub.writes.collect { if (!deleting) gists.reload() } }
+    }
+
+    private var deleting = false
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    /** Deletes gists for good. They leave the list at once; any that GitHub refuses come back with the reload. */
+    fun delete(ids: Collection<String>) {
+        val targets = ids.toSet()
+        if (targets.isEmpty() || deleting) return
+        deleting = true
+        gists.update { list -> list.filterNot { it.id in targets } }
+        viewModelScope.launch {
+            var failed = 0
+            var problem: Throwable? = null
+            // Leaving the screen must not stop a delete halfway.
+            withContext(NonCancellable) {
+                targets.forEach { id -> safeCall { gitHub.deleteGist(id) }.onFailure { failed++; problem = it } }
+            }
+            deleting = false
+            gists.reload()
+            _messages.tryEmit(
+                when {
+                    failed > 0 -> "Couldn’t delete $failed of ${targets.size}. ${problem?.toUserMessage().orEmpty()}"
+                    targets.size == 1 -> "Gist deleted"
+                    else -> "${targets.size} gists deleted"
+                },
+            )
+        }
     }
 }
 

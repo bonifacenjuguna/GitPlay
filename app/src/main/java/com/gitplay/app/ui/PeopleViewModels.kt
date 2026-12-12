@@ -147,6 +147,9 @@ class OrgsViewModel(private val gitHub: GitHubRepository) : ViewModel() {
     private val _orgs = MutableStateFlow<UiState<List<GhUser>>>(UiState.Loading)
     val orgs: StateFlow<UiState<List<GhUser>>> = _orgs.asStateFlow()
 
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
     init { load() }
 
     fun load() {
@@ -156,6 +159,15 @@ class OrgsViewModel(private val gitHub: GitHubRepository) : ViewModel() {
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.toUserMessage()) },
             )
+        }
+    }
+
+    /** Pull to refresh: the list stays on screen, and a failure leaves it as it was. */
+    fun refresh() {
+        viewModelScope.launch {
+            _refreshing.value = true
+            safeCall { gitHub.orgs() }.onSuccess { _orgs.value = UiState.Success(it) }
+            _refreshing.value = false
         }
     }
 }

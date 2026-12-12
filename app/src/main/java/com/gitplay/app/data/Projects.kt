@@ -372,6 +372,12 @@ class ProjectsClient(private val api: GitHubApi) {
         if (r.data?.obj("updateProjectV2ItemFieldValue") == null) throw r.failure()
     }
 
+    /** Empties a single-select field, which puts the card in the "No …" column. */
+    suspend fun clearOption(projectId: String, itemId: String, fieldId: String) {
+        val r = run(CLEAR, buildJsonObject { put("p", projectId); put("i", itemId); put("f", fieldId) })
+        if (r.data?.obj("clearProjectV2ItemFieldValue") == null) throw r.failure()
+    }
+
     // ----- Add, and remove, cards -----
 
     /** Issues and pull requests to choose from. Blank text means "what I have been working on". */
@@ -601,6 +607,12 @@ class ProjectsClient(private val api: GitHubApi) {
         val REMOVE = """
             mutation(§p: ID!, §i: ID!) {
               deleteProjectV2Item(input: {projectId: §p, itemId: §i}) { deletedItemId }
+            }
+        """.trimIndent()
+
+        val CLEAR = """
+            mutation(§p: ID!, §i: ID!, §f: ID!) {
+              clearProjectV2ItemFieldValue(input: {projectId: §p, itemId: §i, fieldId: §f}) { projectV2Item { id } }
             }
         """.trimIndent()
 

@@ -47,8 +47,8 @@ enum class ResetTarget(
         "Reset security", "Security reset",
     ),
     LIBRARY(
-        "Bookmarks & history", "Bookmarks, pins, recent repositories, searches",
-        "Your bookmarks, pinned repositories, recent repositories and search history on this account are removed from this phone. " +
+        "Bookmarks & history", "Bookmarks, all pins, recent repositories, searches",
+        "Your bookmarks, pinned repositories, projects, gists and organizations, recent repositories and search history on this account are removed from this phone. " +
             "Nothing changes on GitHub.",
         "Clear", "Bookmarks and history cleared",
         destructive = true,

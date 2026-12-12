@@ -151,6 +151,9 @@ class ProjectsViewModel(
 
 // ---------- One project ----------
 
+/** A bulk move that happened, with where each card was before so it can be undone. */
+data class MovedCards(val message: String, val field: ProjectField, val before: Map<String, String?>)
+
 data class BoardUi(
     val detail: ProjectDetail? = null,
     val loading: Boolean = true,
@@ -285,6 +288,87 @@ class ProjectViewModel(private val client: ProjectsClient, val projectId: String
                     _messages.tryEmit("Couldn’t remove the card. ${e.writeMessage()}")
                 },
             )
+        }
+    }
+
+    // ----- Several cards at once -----
+
+    private val _moved = MutableSharedFlow<MovedCards>(extraBufferCapacity = 4)
+    val moved: SharedFlow<MovedCards> = _moved.asSharedFlow()
+
+    /** Moves every card in [ids] to [option] of [field]; null means no value. */
+    fun moveAll(ids: Collection<String>, field: ProjectField, option: ProjectOption?) {
+        val before = _state.value.detail?.items.orEmpty()
+            .filter { it.id in ids && it.values[field.id] != option?.id }
+            .associate { it.id to it.values[field.id] }
+        if (before.isEmpty()) return
+        viewModelScope.launch {
+            val failed = write(field, before.keys.associateWith { option?.id }, before)
+            val done = before - failed
+            if (done.isNotEmpty()) {
+                val count = if (done.size == 1) "1 card" else "${done.size} cards"
+                val where = option?.name ?: "No ${field.name}"
+                val missed = if (failed.isEmpty()) "" else " (${failed.size} failed)"
+                _moved.tryEmit(MovedCards("Moved $count to $where$missed", field, done))
+            }
+        }
+    }
+
+    fun undoMove(move: MovedCards) {
+        val now = _state.value.detail?.items.orEmpty().associate { it.id to it.values[move.field.id] }
+        viewModelScope.launch { write(move.field, move.before, now) }
+    }
+
+    /** Shows [targets] at once, sends them one by one, puts back what GitHub refuses and returns those ids. */
+    private suspend fun write(field: ProjectField, targets: Map<String, String?>, previous: Map<String, String?>): Set<String> {
+        targets.forEach { (id, option) -> setValue(id, field.id, option) }
+        val failed = HashSet<String>()
+        var problem: Throwable? = null
+        withContext(NonCancellable) {
+            for ((id, option) in targets) {
+                // A refused permission will refuse every card, so stop asking.
+                if (problem is ProjectsAccessException) { failed += id; continue }
+                safeCall {
+                    if (option == null) client.clearOption(projectId, id, field.id)
+                    else client.setOption(projectId, id, field.id, option)
+                }.onFailure { failed += id; problem = it }
+            }
+        }
+        failed.forEach { setValue(it, field.id, previous[it]) }
+        problem?.let { _messages.tryEmit("Couldn’t move ${if (failed.size == 1) "a card" else "${failed.size} cards"}. ${it.writeMessage()}") }
+        return failed
+    }
+
+    /** Takes several cards off the board. The ones GitHub refuses go back where they were. */
+    fun removeAll(ids: Collection<String>) {
+        val original = _state.value.detail?.items ?: return
+        val targets = original.map { it.id }.filter { it in ids }
+        if (targets.isEmpty()) return
+        _state.update { ui ->
+            val d = ui.detail ?: return@update ui
+            ui.copy(detail = d.copy(items = d.items.filterNot { it.id in targets }, total = maxOf(d.total - targets.size, 0)))
+        }
+        viewModelScope.launch {
+            val failed = HashSet<String>()
+            var problem: Throwable? = null
+            withContext(NonCancellable) {
+                for (id in targets) {
+                    if (problem is ProjectsAccessException) { failed += id; continue }
+                    safeCall { client.removeItem(projectId, id) }.onFailure { failed += id; problem = it }
+                }
+            }
+            if (failed.isEmpty()) {
+                _messages.tryEmit(if (targets.size == 1) "Removed from the project" else "Removed ${targets.size} cards")
+            } else {
+                _state.update { ui ->
+                    val d = ui.detail ?: return@update ui
+                    val have = d.items.map { it.id }.toSet()
+                    val items = original.filter { it.id in failed || it.id in have } +
+                        d.items.filter { c -> original.none { it.id == c.id } }
+                    ui.copy(detail = d.copy(items = items, total = d.total + failed.count { it !in have }))
+                }
+                _messages.tryEmit("Couldn’t remove ${failed.size} of ${targets.size}. ${problem?.writeMessage().orEmpty()}")
+            }
         }
     }
 

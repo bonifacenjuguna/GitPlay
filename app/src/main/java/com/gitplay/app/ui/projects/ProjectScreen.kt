@@ -3,6 +3,28 @@
 package com.gitplay.app.ui.projects
 
 import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.gitplay.app.data.BoardSort
+import com.gitplay.app.data.UserPrefs
+import com.gitplay.app.data.arrangeCards
+import com.gitplay.app.ui.components.SelectMark
+import com.gitplay.app.ui.components.Selection
+import com.gitplay.app.ui.components.SelectionTopBar
+import com.gitplay.app.ui.components.rememberSelection
+import com.gitplay.app.ui.components.shareText
+import com.gitplay.app.ui.settings.ChoiceBlock
+import com.gitplay.app.ui.settings.SettingsGroup
+import com.gitplay.app.ui.settings.SwitchSetting
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -97,13 +119,24 @@ import kotlinx.coroutines.launch
 
 /** One project as a board (swipe between columns) or a plain list. Cards open their issue or pull request; ⋮ moves them. */
 @Composable
-fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
+fun ProjectScreen(vm: ProjectViewModel, prefs: UserPrefs, actions: Actions) {
     val ui by vm.state.collectAsStateWithLifecycle()
     val groupId by vm.groupId.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
     var query by rememberSaveable { mutableStateOf("") }
-    var board by rememberSaveable { mutableStateOf(true) }
+    val asList by prefs.boardAsList.collectAsStateWithLifecycle()
+    val cardSort by prefs.boardSort.collectAsStateWithLifecycle()
+    val hideEmpty by prefs.boardHideEmpty.collectAsStateWithLifecycle()
+    val hideDone by prefs.boardHideDone.collectAsStateWithLifecycle()
+    val board = !asList
+    val context = LocalContext.current
+    val selection = rememberSelection()
+    var menu by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    var moveMenu by remember { mutableStateOf(false) }
+    var removingMany by remember { mutableStateOf(emptyList<String>()) }
+    var page by rememberSaveable { mutableStateOf(0) }
     var groupMenu by remember { mutableStateOf(false) }
     var sheetItem by remember { mutableStateOf<ProjectItem?>(null) }
     var addingCard by remember { mutableStateOf(false) }
@@ -113,6 +146,27 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val detail = ui.detail
     val field = detail?.groupField(groupId)
+    val columns = remember(detail, field, query, cardSort, hideDone, hideEmpty) {
+        if (detail == null) emptyList()
+        else {
+            val all = boardColumns(detail.copy(items = arrangeCards(detail.items, cardSort, hideDone)), field, query)
+            if (hideEmpty) all.filter { it.items.isNotEmpty() }.ifEmpty { all.take(1) } else all
+        }
+    }
+    val shownIds = columns.flatMap { c -> c.items.map { it.id } }
+    val picked = detail?.items.orEmpty().filter { selection.has(it.id) }
+    // In board mode "select all" means the column you are looking at; in list mode, every card shown.
+    val selectable = if (board) columns.getOrNull(page.coerceAtMost(columns.lastIndex))?.items?.map { it.id }.orEmpty() else shownIds
+    LaunchedEffect(shownIds) { if (detail != null) selection.retain(shownIds) }
+    LaunchedEffect(Unit) {
+        vm.moved.collect { move ->
+            val result = snackbar.showSnackbar(move.message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) vm.undoMove(move)
+        }
+    }
+    BackHandler(enabled = selection.active) { selection.clear() }
+    val toggle: (ProjectItem) -> Unit = { selection.toggle(it.id) }
+    val hold: (ProjectItem) -> Unit = { if (selection.active) selection.toggle(it.id) else selection.start(it.id) }
 
     val openItem: (ProjectItem) -> Unit = { item ->
         val repo = item.repo
@@ -126,32 +180,75 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            BackTopBar(
-                detail?.title ?: "Project", onBack = actions.back,
-                subtitle = detail?.let { "${it.ownerLogin} · #${it.number} · ${plural(it.total, "item")}" },
-                actions = {
-                    if (detail != null) {
-                        IconButton(onClick = { addingCard = true }) { Icon(Icons.Default.Add, "Add a card") }
-                    }
-                    if (detail != null && detail.fields.size > 1) {
+            if (selection.active) {
+                val everything = selectable.isNotEmpty() && selectable.all { selection.has(it) }
+                SelectionTopBar(
+                    count = selection.count,
+                    onClose = selection::clear,
+                    onSelectAll = { if (everything) selection.clear() else selectable.forEach { selection.start(it) } },
+                    allSelected = everything,
+                ) {
+                    if (field != null) {
                         Box {
-                            IconButton(onClick = { groupMenu = true }) { Icon(painterResource(Ic.Filter), "Group by") }
-                            DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
-                                detail.fields.forEach { f ->
+                            IconButton(onClick = { moveMenu = true }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Move") }
+                            DropdownMenu(expanded = moveMenu, onDismissRequest = { moveMenu = false }) {
+                                (field.options.map<ProjectOption, ProjectOption?> { it } + null).forEach { option ->
                                     DropdownMenuItem(
-                                        text = { Text("Group by ${f.name}") },
-                                        trailingIcon = { if (f.id == field?.id) Icon(Icons.Default.Check, null) },
-                                        onClick = { groupMenu = false; vm.groupBy(f.id) },
+                                        text = { Text(option?.name ?: "No ${field.name}") },
+                                        leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(optionColor(option?.color))) },
+                                        onClick = { moveMenu = false; vm.moveAll(picked.map { it.id }, field, option); selection.clear() },
                                     )
                                 }
                             }
                         }
                     }
-                    if (detail != null && detail.url.isNotBlank()) {
-                        IconButton(onClick = { uriHandler.openUri(detail.url) }) { Icon(painterResource(Ic.OpenNew), "Open on GitHub") }
-                    }
-                },
-            )
+                    IconButton(onClick = {
+                        val links = picked.mapNotNull { it.url }
+                        if (links.isNotEmpty()) shareText(context, links.joinToString("\n"))
+                        selection.clear()
+                    }, enabled = picked.any { it.url != null }) { Icon(painterResource(Ic.Share), "Share") }
+                    IconButton(onClick = { removingMany = picked.map { it.id } }) { Icon(Icons.Default.Delete, "Remove") }
+                }
+            } else {
+                BackTopBar(
+                    detail?.title ?: "Project", onBack = actions.back,
+                    subtitle = detail?.let { "${it.ownerLogin} · #${it.number} · ${plural(it.total, "item")}" },
+                    actions = {
+                        if (detail != null) {
+                            IconButton(onClick = { addingCard = true }) { Icon(Icons.Default.Add, "Add a card") }
+                        }
+                        if (detail != null && detail.fields.size > 1) {
+                            Box {
+                                IconButton(onClick = { groupMenu = true }) { Icon(painterResource(Ic.Filter), "Group by") }
+                                DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                                    detail.fields.forEach { f ->
+                                        DropdownMenuItem(
+                                            text = { Text("Group by ${f.name}") },
+                                            trailingIcon = { if (f.id == field?.id) Icon(Icons.Default.Check, null) },
+                                            onClick = { groupMenu = false; vm.groupBy(f.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (detail != null) {
+                            Box {
+                                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    if (selectable.isNotEmpty()) {
+                                        DropdownMenuItem(text = { Text("Select cards") }, onClick = { menu = false; selection.start(selectable.first()) })
+                                    }
+                                    DropdownMenuItem(text = { Text("Board settings") }, onClick = { menu = false; settings = true })
+                                    if (detail.url.isNotBlank()) {
+                                        DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, detail.url) })
+                                        DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(detail.url) })
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -169,16 +266,20 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        ModeSwitch(board) { board = it }
+                        ModeSwitch(board) { selection.clear(); prefs.setBoardAsList(!it) }
                         field?.let { Text("by ${it.name}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (detail.closed) Tag("Closed")
                     }
-                    val columns = boardColumns(detail, field, query)
                     GitPullToRefresh(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f).fillMaxWidth()) {
                         // A new grouping starts on its first column.
                         key(field?.id, board) {
-                            if (board) BoardView(columns, detail, openItem, onMenu = { sheetItem = it }, onPage = { focusOption = it }, onAdd = { addingCard = true })
-                            else ListView(columns, detail, openItem, onMenu = { sheetItem = it })
+                            val tap: (ProjectItem) -> Unit = if (selection.active) toggle else openItem
+                            if (board) BoardView(
+                                columns, detail, selection, tap, hold, onMenu = { sheetItem = it },
+                                onPage = { index -> page = index; focusOption = columns.getOrNull(index)?.option },
+                                onAdd = { addingCard = true },
+                            )
+                            else ListView(columns, detail, selection, tap, hold, onMenu = { sheetItem = it })
                         }
                     }
                 }
@@ -197,6 +298,46 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
             onRemove = { removing = live; sheetItem = null },
             onDismiss = { sheetItem = null },
         )
+    }
+    if (removingMany.isNotEmpty()) {
+        val drafts = detail?.items.orEmpty().count { it.id in removingMany && it.kind == ItemKind.DRAFT }
+        AlertDialog(
+            onDismissRequest = { removingMany = emptyList() },
+            title = { Text("Remove ${plural(removingMany.size, "card")} from this project?") },
+            text = {
+                Text(
+                    (if (drafts > 0) "${plural(drafts, "draft card")} will be deleted for good. " else "") +
+                        "Issues and pull requests aren’t touched, and you can add them again.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.removeAll(removingMany); removingMany = emptyList(); selection.clear() }) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { removingMany = emptyList() }) { Text("Cancel") } },
+        )
+    }
+    if (settings) {
+        ModalBottomSheet(onDismissRequest = { settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+                Text("Board settings", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp))
+                SettingsGroup(title = "Card order", footer = "Only changes what you see here, not the project on GitHub.") {
+                    row {
+                        ChoiceBlock {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BoardSort.entries.forEach { o -> FilterChip(selected = o == cardSort, onClick = { prefs.setBoardSort(o) }, label = { Text(o.label) }) }
+                            }
+                        }
+                    }
+                }
+                SettingsGroup(title = "Show") {
+                    row { SwitchSetting("Open as a list", "Instead of swipeable columns", asList, onChange = { selection.clear(); prefs.setBoardAsList(it) }) }
+                    row { SwitchSetting("Hide empty columns", null, hideEmpty, onChange = prefs::setBoardHideEmpty) }
+                    row { SwitchSetting("Hide closed and merged", "Issues and pull requests that are done", hideDone, onChange = prefs::setBoardHideDone) }
+                }
+            }
+        }
     }
     if (addingCard && detail != null) {
         AddCardSheet(
@@ -266,14 +407,14 @@ fun optionColor(name: String?): Color = when (name?.uppercase()) {
 
 @Composable
 private fun BoardView(
-    columns: List<BoardColumn>, detail: ProjectDetail, onOpen: (ProjectItem) -> Unit, onMenu: (ProjectItem) -> Unit,
-    onPage: (ProjectOption?) -> Unit, onAdd: () -> Unit,
+    columns: List<BoardColumn>, detail: ProjectDetail, selection: Selection, onOpen: (ProjectItem) -> Unit,
+    onHold: (ProjectItem) -> Unit, onMenu: (ProjectItem) -> Unit, onPage: (Int) -> Unit, onAdd: () -> Unit,
 ) {
     val pager = rememberPagerState { columns.size }
     val scope = rememberCoroutineScope()
     val tabs = rememberLazyListState()
     LaunchedEffect(pager.currentPage) {
-        onPage(columns.getOrNull(pager.currentPage)?.option)
+        onPage(pager.currentPage)
         tabs.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
     }
     Column(Modifier.fillMaxSize()) {
@@ -293,7 +434,7 @@ private fun BoardView(
             pageSpacing = 10.dp,
             verticalAlignment = Alignment.Top,
         ) { page ->
-            val column = columns[page]
+            val column = columns.getOrNull(page) ?: return@HorizontalPager
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
@@ -315,7 +456,9 @@ private fun BoardView(
                         }
                     }
                 }
-                items(column.items, key = { it.id }) { item -> ItemCard(item, { onOpen(item) }, { onMenu(item) }) }
+                items(column.items, key = { it.id }) { item ->
+                    ItemCard(item, selection.active, selection.has(item.id), { onOpen(item) }, { onHold(item) }, { onMenu(item) })
+                }
                 if (page == pager.currentPage && detail.truncated) item { TruncatedNote(detail) }
             }
         }
@@ -347,7 +490,10 @@ private fun ColumnTab(column: BoardColumn, selected: Boolean, onClick: () -> Uni
 // ---------- List ----------
 
 @Composable
-private fun ListView(columns: List<BoardColumn>, detail: ProjectDetail, onOpen: (ProjectItem) -> Unit, onMenu: (ProjectItem) -> Unit) {
+private fun ListView(
+    columns: List<BoardColumn>, detail: ProjectDetail, selection: Selection, onOpen: (ProjectItem) -> Unit,
+    onHold: (ProjectItem) -> Unit, onMenu: (ProjectItem) -> Unit,
+) {
     val shown = columns.filter { it.items.isNotEmpty() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         if (shown.isEmpty()) {
@@ -372,7 +518,9 @@ private fun ListView(columns: List<BoardColumn>, detail: ProjectDetail, onOpen: 
                 }
             }
             items(column.items, key = { "${column.title}-${it.id}" }) { item ->
-                Box(Modifier.padding(horizontal = ScreenPadding, vertical = 5.dp)) { ItemCard(item, { onOpen(item) }, { onMenu(item) }) }
+                Box(Modifier.padding(horizontal = ScreenPadding, vertical = 5.dp)) {
+                    ItemCard(item, selection.active, selection.has(item.id), { onOpen(item) }, { onHold(item) }, { onMenu(item) })
+                }
             }
         }
         if (detail.truncated) item { TruncatedNote(detail) }
@@ -405,17 +553,24 @@ internal fun ProjectItem.look(): Look = when (kind) {
     ItemKind.OTHER -> Look(Ic.Pin, StatusColors.Draft, null)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ItemCard(item: ProjectItem, onClick: () -> Unit, onMenu: () -> Unit) {
+private fun ItemCard(item: ProjectItem, selecting: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onMenu: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
     val look = item.look()
     Column(
         Modifier.fillMaxWidth().liquidGlass(shape, 18.dp, rememberAmbient(), depth = 10.dp)
-            .clip(shape).clickable(onClick = onClick).padding(start = 14.dp, top = 10.dp, end = 4.dp, bottom = 12.dp),
+            .clip(shape).combinedClickable(onClick = onClick, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() })
+            .padding(start = 14.dp, top = 10.dp, end = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) {
+                SelectMark(selected)
+                Spacer(Modifier.width(10.dp))
+            }
             Icon(painterResource(look.icon), null, Modifier.size(16.dp), tint = look.color)
             Spacer(Modifier.width(7.dp))
             Text(
@@ -423,7 +578,8 @@ private fun ItemCard(item: ProjectItem, onClick: () -> Unit, onMenu: () -> Unit)
                 style = MaterialTheme.typography.labelMedium, fontFamily = MonoFont, color = scheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onMenu, modifier = Modifier.size(36.dp)) {
+            if (selecting) Spacer(Modifier.size(36.dp))
+            else IconButton(onClick = onMenu, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.MoreVert, "Card options", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
             }
         }

@@ -57,7 +57,6 @@ import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.ui.Actions
-import com.gitplay.app.ui.OrgsViewModel
 import com.gitplay.app.ui.StarredViewModel
 import com.gitplay.app.ui.components.BackTopBar
 import com.gitplay.app.ui.components.ErrorState
@@ -70,7 +69,6 @@ import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.SearchField
 import com.gitplay.app.ui.components.SelectionTopBar
 import com.gitplay.app.ui.components.SkeletonList
-import com.gitplay.app.ui.components.UserRow
 import com.gitplay.app.ui.components.matchesQuery
 import com.gitplay.app.ui.components.pagerFooter
 import com.gitplay.app.ui.components.plural
@@ -357,39 +355,6 @@ private fun StarredSettings(
                         enabled = archivedCount > 0,
                         onClick = onUnstarArchived,
                     )
-                }
-            }
-        }
-    }
-}
-
-/** Organizations the signed-in user belongs to. */
-@Composable
-fun OrgsScreen(vm: OrgsViewModel, actions: Actions) {
-    val state by vm.orgs.collectAsStateWithLifecycle()
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar("Organizations", actions.back) },
-    ) { padding ->
-        when (val s = state) {
-            UiState.Loading -> LoadingState(Modifier.padding(padding))
-            is UiState.Error -> ErrorState(s.message, vm::load, Modifier.padding(padding))
-            is UiState.Success -> if (s.data.isEmpty()) {
-                MessageState(
-                    icon = painterResource(Ic.Org),
-                    title = "No organizations",
-                    message = "Organizations you belong to will appear here.",
-                    modifier = Modifier.padding(padding),
-                )
-            } else {
-                LazyColumn(
-                    Modifier.padding(padding),
-                    contentPadding = PaddingValues(ScreenPadding),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    items(s.data, key = { it.id }) { org ->
-                        UserRow(org.copy(type = "Organization"), onClick = { actions.user(org.login) })
-                    }
                 }
             }
         }

@@ -3,6 +3,34 @@
 package com.gitplay.app.ui.gists
 
 import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.gitplay.app.data.GistFilter
+import com.gitplay.app.data.GistSort
+import com.gitplay.app.data.UserPrefs
+import com.gitplay.app.data.arrangeGists
+import com.gitplay.app.ui.components.GitPullToRefresh
+import com.gitplay.app.ui.components.SearchField
+import com.gitplay.app.ui.components.SelectMark
+import com.gitplay.app.ui.components.SelectionTopBar
+import com.gitplay.app.ui.components.plural
+import com.gitplay.app.ui.components.rememberSelection
+import com.gitplay.app.ui.components.rowRule
+import com.gitplay.app.ui.settings.ChoiceBlock
+import com.gitplay.app.ui.settings.SettingRow
+import com.gitplay.app.ui.settings.SettingsGroup
+import com.gitplay.app.ui.settings.SwitchSetting
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -88,45 +116,233 @@ import com.gitplay.app.ui.theme.MonoFont
 
 // ---------- List ----------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GistsScreen(vm: GistsViewModel, actions: Actions) {
+fun GistsScreen(vm: GistsViewModel, prefs: UserPrefs, actions: Actions) {
     val state by vm.gists.state.collectAsStateWithLifecycle()
+    val pinned by prefs.pinnedGists.collectAsStateWithLifecycle()
+    val sort by prefs.gistSort.collectAsStateWithLifecycle()
+    val showFiles by prefs.gistFileNames.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val snackbar = remember { SnackbarHostState() }
+    val selection = rememberSelection()
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(GistFilter.ALL) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    var loadingAll by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(emptyList<String>()) }
+
+    val visible = remember(state.items, query, filter, sort, pinned) { arrangeGists(state.items, query, filter, sort, pinned) }
+    val picked = visible.filter { selection.has(it.id) }
+    LaunchedEffect(visible) { selection.retain(visible.map { it.id }) }
+    LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    // "Load every gist" walks the pages one after another, and stops at the first failure.
+    LaunchedEffect(loadingAll, state.items.size, state.loadingMore, state.endReached, state.error) {
+        if (loadingAll) {
+            if (state.endReached || state.error != null) loadingAll = false else vm.gists.loadMore()
+        }
+    }
+    BackHandler(enabled = selection.active) { selection.clear() }
+
+    fun share(list: List<GhGist>) = shareText(context, list.joinToString("\n") { it.htmlUrl })
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            BackTopBar("Gists", onBack = actions.back, subtitle = "Snippets and notes", actions = {
-                IconButton(onClick = actions.newGist) { Icon(Icons.Default.Add, "New gist") }
-            })
+            if (selection.active) {
+                val allPinned = picked.isNotEmpty() && picked.all { it.id in pinned }
+                val everything = selection.count == visible.size
+                SelectionTopBar(
+                    count = selection.count,
+                    onClose = selection::clear,
+                    onSelectAll = { if (everything) selection.clear() else selection.selectAll(visible.map { it.id }) },
+                    allSelected = everything,
+                ) {
+                    IconButton(onClick = { prefs.setGistsPinned(picked.map { it.id }, !allPinned); selection.clear() }) {
+                        Icon(painterResource(Ic.Pin), if (allPinned) "Unpin" else "Pin")
+                    }
+                    IconButton(onClick = { share(picked); selection.clear() }) { Icon(painterResource(Ic.Share), "Share") }
+                    IconButton(onClick = { deleting = picked.map { it.id } }) { Icon(Icons.Default.Delete, "Delete") }
+                }
+            } else {
+                val secret = state.items.count { !it.isPublic }
+                BackTopBar(
+                    "Gists", onBack = actions.back,
+                    subtitle = if (state.items.isEmpty()) "Snippets and notes"
+                    else plural(state.items.size, "gist") + (if (state.endReached) "" else " loaded") + (if (secret > 0) " · $secret secret" else ""),
+                    actions = {
+                        IconButton(onClick = actions.newGist) { Icon(Icons.Default.Add, "New gist") }
+                        if (state.items.isNotEmpty()) {
+                            IconButton(onClick = { sortMenu = true }) { Icon(painterResource(Ic.Sort), "Sort") }
+                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                GistSort.entries.forEach { s ->
+                                    DropdownMenuItem(
+                                        text = { Text(s.label) },
+                                        trailingIcon = { if (s == sort) Icon(Icons.Default.Check, null, Modifier.size(20.dp)) },
+                                        onClick = { sortMenu = false; prefs.setGistSort(s) },
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (visible.isNotEmpty()) {
+                                DropdownMenuItem(text = { Text("Select") }, onClick = { menu = false; selection.start(visible.first().id) })
+                            }
+                            DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; settings = true })
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         when {
-            state.loading || !state.loaded -> SkeletonList(rows = 5, modifier = Modifier.padding(padding))
+            !state.loaded || (state.loading && state.items.isEmpty()) -> SkeletonList(rows = 5, modifier = Modifier.padding(padding))
             state.error != null && state.items.isEmpty() -> ErrorState(state.error.orEmpty(), vm.gists::refresh, Modifier.padding(padding))
             state.items.isEmpty() -> MessageState(
                 painterResource(Ic.Code), "No gists yet", "Gists are small shareable snippets. Create your first one.",
                 Modifier.padding(padding), actionLabel = "New gist", onAction = actions.newGist,
             )
-            else -> LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(state.items, key = { it.id }) { gist -> GistRow(gist) { actions.gist(gist.id) } }
-                pagerFooter(state, vm.gists::loadMore, vm.gists::loadMore)
+            else -> Column(Modifier.padding(padding)) {
+                SearchField(query, { query = it }, "Search gists and file names")
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GistFilter.entries.forEach { f -> FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text(f.label) }) }
+                }
+                GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = vm.gists::reload, modifier = Modifier.weight(1f)) {
+                    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                        if (visible.isEmpty()) {
+                            item {
+                                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Nothing matches", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(onClick = { filter = GistFilter.ALL; query = "" }) { Text("Show all") }
+                                }
+                            }
+                        }
+                        items(visible, key = { it.id }) { gist ->
+                            val isPinned = gist.id in pinned
+                            GistRow(
+                                gist,
+                                showFiles = showFiles,
+                                pinned = isPinned,
+                                selecting = selection.active,
+                                selected = selection.has(gist.id),
+                                onClick = { if (selection.active) selection.toggle(gist.id) else actions.gist(gist.id) },
+                                onLongClick = { if (selection.active) selection.toggle(gist.id) else selection.start(gist.id) },
+                                menu = listOf(
+                                    "Edit" to { actions.editGist(gist.id) },
+                                    (if (isPinned) "Unpin" else "Pin") to { prefs.setGistsPinned(listOf(gist.id), !isPinned) },
+                                    "Select" to { selection.start(gist.id) },
+                                    "Share" to { share(listOf(gist)) },
+                                    "Copy link" to { copyText(context, "Gist link", gist.htmlUrl) },
+                                    "Open on GitHub" to { uriHandler.openUri(gist.htmlUrl) },
+                                    "Delete" to { deleting = listOf(gist.id) },
+                                ),
+                            )
+                        }
+                        pagerFooter(state, vm.gists::loadMore, vm.gists::loadMore)
+                    }
+                }
+            }
+        }
+    }
+
+    if (deleting.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { deleting = emptyList() },
+            title = { Text(if (deleting.size == 1) "Delete this gist?" else "Delete ${deleting.size} gists?") },
+            text = { Text("Removed from GitHub permanently. This can’t be undone.") },
+            confirmButton = {
+                TextButton(onClick = { vm.delete(deleting); deleting = emptyList(); selection.clear() }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = emptyList() }) { Text("Cancel") } },
+        )
+    }
+
+    if (settings) {
+        ModalBottomSheet(onDismissRequest = { settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+                Text("Gist settings", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp))
+                SettingsGroup(title = "Order", footer = "Pinned gists stay on top.") {
+                    row {
+                        ChoiceBlock {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GistSort.entries.forEach { o -> FilterChip(selected = o == sort, onClick = { prefs.setGistSort(o) }, label = { Text(o.label) }) }
+                            }
+                        }
+                    }
+                }
+                SettingsGroup(title = "List") {
+                    row { SwitchSetting("Show file names", "Under each gist", showFiles, onChange = prefs::setGistFileNames) }
+                    row {
+                        SettingRow(
+                            title = if (loadingAll) "Loading…" else "Load every gist",
+                            subtitle = if (state.endReached) "All ${state.items.size} are loaded" else "So search and sort cover all of them",
+                            enabled = !loadingAll && !state.endReached,
+                            onClick = { loadingAll = true },
+                        )
+                    }
+                    row { SettingRow(title = "Share links to the gists shown", enabled = visible.isNotEmpty(), onClick = { settings = false; share(visible) }) }
+                    row { SettingRow(title = "Unpin all", enabled = pinned.isNotEmpty(), onClick = { prefs.setGistsPinned(pinned, false) }) }
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GistRow(gist: GhGist, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = ScreenPadding, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(gist.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (!gist.isPublic) Tag("SECRET")
+private fun GistRow(
+    gist: GhGist,
+    showFiles: Boolean,
+    pinned: Boolean,
+    selecting: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    menu: List<Pair<String, () -> Unit>>,
+) {
+    val haptics = LocalHapticFeedback.current
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().rowRule()
+            .combinedClickable(onClick = onClick, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() })
+            .padding(start = ScreenPadding, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (selecting) SelectMark(selected)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pinned) Icon(painterResource(Ic.Pin), "Pinned", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(gist.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (!gist.isPublic) Tag("SECRET")
+            }
+            Text(
+                "${plural(gist.files.size, "file")} · updated ${relativeTime(gist.updatedAt)}" +
+                    if (gist.comments > 0) " · ${plural(gist.comments, "comment")}" else "",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (showFiles) {
+                Text(gist.files.keys.take(3).joinToString(", "), style = MaterialTheme.typography.bodySmall, fontFamily = MonoFont, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Text(
-            "${gist.files.size} file${if (gist.files.size == 1) "" else "s"} · updated ${relativeTime(gist.updatedAt)}",
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(gist.files.keys.take(3).joinToString(", "), style = MaterialTheme.typography.bodySmall, fontFamily = MonoFont, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!selecting) {
+            Box {
+                IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "Gist options") }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    menu.forEach { (label, action) -> DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() }) }
+                }
+            }
+        }
     }
 }
 

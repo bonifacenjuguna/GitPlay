@@ -16,5 +16,5 @@ Hold-to-select instead of delete-on-hold, real settings and bulk controls on eac
 
 - [x] Batch 1: Notifications, Bookmarks, Recent (code written, waiting for a build and test)
 - [x] Batch 2: Downloads, Projects, Starred (code written, waiting for a build and test)
-- [ ] Batch 3: Gists, Organizations, and the board inside one Project (select cards, bulk move and remove)
+- [x] Batch 3: Gists, Organizations, and the board inside one Project (code written, waiting for a build and test)
 - [ ] Later batches: whatever else the audit finds (Statistics and others)
