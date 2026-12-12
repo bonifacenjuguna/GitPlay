@@ -25,7 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +84,7 @@ fun ProjectsScreen(vm: ProjectsViewModel, actions: Actions, onSignInAgain: () ->
     val uriHandler = LocalUriHandler.current
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(StateFilter.OPEN) }
+    var creating by rememberSaveable { mutableStateOf(false) }
     val overview = ui.overview
     val login = overview?.login.orEmpty()
     // What GitHub reported beats the token's look: no permission list at all means a GitHub App sign-in.
@@ -96,6 +100,9 @@ fun ProjectsScreen(vm: ProjectsViewModel, actions: Actions, onSignInAgain: () ->
             BackTopBar(
                 "Projects", onBack = actions.back,
                 subtitle = overview?.takeIf { it.total > 0 }?.let { plural(it.total, "project") } ?: "Boards for planning work",
+                actions = {
+                    if (overview != null) IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, "New project") }
+                },
             )
         },
     ) { padding ->
@@ -119,9 +126,9 @@ fun ProjectsScreen(vm: ProjectsViewModel, actions: Actions, onSignInAgain: () ->
                     MessageState(
                         painterResource(Ic.Project), "No projects here yet",
                         if (overview.needsAccess) "GitHub is hiding some projects from this sign-in. See what’s needed below."
-                        else "Create a project on GitHub and its board will show up here.",
-                        actionLabel = "Open Projects on GitHub",
-                        onAction = { uriHandler.openUri(if (login.isNotBlank()) "https://github.com/$login?tab=projects" else "https://github.com") },
+                        else "Create your first board to start planning work.",
+                        actionLabel = "New project",
+                        onAction = { creating = true },
                     )
                     if (overview.needsAccess) NeedsAccessNote(kind, Modifier.padding(horizontal = ScreenPadding))
                 }
@@ -167,6 +174,10 @@ fun ProjectsScreen(vm: ProjectsViewModel, actions: Actions, onSignInAgain: () ->
                 }
             }
         }
+    }
+
+    if (creating) {
+        NewProjectSheet(vm = vm, onDismiss = { creating = false }, onCreated = { id -> creating = false; actions.project(id) })
     }
 }
 

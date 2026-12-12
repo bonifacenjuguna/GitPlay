@@ -92,6 +92,9 @@ data class ProjectDetail(
  * Which kind of sign-in the token came from. It decides what Projects can honestly tell you:
  * a GitHub App token ("ghu_") can never read personal projects whatever you grant; an OAuth token ("gho_") can, if it has "project".
  */
+/** Who can own a new project: you, or one of your organizations. */
+data class ProjectOwner(val id: String, val login: String, val isOrg: Boolean)
+
 enum class SignInKind { GITHUB_APP, OAUTH, UNKNOWN }
 
 fun signInKind(token: String?): SignInKind = when {
@@ -270,6 +273,39 @@ class ProjectsClient(private val api: GitHubApi) {
         )
     }
 
+    // ----- Create -----
+
+    /** You first, then your organizations, each with the id GitHub needs to create a project under it. */
+    suspend fun owners(): List<ProjectOwner> {
+        val r = run(OWNERS)
+        val viewer = r.data?.obj("viewer") ?: throw r.failure()
+        val list = ArrayList<ProjectOwner>()
+        val myId = viewer.str("id")
+        val myLogin = viewer.str("login")
+        if (myId != null && myLogin != null) list += ProjectOwner(myId, myLogin, isOrg = false)
+        viewer.obj("organizations")?.arr("nodes").orEmpty().mapNotNull { it as? JsonObject }
+            .sortedBy { it.str("login")?.lowercase() }
+            .forEach { o -> list += ProjectOwner(o.str("id") ?: return@forEach, o.str("login") ?: return@forEach, isOrg = true) }
+        return list
+    }
+
+    /** Creates a project (it starts private, with GitHub's default Status columns) and returns its id. */
+    suspend fun create(ownerId: String, title: String, description: String, isPublic: Boolean): String {
+        val made = run(CREATE, buildJsonObject {
+            put("o", ownerId); put("t", title.trim())
+        })
+        val id = made.data?.obj("createProjectV2")?.obj("projectV2")?.str("id") ?: throw made.failure()
+        // The project exists now; a failed description or visibility change must not make it look like creation failed.
+        if (description.isNotBlank() || isPublic) {
+            runCatching {
+                run(UPDATE, buildJsonObject {
+                    put("p", id); put("d", description.trim()); put("pub", isPublic)
+                })
+            }
+        }
+        return id
+    }
+
     // ----- Move a card -----
 
     suspend fun setOption(projectId: String, itemId: String, fieldId: String, optionId: String) {
@@ -353,6 +389,27 @@ class ProjectsClient(private val api: GitHubApi) {
                   }
                 }
               }
+            }
+        """.trimIndent()
+
+        val OWNERS = """
+            query {
+              viewer {
+                id login
+                organizations(first: 50) { nodes { id login } }
+              }
+            }
+        """.trimIndent()
+
+        val CREATE = """
+            mutation(§o: ID!, §t: String!) {
+              createProjectV2(input: {ownerId: §o, title: §t}) { projectV2 { id } }
+            }
+        """.trimIndent()
+
+        val UPDATE = """
+            mutation(§p: ID!, §d: String, §pub: Boolean) {
+              updateProjectV2(input: {projectId: §p, shortDescription: §d, public: §pub}) { projectV2 { id } }
             }
         """.trimIndent()
 

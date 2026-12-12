@@ -6,6 +6,7 @@ import com.gitplay.app.data.ProjectDetail
 import com.gitplay.app.data.ProjectField
 import com.gitplay.app.data.ProjectItem
 import com.gitplay.app.data.ProjectOption
+import com.gitplay.app.data.ProjectOwner
 import com.gitplay.app.data.ProjectsAccessException
 import com.gitplay.app.data.ProjectsClient
 import com.gitplay.app.data.ProjectsOverview
@@ -58,6 +59,13 @@ class ProjectsViewModel(
         _state.update { it.copy(refreshing = true, error = null, denied = false) }
         fetch()
     }
+
+    /** Who a new project can belong to: you first, then your organizations. */
+    suspend fun owners(): Result<List<ProjectOwner>> = safeCall { client.owners() }
+
+    /** Creates the project, refreshes the list behind the sheet and hands back the new project's id. */
+    suspend fun create(owner: ProjectOwner, title: String, description: String, isPublic: Boolean): Result<String> =
+        safeCall { client.create(owner.id, title, description, isPublic) }.also { if (it.isSuccess) refresh() }
 
     private fun fetch() {
         viewModelScope.launch {

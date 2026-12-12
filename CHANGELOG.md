@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+New project: the + on the Projects screen (and the empty state) opens a sheet to create a project. Pick the owner (you or one of your organizations), give it a title and an optional short description, and choose Public or private. It opens on its new board as soon as GitHub creates it.
 Projects permission screen redesigned: one card says what is wrong and offers Sign in again, a card shows this sign-in's permissions with the missing \"project\" marked, and GitHub's own message is folded away until you tap Show. Sign in again drops only the current sign-in so the new token replaces it. The code (device-flow) sign-in now always asks for \"project\", even if GITHUB_SCOPES is a shorter list.
 Home card redesigned: clean text on the glass card, with a plain status line instead of dots and colour. Tapping your picture opens your profile, where it can be viewed full screen and downloaded.
 Accounts: the X beside another account is now a three-dot menu with Switch to, View profile, Copy username, Open on GitHub and Log out of that account, named after it.
