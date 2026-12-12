@@ -81,6 +81,7 @@ object Ic {
     val Heart = R.drawable.ic_heart
     val EyeOff = R.drawable.ic_eye_off
     val Megaphone = R.drawable.ic_megaphone
+    val Feedback = R.drawable.ic_feedback
     val Mail = R.drawable.ic_mail
     val CheckCircle = R.drawable.ic_check_circle
 }

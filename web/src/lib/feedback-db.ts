@@ -38,7 +38,7 @@ function emptyCounts(): Counts {
 }
 
 export async function countByCategory(): Promise<Counts> {
-  const rows = await query(`SELECT category, count(*)::int AS n FROM feedback GROUP BY category`);
+  const rows = await query(`SELECT category, count(*)::int AS n FROM feedback WHERE NOT hidden GROUP BY category`);
   const counts = emptyCounts();
   for (const r of rows) {
     const cat = String(r.category);
@@ -82,8 +82,8 @@ export async function listFeedback(opts: {
               ($4::text IS NOT NULL AND EXISTS (
                  SELECT 1 FROM feedback_likes l WHERE l.feedback_id = f.id AND l.voter = $4::text)) AS liked
          FROM feedback f
-        WHERE ($1::text = 'all' OR f.category = $1::text)
-        ORDER BY ${order}
+        WHERE NOT f.hidden AND ($1::text = 'all' OR f.category = $1::text)
+        ORDER BY f.pinned DESC, ${order}
         OFFSET $2 LIMIT $3`,
       [opts.category, opts.offset, opts.limit, voter],
     ),

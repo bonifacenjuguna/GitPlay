@@ -38,8 +38,8 @@ export const IMPACTS = [
 
 export const STATUSES = [
   { id: "planned", label: "Planned", color: "#3b82f6" },
-  { id: "progress", label: "In progress", color: "#f59e0b" },
-  { id: "done", label: "Done", color: "#22c55e" },
+  { id: "progress", label: "Working on it", color: "#f59e0b" },
+  { id: "done", label: "Fixed", color: "#22c55e" },
   { id: "declined", label: "Not planned", color: "#8a8f9c" },
 ] as const;
 export type StatusId = (typeof STATUSES)[number]["id"];
@@ -75,6 +75,8 @@ export type FeedbackRecord = Submission & {
   likes: number;
   status?: StatusId;
   reply?: string;
+  pinned?: boolean;
+  hidden?: boolean;
 };
 
 export type PublicItem = {
@@ -94,6 +96,7 @@ export type PublicItem = {
   liked: boolean;
   status?: StatusId;
   reply?: string;
+  pinned?: boolean;
 };
 
 // ---------- text hygiene ----------
@@ -202,6 +205,8 @@ export function recordFromRow(row: Record<string, unknown> | null | undefined): 
     likes: Math.max(0, Math.trunc(Number(row.likes) || 0)),
     status: isStatus(row.status) ? row.status : undefined,
     reply: text(row.reply),
+    ...(row.pinned === true && { pinned: true }),
+    ...(row.hidden === true && { hidden: true }),
   };
 }
 
@@ -224,5 +229,6 @@ export function toPublic(rec: FeedbackRecord, liked: boolean): PublicItem {
     liked,
     status: rec.status,
     reply: rec.reply,
+    ...(rec.pinned && { pinned: true }),
   };
 }

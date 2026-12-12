@@ -210,3 +210,17 @@ html { scroll-behavior: smooth; }
 }
 
 @media (prefers-reduced-motion: reduce) { .fb-item:target { animation: none; } .fb-like, .fb-chip, .fb-item { transition: none; } }
+
+/* Admin */
+.adm, .adm form, .adm-card, .adm label:not(.adm-row) { display: grid; gap: .6rem; }
+.adm { padding-bottom: 4rem; }
+.adm-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.adm h1 { font-size: 1.8rem; font-weight: 700; margin-right: auto; }
+.adm-card { padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.adm-card p { white-space: pre-wrap; }
+.adm input:not([type=checkbox]), .adm textarea, .adm select, .adm button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--rim); border-radius: .7rem; padding: .5rem .8rem; min-width: 0; }
+.adm button { cursor: pointer; }
+.adm button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.adm .danger { color: #ef4444; }
+.adm-gate { text-align: center; padding: 5rem 0; display: grid; justify-items: center; gap: 1rem; }
+.banner { padding: .7rem 1rem; text-align: center; }

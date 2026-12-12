@@ -86,3 +86,20 @@ async function revokeToken(clientId: string, clientSecret: string, token: string
     // Best effort only.
   }
 }
+
+/** Admin sign-in only: reads who signed in, then revokes the token straight away. */
+export async function fetchUserAndRevoke(clientId: string, clientSecret: string, token: string) {
+  try {
+    const res = await fetch("https://api.github.com/user", {
+      headers: { Authorization: `Bearer ${token}`, "User-Agent": "GitPlay-Backend" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    const u = await res.json();
+    return res.ok ? { id: String(u.id), login: String(u.login) } : null;
+  } catch {
+    return null;
+  } finally {
+    await revokeToken(clientId, clientSecret, token);
+  }
+}

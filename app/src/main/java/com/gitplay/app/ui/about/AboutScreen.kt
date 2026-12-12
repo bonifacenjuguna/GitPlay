@@ -199,7 +199,7 @@ private fun FeedbackCard(onPost: () -> Unit, onEmail: () -> Unit) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).background(scheme.onPrimaryContainer.copy(alpha = .12f)),
                     contentAlignment = Alignment.Center,
-                ) { Icon(painterResource(Ic.Megaphone), null, Modifier.size(22.dp)) }
+                ) { Icon(painterResource(Ic.Feedback), null, Modifier.size(22.dp)) }
                 Text("We’re still in beta", style = MaterialTheme.typography.titleMedium)
             }
             Text(

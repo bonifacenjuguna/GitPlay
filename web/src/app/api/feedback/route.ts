@@ -1,6 +1,7 @@
 import { CATEGORIES, isCategory, isVoterId, parseSubmission } from "@/lib/feedback";
 import { allow, createFeedback, hashAddress, listFeedback, type Sort } from "@/lib/feedback-db";
 import { clientAddress, fail, json, readJson } from "@/lib/http";
+import { getSettings, maskWords } from "@/lib/settings";
 import { StoreError } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -51,7 +52,11 @@ export async function POST(req: Request) {
     if (!(await allow(`post:${hashAddress(clientAddress(req))}`, 5, 3600))) {
       return fail(429, "rate_limited", { message: "You’ve posted a lot in a short time. Please try again in a while." }, { "Retry-After": "3600" });
     }
-    const item = await createFeedback(parsed.value);
+    const site = await getSettings();
+    if (site.feedback_open !== "1") return fail(403, "closed", { message: "Feedback is paused for now." });
+    const v = parsed.value;
+    const mask = (s: string) => maskWords(s, site.blocked_words);
+    const item = await createFeedback({ ...v, title: mask(v.title), body: mask(v.body), steps: v.steps && mask(v.steps) });
     return json({ item }, 201);
   } catch (e) {
     return unavailable(e);

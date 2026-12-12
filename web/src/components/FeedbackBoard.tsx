@@ -203,6 +203,7 @@ function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
         <div className="fb-tags">
           <span className="fb-tag"><FeedbackIcon name={item.category} size={13} />{cat.label}</span>
           {impact && <span className="fb-tag fb-quiet">{impact.label}</span>}
+          {item.pinned && <span className="fb-status" style={{ "--s": "var(--blue)" } as React.CSSProperties}>Pinned</span>}
           {status && (
             <span className="fb-status" style={{ "--s": status.color } as React.CSSProperties}>{status.label}</span>
           )}
