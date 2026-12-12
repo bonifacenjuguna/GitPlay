@@ -6,6 +6,7 @@
 -->
 
 ## v1.0.0-beta.1 — 2026-12-13
+- Legal: added Privacy Policy, Terms of Use and Data deletion pages.
 - Versions page: the Android app and website histories are now shown separately, each with release dates.
 - Developer: the footer shows who makes GitPlay and how to reach them.
 - Versions page: every app and website release, at /versions.

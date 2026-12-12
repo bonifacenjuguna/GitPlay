@@ -34,6 +34,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        com.gitplay.app.ui.report.BlockList.load(this)
         val container = (application as GitPlayApp).container
         handleLink(intent)
         // Pre-Android 12 splash lives in windowBackground; swap it for a plain colour so the logo never ghosts behind the UI.

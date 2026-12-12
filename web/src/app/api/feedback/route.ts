@@ -47,6 +47,10 @@ export async function POST(req: Request) {
   const body = await readJson(req, 3_200_000);
   if (body === undefined) return fail(400, "invalid_json", { message: "That request could not be read." });
 
+  if ((body as { acceptedTerms?: unknown } | null)?.acceptedTerms !== true) {
+    return fail(400, "invalid", { message: "Update GitPlay and accept the Terms of Use to post." });
+  }
+
   const parsed = parseSubmission(body);
   if (!parsed.ok) return fail(400, "invalid", { message: parsed.error, field: parsed.field });
 

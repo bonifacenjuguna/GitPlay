@@ -6,6 +6,7 @@
 -->
 
 ## v1.2.0-beta.1 — 2026-12-13
+- Legal and safety: Terms acceptance before posting feedback, a Block user option that hides their comments, legal links and open-source notices in About.
 - Release dates: What's new in About now shows when each release came out.
 - New Statistics icon: a rising chart line.
 - Statistics rebuilt: four tabs (Overview, Activity, Repos, API) with Today, 7, 30, 90 days and All, compared with the period before once there is enough history (now kept for 400 days). Tap a day on the activity map for its details, read Insights (busiest day, peak hour, what you open most), and see a forecast when your GitHub quota may run out. Repos lists everything you opened, with search, sort and hold to select (Bookmark, Share, Remove with Undo). Settings can show or hide cards, pause counting, export CSV and reset; a button shares a short summary. Peak hour and per-range repository rankings count from this version.

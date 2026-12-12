@@ -159,6 +159,7 @@ private class FeedbackPayload(
     val android: String? = null,
     val device: String? = null,
     val images: List<String>? = null,
+    val acceptedTerms: Boolean = true, // the screen asks before every post
 )
 
 sealed interface FeedbackResult {

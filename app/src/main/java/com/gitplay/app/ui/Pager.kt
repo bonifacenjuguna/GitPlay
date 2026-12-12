@@ -1,6 +1,7 @@
 package com.gitplay.app.ui
 
 import com.gitplay.app.data.toUserMessage
+import com.gitplay.app.ui.report.BlockList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -83,7 +84,7 @@ class Pager<T>(
                 when {
                     started != generation || cur.loading || cur.refreshing || cur.loadingMore || cur.items.size > pageSize -> cur
                     cur.items == fresh && (total == null || cur.total == total) -> cur
-                    else -> cur.copy(items = fresh, total = total ?: cur.total, endReached = fresh.size < pageSize, error = null)
+                    else -> cur.copy(items = fresh.filterNot(BlockList::hides), total = total ?: cur.total, endReached = fresh.size < pageSize, error = null)
                 }
             }
         }
@@ -116,7 +117,7 @@ class Pager<T>(
                 page = requested + 1
                 _state.update {
                     it.copy(
-                        items = if (reset) items else it.items + items,
+                        items = (if (reset) items else it.items + items).filterNot(BlockList::hides),
                         loading = false,
                         refreshing = false,
                         loadingMore = false,

@@ -2,6 +2,8 @@
 
 package com.gitplay.app.ui.about
 
+import com.gitplay.app.ui.report.BlockList
+import androidx.compose.material3.AlertDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -189,6 +191,28 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
             Column {
                 SectionTitle("Privacy")
                 PrivacyCard()
+            }
+
+            Column {
+                SectionTitle("Legal")
+                var licences by remember { mutableStateOf(false) }
+                listOf("Privacy Policy" to "privacy", "Terms of Use" to "terms", "Data deletion" to "delete-data").forEach { (label, path) ->
+                    TextButton(onClick = { uriHandler.openUri("$WEB_BASE_URL/$path") }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text(label) }
+                }
+                BlockList.load(context)
+                BlockList.all().forEach { login ->
+                    TextButton(onClick = { BlockList.toggle(context, login) }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text("Unblock @$login") }
+                }
+                TextButton(onClick = { licences = true }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text("Open-source notices") }
+                if (licences) AlertDialog(
+                    onDismissRequest = { licences = false },
+                    title = { Text("Open-source notices") },
+                    text = {
+                        val notices = remember { context.assets.open("notices.txt").bufferedReader().use { it.readText() } }
+                        Text(notices, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
+                    },
+                    confirmButton = { TextButton(onClick = { licences = false }) { Text("Close") } },
+                )
             }
         }
     }

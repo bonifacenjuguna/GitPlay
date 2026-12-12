@@ -40,6 +40,14 @@ export default function FeedbackBoard({
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [sort, setSort] = useState<Sort>(initialSort);
   const [items, setItems] = useState<PublicItem[]>(initial.items);
+  const [hidden, setHidden] = useState<string[]>([]);
+  useEffect(() => {
+    try { setHidden(JSON.parse(localStorage.getItem("gp-hidden") ?? "[]")); } catch {}
+  }, []);
+  const saveHidden = (next: string[]) => {
+    setHidden(next);
+    try { localStorage.setItem("gp-hidden", JSON.stringify(next)); } catch {}
+  };
   const [total, setTotal] = useState(initial.total);
   const [counts, setCounts] = useState<Counts>(initial.counts);
   const [stages, setStages] = useState(initial.stages);
@@ -188,8 +196,9 @@ export default function FeedbackBoard({
           </div>
         ) : (
           <ol className="fb-list" aria-busy={busy}>
-            {items.map((item) => (
-              <Post key={item.id} item={item} onLike={() => like(item)} />
+            {hidden.length > 0 && <li><button type="button" className="fb-chip" onClick={() => saveHidden([])}>Show hidden posts</button></li>}
+            {items.filter((item) => !hidden.includes(item.author ?? `#${item.id}`)).map((item) => (
+              <Post key={item.id} item={item} onLike={() => like(item)} onHide={() => saveHidden([...hidden, item.author ?? `#${item.id}`])} />
             ))}
           </ol>
         )}
@@ -210,7 +219,7 @@ function keepInView(el: HTMLElement) {
   el.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
 }
 
-function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
+function Post({ item, onLike, onHide }: { item: PublicItem; onLike: () => void; onHide: () => void }) {
   const cat = catById(item.category);
   const status = STATUSES.find((s) => s.id === item.status);
   const impact = IMPACTS.find((i) => i.id === item.impact);
@@ -262,6 +271,7 @@ function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
           </span>
           <time dateTime={new Date(item.createdAt).toISOString()}>{when(item.createdAt)}</time>
           {meta.length > 0 && <span className="fb-meta">{meta.join(" · ")}</span>}
+          <button type="button" className="fb-chip" onClick={onHide}>{item.author ? "Hide this user" : "Hide"}</button>
           <button
             type="button"
             className="fb-like"

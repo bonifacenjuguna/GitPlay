@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.repo
 
+import com.gitplay.app.ui.report.BlockList
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,6 +63,7 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
     val canWrite = repo?.canWrite == true
     val isAuthor = me != null && issue?.user?.login.equals(me, ignoreCase = true)
     val canManage = canWrite || isAuthor
+    BlockList.load(androidx.compose.ui.platform.LocalContext.current)
     reportTarget?.let { com.gitplay.app.ui.report.ReportSheet(it) { reportTarget = null } }
 
     Scaffold(
@@ -154,7 +156,7 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
                                 }
                             }
                         }
-                        items(comments.items, key = { it.id }) { c ->
+                        items(comments.items.filterNot { BlockList.isBlocked(it.user?.login) }, key = { it.id }) { c ->
                             val mine = me != null && c.user?.login.equals(me, ignoreCase = true)
                             CommentBubble(
                                 c, rawBase, actions.user,

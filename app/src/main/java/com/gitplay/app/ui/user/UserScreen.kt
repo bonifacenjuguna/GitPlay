@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.user
 
+import com.gitplay.app.ui.report.BlockList
 import com.gitplay.app.ui.components.SectionHeader
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.clickable
@@ -153,6 +154,12 @@ fun UserScreen(
                         Box {
                             IconButton(onClick = { reportMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
                             DropdownMenu(expanded = reportMenu, onDismissRequest = { reportMenu = false }) {
+                                val context = LocalContext.current
+                                BlockList.load(context)
+                                DropdownMenuItem(
+                                    text = { Text(if (BlockList.isBlocked(vm.login)) "Unblock user" else "Block user") },
+                                    onClick = { reportMenu = false; BlockList.toggle(context, vm.login) },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Report user") },
                                     onClick = { reportMenu = false; reportTarget = com.gitplay.app.ui.report.ReportTarget("user", user.htmlUrl.ifBlank { "https://github.com/${vm.login}" }, vm.login) },

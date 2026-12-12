@@ -2,6 +2,8 @@
 
 package com.gitplay.app.ui.feedback
 
+import androidx.compose.material3.AlertDialog
+import com.gitplay.app.data.WEB_BASE_URL
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -328,9 +330,24 @@ private fun Form(
         )
     }
 
+    var askTerms by remember { mutableStateOf(false) }
+    val terms = LocalUriHandler.current
+    if (askTerms) AlertDialog(
+        onDismissRequest = { askTerms = false },
+        title = { Text("Terms of Use") },
+        text = {
+            Column {
+                Text("Posts are public. Abusive, sexual, illegal or private content is not allowed and will be removed.")
+                TextButton(onClick = { terms.openUri("$WEB_BASE_URL/terms") }) { Text("Read the Terms") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { askTerms = false; vm.submit() }) { Text("Accept and post") } },
+        dismissButton = { TextButton(onClick = { askTerms = false }) { Text("Cancel") } },
+    )
+
     Button(
         onClick = {
-            if (blocker == null) vm.submit() else {
+            if (blocker == null) askTerms = true else {
                 tried = true
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 goToMissing()

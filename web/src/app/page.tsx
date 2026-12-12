@@ -59,6 +59,9 @@ export default function Home() {
         <div className="foot-row">
           <span className="brand"><Logo className="size-7" />GitPlay<em className="beta">Beta</em></span>
           <Link href="/versions" className="navlink">Versions</Link>
+          <Link href="/privacy" className="navlink">Privacy</Link>
+          <Link href="/terms" className="navlink">Terms</Link>
+          <Link href="/delete-data" className="navlink">Data deletion</Link>
         </div>
         <p className="foot-legal">
           © {new Date().getFullYear()} GitPlay, by {DEVELOPER_NAME} (<a href={`mailto:${DEVELOPER_EMAIL}`}>{DEVELOPER_EMAIL}</a>). Independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.

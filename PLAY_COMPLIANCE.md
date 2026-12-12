@@ -18,3 +18,12 @@
 4. **Privacy policy URL:** required. The `web/` site can host it; link it in the listing and keep it in sync with About → Privacy.
 5. **Support email** in the listing, and use njugunaboniface211@gmail.com (already set as `FEEDBACK_EMAIL` in `FeedbackEmail.kt`).
 6. **Permissions declarations:** `USE_BIOMETRIC` and `POST_NOTIFICATIONS` need no special form.
+
+## Data safety form (check against the current form before submitting)
+- App activity / user-generated content: feedback text and screenshots. Optional.
+- Personal info: GitHub username (optional on posts).
+- Device info: model and Android version, optional. Review whether the form counts these as a declared type.
+- Purpose: app functionality. Encrypted in transit: yes. Deletion can be requested: yes.
+- Privacy policy URL: https://gitplay-mobile.vercel.app/privacy
+- Data deletion URL: https://gitplay-mobile.vercel.app/delete-data
+- Blocking is local to GitPlay (no change on GitHub): it hides a user's items from comments and paged lists. Profiles stay reachable so they can be unblocked. The web board has its own Hide button.

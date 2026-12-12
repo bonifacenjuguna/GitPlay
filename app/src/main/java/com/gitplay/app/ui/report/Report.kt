@@ -75,6 +75,13 @@ fun ReportSheet(target: ReportTarget, onDismiss: () -> Unit) {
                 onClick = { onDismiss(); reportToDeveloper(context, target.label, target.url) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Also tell the GitPlay developer") }
+            target.author?.takeIf { it.isNotBlank() }?.let { author ->
+                BlockList.load(context)
+                OutlinedButton(
+                    onClick = { BlockList.toggle(context, author); onDismiss() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (BlockList.isBlocked(author)) "Unblock @$author" else "Block @$author") }
+            }
             Text(
                 "If someone is in immediate danger, contact your local emergency services first.",
                 style = MaterialTheme.typography.bodySmall,
