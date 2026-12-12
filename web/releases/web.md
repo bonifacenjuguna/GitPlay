@@ -1,11 +1,12 @@
 <!--
   WEBSITE RELEASE NOTES: the only place to write them. UPDATE THIS with every change users can notice.
   Website changes only; app changes go in app.md.
-  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] — YYYY-MM-DD   (newest first; the date is the day it was released, always include it)
+  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] — YYYY-MM-DD   (newest first; the date is required)
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
 ## v1.0.0-beta.1 — 2026-12-13
+- Versions page: the Android app and website histories are now shown separately, each with release dates.
 - Developer: the footer shows who makes GitPlay and how to reach them.
 - Versions page: every app and website release, at /versions.
 - Feedback board: public posts with categories, likes, screenshots and developer replies.

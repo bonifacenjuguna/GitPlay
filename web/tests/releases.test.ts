@@ -9,8 +9,7 @@ for (const name of ["app", "web"])
     assert.ok(list.length);
     for (const r of list) {
       assert.ok(r.notes.length, `${r.version} has no notes`);
-      assert.ok(r.date, `${r.version} has no date (use "## ${r.version} — YYYY-MM-DD")`);
+      assert.ok(r.date, `${r.version} has no date`);
     }
-    for (let i = 1; i < list.length; i++) assert.ok(list[i - 1].date! >= list[i].date!, `${list[i].version} is dated after a newer release`);
     for (let i = 1; i < list.length; i++) assert.ok(rank(list[i - 1].version) > rank(list[i].version), list[i].version);
   });

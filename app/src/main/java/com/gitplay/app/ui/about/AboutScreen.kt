@@ -63,11 +63,18 @@ import com.gitplay.app.ui.feedback.FEEDBACK_EMAIL
 import com.gitplay.app.ui.feedback.emailDeveloper
 import com.gitplay.app.ui.report.ReportSheet
 import com.gitplay.app.ui.report.ReportTarget
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** How many notes of a release show before "Show all". */
 private const val PREVIEW_NOTES = 3
 
-private class ChangelogSection(val title: String, val lines: List<String>)
+private class ChangelogSection(val title: String, val lines: List<String>, val date: String? = null)
+
+/** "2026-12-13" as "13 Dec 2026". */
+private fun formatDate(iso: String): String? =
+    runCatching { LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)) }.getOrNull()
 
 /**
  * Reads the generated release-*.md assets (latest release only). Edit web/releases/app.md or web.md, never the assets.
@@ -100,7 +107,13 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
         listOf("App" to "release-app.md", "Website" to "release-web.md").mapNotNull { (label, file) ->
             runCatching { context.assets.open(file).bufferedReader().use { it.readText() } }
                 .map(::parseChangelog).getOrNull()?.firstOrNull()
-                ?.let { ChangelogSection("$label ${it.title.substringBefore(" ")}", it.lines) }
+                ?.let {
+                    ChangelogSection(
+                        "$label ${it.title.substringBefore(" ")}",
+                        it.lines,
+                        formatDate(it.title.substringAfter("— ", "")),
+                    )
+                }
         }
     }
 
@@ -356,6 +369,9 @@ private fun Release(section: ChangelogSection, latest: Boolean, last: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(section.title, style = MaterialTheme.typography.titleMedium)
                 if (latest) Tag("Latest", accent = scheme.primary)
+            }
+            section.date?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
             lines.forEach { line ->
                 Text(

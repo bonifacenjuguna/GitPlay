@@ -1,11 +1,12 @@
 <!--
   APP RELEASE NOTES: the only place to write them. UPDATE THIS with every change users can notice.
   Android app changes only; website changes go in web.md.
-  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] — YYYY-MM-DD   (newest first; the date is the day it was released, always include it)
+  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] — YYYY-MM-DD   (newest first; the date is required)
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
 ## v1.2.0-beta.1 — 2026-12-13
+- Release dates: What's new in About now shows when each release came out.
 - New Statistics icon: a rising chart line.
 - Statistics rebuilt: four tabs (Overview, Activity, Repos, API) with Today, 7, 30, 90 days and All, compared with the period before once there is enough history (now kept for 400 days). Tap a day on the activity map for its details, read Insights (busiest day, peak hour, what you open most), and see a forecast when your GitHub quota may run out. Repos lists everything you opened, with search, sort and hold to select (Bookmark, Share, Remove with Undo). Settings can show or hide cards, pause counting, export CSV and reset; a button shares a short summary. Peak hour and per-range repository rankings count from this version.
 - Gists, Organizations and project boards got real controls. Gists: hold one to select, then Pin, Share links or Delete (always asks first). Each row has a ⋮ menu, and there is search, sort (remembered), All / Pinned / Public / Secret filters, pull to refresh and settings to hide file names or load every gist. Organizations: hold to select, then Pin or Share links; search, sort, a ⋮ on each row, and settings with links to manage access on GitHub. Inside a project: hold a card to select, then Move to any column (with Undo), Share links or Remove from project (asks first). Board settings remember Board or List, order the cards, hide empty columns and hide closed or merged ones.
