@@ -92,6 +92,12 @@ const SCHEMA: string[] = [
      pinned BOOLEAN NOT NULL DEFAULT false, active BOOLEAN NOT NULL DEFAULT true
    )`,
   `CREATE TABLE IF NOT EXISTS mod_log (id BIGSERIAL PRIMARY KEY, who TEXT NOT NULL, what TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `ALTER TABLE feedback ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT true`,
+  `ALTER TABLE feedback ADD COLUMN IF NOT EXISTS shots TEXT`,
+  `CREATE TABLE IF NOT EXISTS feedback_images (
+     feedback_id BIGINT NOT NULL REFERENCES feedback(id) ON DELETE CASCADE,
+     n INTEGER NOT NULL, data BYTEA NOT NULL, PRIMARY KEY (feedback_id, n)
+   )`,
   `CREATE TABLE IF NOT EXISTS rate_limits (
      key TEXT PRIMARY KEY,
      count INTEGER NOT NULL,

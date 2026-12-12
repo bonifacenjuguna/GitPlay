@@ -38,7 +38,7 @@ function emptyCounts(): Counts {
 }
 
 export async function countByCategory(): Promise<Counts> {
-  const rows = await query(`SELECT category, count(*)::int AS n FROM feedback WHERE NOT hidden GROUP BY category`);
+  const rows = await query(`SELECT category, count(*)::int AS n FROM feedback WHERE NOT hidden AND approved GROUP BY category`);
   const counts = emptyCounts();
   for (const r of rows) {
     const cat = String(r.category);
@@ -50,14 +50,20 @@ export async function countByCategory(): Promise<Counts> {
   return counts;
 }
 
-export async function createFeedback(sub: Submission): Promise<PublicItem> {
+export async function createFeedback(sub: Submission, shots: string[] = [], approved = true): Promise<PublicItem> {
   const rows = await query(
-    `INSERT INTO feedback (category, title, body, steps, area, impact, author, version, android, device, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-     RETURNING *`,
+    `WITH f AS (
+       INSERT INTO feedback (category, title, body, steps, area, impact, author, version, android, device, created_at, approved, shots)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *
+     ), i AS (
+       INSERT INTO feedback_images (feedback_id, n, data)
+       SELECT f.id, t.n, decode(t.d, 'base64') FROM f, unnest($14::text[]) WITH ORDINALITY AS t(d, n)
+     )
+     SELECT * FROM f`,
     [
       sub.category, sub.title, sub.body, sub.steps ?? null, sub.area ?? null, sub.impact ?? null,
       sub.author, sub.version ?? null, sub.android ?? null, sub.device ?? null, Date.now(),
+      approved, shots.map((_, i) => i + 1).join(",") || null, shots,
     ],
   );
   const rec = recordFromRow(rows[0]);
@@ -82,7 +88,7 @@ export async function listFeedback(opts: {
               ($4::text IS NOT NULL AND EXISTS (
                  SELECT 1 FROM feedback_likes l WHERE l.feedback_id = f.id AND l.voter = $4::text)) AS liked
          FROM feedback f
-        WHERE NOT f.hidden AND ($1::text = 'all' OR f.category = $1::text)
+        WHERE NOT f.hidden AND f.approved AND ($1::text = 'all' OR f.category = $1::text)
         ORDER BY f.pinned DESC, ${order}
         OFFSET $2 LIMIT $3`,
       [opts.category, opts.offset, opts.limit, voter],

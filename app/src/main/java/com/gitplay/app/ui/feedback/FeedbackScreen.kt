@@ -131,6 +131,7 @@ fun FeedbackScreen(
         ) {
             if (ui.posted) {
                 ThankYou(
+                    pending = ui.pending,
                     onView = { uriHandler.openUri(vm.boardUrl(ui.postedId)) },
                     onAnother = vm::startOver,
                     onDone = onBack,
@@ -257,6 +258,8 @@ private fun Form(
             }
         }
     }
+
+    category?.let { ScreenshotPicker(vm, it) }
 
     Block("Where in the app? (optional)") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -403,7 +406,7 @@ private fun CategoryChip(category: FeedbackCategory, selected: Boolean, onClick:
 }
 
 @Composable
-private fun ThankYou(onView: () -> Unit, onAnother: () -> Unit, onDone: () -> Unit) {
+private fun ThankYou(pending: Boolean, onView: () -> Unit, onAnother: () -> Unit, onDone: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(Unit) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
@@ -423,15 +426,15 @@ private fun ThankYou(onView: () -> Unit, onAnother: () -> Unit, onDone: () -> Un
         ) {
             Icon(painterResource(Ic.CheckCircle), null, Modifier.size(42.dp), tint = scheme.onPrimaryContainer)
         }
-        Text("Thanks, it’s live", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(if (pending) "Thanks, it’s in review" else "Thanks, it’s live", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(
-            "Your feedback is on the public page now. Others can like it, and every post gets read.",
+            if (pending) "A moderator will check it before it appears on the public page." else "Your feedback is on the public page now. Others can like it, and every post gets read.",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.size(6.dp))
-        Button(onClick = onView, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        if (!pending) Button(onClick = onView, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Icon(painterResource(Ic.OpenNew), null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("View it on the website")

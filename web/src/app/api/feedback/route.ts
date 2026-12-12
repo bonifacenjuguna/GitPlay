@@ -1,4 +1,4 @@
-import { CATEGORIES, isCategory, isVoterId, parseSubmission } from "@/lib/feedback";
+import { CATEGORIES, isCategory, isVoterId, parseShots, parseSubmission } from "@/lib/feedback";
 import { allow, createFeedback, hashAddress, listFeedback, type Sort } from "@/lib/feedback-db";
 import { clientAddress, fail, json, readJson } from "@/lib/http";
 import { getSettings, maskWords } from "@/lib/settings";
@@ -41,11 +41,14 @@ export async function GET(req: Request) {
 
 /** POST /api/feedback  (from the Android app) */
 export async function POST(req: Request) {
-  const body = await readJson(req);
+  const body = await readJson(req, 3_200_000);
   if (body === undefined) return fail(400, "invalid_json", { message: "That request could not be read." });
 
   const parsed = parseSubmission(body);
   if (!parsed.ok) return fail(400, "invalid", { message: parsed.error, field: parsed.field });
+
+  const shots = parseShots((body as { images?: unknown }).images, parsed.value.category);
+  if (!shots) return fail(400, "invalid", { message: "Those screenshots are too large or too many for this category.", field: "images" });
 
   try {
     // Five posts an hour per address is plenty for a beta tester and not enough to flood the page.
@@ -56,8 +59,9 @@ export async function POST(req: Request) {
     if (site.feedback_open !== "1") return fail(403, "closed", { message: "Feedback is paused for now." });
     const v = parsed.value;
     const mask = (s: string) => maskWords(s, site.blocked_words);
-    const item = await createFeedback({ ...v, title: mask(v.title), body: mask(v.body), steps: v.steps && mask(v.steps) });
-    return json({ item }, 201);
+    const approved = site.require_approval !== "1" && !(shots.length && site.hold_shots === "1");
+    const item = await createFeedback({ ...v, title: mask(v.title), body: mask(v.body), steps: v.steps && mask(v.steps) }, shots, approved);
+    return json({ item, pending: !approved }, 201);
   } catch (e) {
     return unavailable(e);
   }

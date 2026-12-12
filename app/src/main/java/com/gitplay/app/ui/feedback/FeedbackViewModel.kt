@@ -1,5 +1,10 @@
 package com.gitplay.app.ui.feedback
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -22,6 +27,7 @@ data class FeedbackUi(
     val offerEmail: Boolean = false,
     val posted: Boolean = false,
     val postedId: String? = null,
+    val pending: Boolean = false,
 )
 
 class FeedbackViewModel(private val container: AppContainer) : ViewModel() {
@@ -30,6 +36,19 @@ class FeedbackViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _ui = MutableStateFlow(FeedbackUi())
     val ui: StateFlow<FeedbackUi> = _ui.asStateFlow()
+
+    private val _shots = MutableStateFlow<List<ByteArray>>(emptyList())
+    val shots: StateFlow<List<ByteArray>> = _shots.asStateFlow()
+
+    fun addShot(resolver: ContentResolver, uri: Uri) {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { shrinkScreenshot(resolver, uri) }
+            val max = _draft.value.category?.maxShots ?: 0
+            if (bytes == null) _ui.update { it.copy(error = "That picture couldn’t be added. Try another one.") }
+            else _shots.update { (it + bytes).take(max) }
+        }
+    }
+    fun removeShot(index: Int) = _shots.update { list -> list.filterIndexed { i, _ -> i != index } }
 
     /** The signed-in GitHub login, used only when the person doesn't choose anonymous. */
     val login: String? get() = container.tokenStore.activeLogin.value
@@ -48,6 +67,7 @@ class FeedbackViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setCategory(c: FeedbackCategory) = edit {
+        _shots.update { list -> list.take(c.maxShots) }
         // Switching to a category without these fields drops what only technical reports carry.
         if (c.technical) it.copy(category = c) else it.copy(category = c, steps = "", impact = null)
     }
@@ -64,10 +84,11 @@ class FeedbackViewModel(private val container: AppContainer) : ViewModel() {
         if (_ui.value.sending || !current.isReady) return
         _ui.value = FeedbackUi(sending = true)
         viewModelScope.launch {
-            when (val result = container.feedback.submit(current, login, device)) {
+            when (val result = container.feedback.submit(current, login, device, _shots.value.map { Base64.encodeToString(it, Base64.NO_WRAP) })) {
                 is FeedbackResult.Posted -> {
                     _draft.value = FeedbackDraft(anonymous = current.anonymous, attachDevice = current.attachDevice)
-                    _ui.value = FeedbackUi(posted = true, postedId = result.id)
+                    _shots.value = emptyList()
+                    _ui.value = FeedbackUi(posted = true, postedId = result.id, pending = result.pending)
                 }
                 is FeedbackResult.Rejected -> _ui.value = FeedbackUi(error = result.message)
                 is FeedbackResult.Failed -> _ui.value = FeedbackUi(error = result.message, offerEmail = result.offerEmail)

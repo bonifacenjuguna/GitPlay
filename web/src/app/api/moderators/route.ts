@@ -36,6 +36,7 @@ export async function POST(req: Request) {
     const n = Array.isArray(b.ids) ? b.ids.length : 0;
     const what = b.action === "settings" ? "changed the board rules"
       : b.action === "notice" ? `${b.remove ? "deleted" : "saved"} an announcement`
+      : b.action === "unshot" ? `removed a screenshot from post ${b.ids?.[0]}`
       : b.action === "delete" ? `deleted ${n} post(s)`
       : `changed ${Object.keys(b.patch ?? {}).join(", ")} on post ${b.ids?.slice(0, 5).join(", ")}`;
     await query(`INSERT INTO mod_log (who, what) VALUES ($1, $2)`, [who.login, what.slice(0, 200)]).catch(() => undefined);
@@ -73,6 +74,12 @@ async function apply(b: Record<string, any>) {
     const ids = Array.isArray(b.ids) ? b.ids.filter(isFeedbackId).slice(0, 200) : [];
     if (!ids.length) return fail(400, "Nothing selected");
     const where = `WHERE id = ANY($1::bigint[])`;
+    if (b.action === "unshot") {
+      const gone = [ids[0], Number(b.n) || 0];
+      await query(`DELETE FROM feedback_images WHERE feedback_id = $1::bigint AND n = $2::int`, gone);
+      await query(`UPDATE feedback SET shots = (SELECT string_agg(n::text, ',' ORDER BY n) FROM feedback_images WHERE feedback_id = $1::bigint) WHERE id = $1::bigint`, [ids[0]]);
+      return json({ ok: true });
+    }
     if (b.action === "delete") {
       await query(`DELETE FROM feedback ${where}`, [ids]);
       return json({ ok: true });
@@ -81,6 +88,7 @@ async function apply(b: Record<string, any>) {
     const sets: string[] = [];
     const params: unknown[] = [ids];
     const set = (col: string, v: unknown) => sets.push(`${col} = $${params.push(v)}`);
+    if (typeof p.approved === "boolean") set("approved", p.approved);
     if (typeof p.pinned === "boolean") set("pinned", p.pinned);
     if (typeof p.hidden === "boolean") set("hidden", p.hidden);
     if (p.status === null || isStatus(p.status)) set("status", p.status);

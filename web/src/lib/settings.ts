@@ -2,6 +2,8 @@ import { query } from "@/lib/store";
 
 export const DEFAULTS = {
   feedback_open: "1",
+  require_approval: "0",
+  hold_shots: "1",
   blocked_words: "",
 };
 export type Settings = typeof DEFAULTS;

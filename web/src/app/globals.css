@@ -275,3 +275,8 @@ html { scroll-behavior: smooth; }
   .sheet { margin: auto; width: 34rem; border-radius: 1.5rem; }
   .sheet.small { width: 22rem; }
 }
+
+.shots { display: flex; gap: .6rem; overflow-x: auto; margin: .6rem 0; }
+.shots figure { flex: none; display: grid; gap: .3rem; margin: 0; }
+.shots img { width: 5.5rem; height: 9rem; object-fit: cover; border-radius: .7rem; border: 1px solid var(--rim); }
+.side em { margin-left: .4rem; padding: 0 .4rem; border-radius: 99px; background: #f59e0b; color: #111; font-style: normal; font-size: .75rem; }

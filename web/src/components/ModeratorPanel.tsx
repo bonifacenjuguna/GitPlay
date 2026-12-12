@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { STATUSES, type FeedbackRecord } from "@/lib/feedback";
 import type { Settings } from "@/lib/settings";
+import Shots from "@/components/Shots";
 import Menu from "@/components/moderators/Menu";
 import Announcements from "@/components/moderators/Announcements";
 import type { Notice } from "@/lib/notices";
@@ -9,7 +10,7 @@ import type { Notice } from "@/lib/notices";
 // Add a future tool here and give it a panel below.
 const SECTIONS = ["Overview", "Feedback", "Announce", "Rules"] as const;
 
-const VIEWS = ["Inbox", "Open", "Pinned", "Hidden", "All"] as const;
+const VIEWS = ["Pending", "Inbox", "Open", "Pinned", "Hidden", "All"] as const;
 export default function ModeratorPanel({ login }: { login: string }) {
   const [items, setItems] = useState<FeedbackRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -42,7 +43,8 @@ export default function ModeratorPanel({ login }: { login: string }) {
     }
   };
   const inView = (i: FeedbackRecord, v: string) =>
-    v === "Inbox" ? !i.status && !i.hidden
+    v === "Pending" ? !!i.pending && !i.hidden
+    : v === "Inbox" ? !i.status && !i.hidden && !i.pending
     : v === "Open" ? i.status === "planned" || i.status === "progress"
     : v === "Pinned" ? !!i.pinned : v === "Hidden" ? !!i.hidden : true;
   const shown = items.filter((i) => inView(i, view) && `${i.title} ${i.body} ${i.author ?? ""}`.toLowerCase().includes(q.toLowerCase()));
@@ -52,7 +54,7 @@ export default function ModeratorPanel({ login }: { login: string }) {
     <main className="shell">
       <nav className="side" aria-label="Moderator sections">
         {SECTIONS.map((x) => (
-          <button key={x} aria-current={section === x ? "page" : undefined} onClick={() => { setSection(x); setPicked([]); }}>{x}</button>
+          <button key={x} aria-current={section === x ? "page" : undefined} onClick={() => { setSection(x); setPicked([]); }}>{x}{x === "Feedback" && items.some((i) => inView(i, "Pending")) && <em>{items.filter((i) => inView(i, "Pending")).length}</em>}</button>
         ))}
       </nav>
       <div className="adm">
@@ -65,7 +67,8 @@ export default function ModeratorPanel({ login }: { login: string }) {
       {section === "Overview" && (
         <>
           <div className="stats">
-            {([["Needs triage", items.filter((i) => inView(i, "Inbox")).length, "Inbox"],
+            {([["Waiting for approval", items.filter((i) => inView(i, "Pending")).length, "Pending"],
+              ["Needs triage", items.filter((i) => inView(i, "Inbox")).length, "Inbox"],
               ["Planned or in work", items.filter((i) => inView(i, "Open")).length, "Open"],
               ["Fixed", items.filter((i) => i.status === "done").length, "All"],
               ["Hidden", items.filter((i) => i.hidden).length, "Hidden"]] as const).map(([label, n, v]) => (
@@ -94,6 +97,12 @@ export default function ModeratorPanel({ login }: { login: string }) {
               onChange={(e) => setSettings({ ...settings, feedback_open: e.target.checked ? "1" : "0" })} />
             Accept new feedback
           </label>
+          {([["require_approval", "Approve every new post before it shows"], ["hold_shots", "Always review posts that have screenshots"]] as const).map(([key, label]) => (
+            <label key={key} className="adm-row">
+              <input type="checkbox" checked={settings[key] === "1"} onChange={(e) => setSettings({ ...settings, [key]: e.target.checked ? "1" : "0" })} />
+              {label}
+            </label>
+          ))}
           <label>Words to mask in new posts
             <textarea rows={5} placeholder="Separate words with commas" value={settings.blocked_words}
               onChange={(e) => setSettings({ ...settings, blocked_words: e.target.value })} />
@@ -110,10 +119,16 @@ export default function ModeratorPanel({ login }: { login: string }) {
             ))}
           </div>
           <input type="search" placeholder="Search title, details or author" value={q} onChange={(e) => setQ(e.target.value)} />
+          {view === "Pending" && shown.length > 0 && (
+            <button className="primary" onClick={() => confirm(`Publish ${shown.length} post(s)? Check their screenshots first.`) && patch(shown.map((i) => i.id), { approved: true })}>
+              Approve all {shown.length}
+            </button>
+          )}
           {ids.length > 0 && (
             <div className="adm-row">
               <b>{ids.length} selected</b>
               <StatusSelect onPick={(status) => patch(ids, { status })} />
+              {view === "Pending" && <button onClick={() => patch(ids, { approved: true })}>Approve</button>}
               <button onClick={() => patch(ids, { hidden: view !== "Hidden" })}>{view === "Hidden" ? "Unhide" : "Hide"}</button>
               <button className="danger" onClick={() => remove(ids)}>Delete</button>
             </div>
@@ -129,7 +144,9 @@ export default function ModeratorPanel({ login }: { login: string }) {
               <small>{i.category}, {i.author ?? "anonymous"}, {new Date(i.createdAt).toLocaleDateString()}, {i.likes} likes
                 {i.device && `, ${i.device}`}{i.hidden && " (hidden)"}</small>
               <p>{i.body}</p>
+              <Shots id={i.id} shots={i.shots} onRemove={(n) => confirm("Remove this screenshot for good?") && send({ action: "unshot", ids: [i.id], n }, "Screenshot removed")} />
               <div className="adm-row">
+                {i.pending && <button className="primary" onClick={() => patch([i.id], { approved: true })}>Approve</button>}
                 <StatusSelect value={i.status} onPick={(status) => patch([i.id], { status })} />
                 <button onClick={() => patch([i.id], { pinned: !i.pinned })}>{i.pinned ? "Unpin" : "Pin"}</button>
                 <button onClick={() => patch([i.id], { hidden: !i.hidden })}>{i.hidden ? "Unhide" : "Hide"}</button>

@@ -77,6 +77,8 @@ export type FeedbackRecord = Submission & {
   reply?: string;
   pinned?: boolean;
   hidden?: boolean;
+  pending?: boolean;
+  shots?: number[];
 };
 
 export type PublicItem = {
@@ -97,6 +99,7 @@ export type PublicItem = {
   status?: StatusId;
   reply?: string;
   pinned?: boolean;
+  shots?: number[];
 };
 
 // ---------- text hygiene ----------
@@ -207,6 +210,8 @@ export function recordFromRow(row: Record<string, unknown> | null | undefined): 
     reply: text(row.reply),
     ...(row.pinned === true && { pinned: true }),
     ...(row.hidden === true && { hidden: true }),
+    ...(row.approved === false && { pending: true }),
+    ...(text(row.shots) && { shots: String(row.shots).split(",").map(Number) }),
   };
 }
 
@@ -230,5 +235,20 @@ export function toPublic(rec: FeedbackRecord, liked: boolean): PublicItem {
     status: rec.status,
     reply: rec.reply,
     ...(rec.pinned && { pinned: true }),
+    ...(rec.shots && { shots: rec.shots }),
   };
+}
+
+// ---------- screenshots ----------
+
+/** How many screenshots each category takes. The app has the same table. */
+export const MAX_SHOTS: Record<CategoryId, number> = { bug: 3, crash: 2, error: 3, idea: 2, design: 3, speed: 2, praise: 0, other: 2 };
+export const SHOT_BYTES = 700 * 1024;
+
+/** Accepts base64 JPEGs only. Returns null if anything is over the limits. */
+export function parseShots(input: unknown, category: CategoryId): string[] | null {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input) || input.length > MAX_SHOTS[category]) return null;
+  const ok = (s: unknown) => typeof s === "string" && s.length <= Math.ceil(SHOT_BYTES / 3) * 4 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(s);
+  return input.every(ok) ? (input as string[]) : null;
 }

@@ -158,11 +158,12 @@ private class FeedbackPayload(
     val version: String,
     val android: String? = null,
     val device: String? = null,
+    val images: List<String>? = null,
 )
 
 sealed interface FeedbackResult {
     /** Live on the website. [id] lets the app open the board at that post. */
-    data class Posted(val id: String?) : FeedbackResult
+    data class Posted(val id: String?, val pending: Boolean = false) : FeedbackResult
 
     /** The server turned the content down (too short, too many links…). The draft is kept. */
     data class Rejected(val message: String) : FeedbackResult
@@ -181,7 +182,7 @@ class FeedbackClient(private val http: OkHttpClient, private val baseUrl: String
     fun boardUrl(postId: String? = null): String =
         "$baseUrl/feedback" + if (postId != null && postId.all { it.isDigit() }) "?s=new#f-$postId" else ""
 
-    suspend fun submit(draft: FeedbackDraft, login: String?, device: DeviceInfo): FeedbackResult = withContext(Dispatchers.IO) {
+    suspend fun submit(draft: FeedbackDraft, login: String?, device: DeviceInfo, images: List<String> = emptyList()): FeedbackResult = withContext(Dispatchers.IO) {
         val category = draft.category ?: return@withContext FeedbackResult.Rejected("Pick a category.")
         val named = !draft.anonymous && !login.isNullOrBlank()
         val sendDevice = category.technical && draft.attachDevice
@@ -197,6 +198,7 @@ class FeedbackClient(private val http: OkHttpClient, private val baseUrl: String
             version = BuildConfig.VERSION_NAME,
             android = device.android.takeIf { sendDevice },
             device = device.model.takeIf { sendDevice },
+            images = images.ifEmpty { null },
         )
         val request = Request.Builder()
             .url("$baseUrl/api/feedback")
@@ -208,7 +210,7 @@ class FeedbackClient(private val http: OkHttpClient, private val baseUrl: String
             http.newCall(request).execute().use { response ->
                 val obj = runCatching { json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject }.getOrNull()
                 when {
-                    response.code == 201 -> FeedbackResult.Posted(obj?.get("item")?.asObject()?.string("id"))
+                    response.code == 201 -> FeedbackResult.Posted(obj?.get("item")?.asObject()?.string("id"), (obj?.get("pending") as? JsonPrimitive)?.content == "true")
                     response.code == 400 -> FeedbackResult.Rejected(obj?.string("message") ?: "That couldn’t be posted. Check the fields and try again.")
                     response.code == 429 -> FeedbackResult.Failed(
                         obj?.string("message") ?: "You’ve posted a lot in a short time. Please try again later.", offerEmail = false,

@@ -1,4 +1,5 @@
 "use client";
+import Shots from "@/components/Shots";
 import Notices from "@/components/Notices";
 import type { Notice } from "@/lib/notices";
 
@@ -214,6 +215,7 @@ function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
 
         <h2>{item.title}</h2>
         <p className={`fb-body${long && !open ? " clamp" : ""}`}>{item.body}</p>
+        <Shots id={item.id} shots={item.shots} />
         {item.steps && open && (
           <div className="fb-steps"><b>Steps to reproduce</b><p>{item.steps}</p></div>
         )}
