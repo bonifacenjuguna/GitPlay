@@ -15,5 +15,6 @@ Rules: keep the existing UI/UX and theme. No new colours or gradients. New icons
 Hold-to-select instead of delete-on-hold, real settings and bulk controls on each page.
 
 - [x] Batch 1: Notifications, Bookmarks, Recent (code written, waiting for a build and test)
-- [ ] Batch 2: Downloads, Projects, plus one more page found while auditing
-- [ ] Later batches: whatever else the audit finds (Starred, Gists, Statistics and others)
+- [x] Batch 2: Downloads, Projects, Starred (code written, waiting for a build and test)
+- [ ] Batch 3: Gists, Organizations, and the board inside one Project (select cards, bulk move and remove)
+- [ ] Later batches: whatever else the audit finds (Statistics and others)

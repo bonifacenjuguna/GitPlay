@@ -373,7 +373,7 @@ fun GitPlayRoot(container: AppContainer) {
 
         page(STARRED) {
             val vm: StarredViewModel = viewModel(factory = viewModelFactory { initializer { StarredViewModel(container.gitHub) } })
-            StarredScreen(vm = vm, actions = actions)
+            StarredScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
 
         page(BOOKMARKS) {
@@ -545,7 +545,7 @@ fun GitPlayRoot(container: AppContainer) {
                 token = { container.tokenStore.get() },
                 probe = { com.gitplay.app.data.probeScopes(container.apiClient) },
             ) } })
-            ProjectsScreen(vm = vm, actions = actions, onSignInAgain = mainVm::reauthorize)
+            ProjectsScreen(vm = vm, prefs = container.prefs, actions = actions, onSignInAgain = mainVm::reauthorize)
         }
 
         page(PROJECT, arguments = listOf(stringArg("id"))) { entry ->

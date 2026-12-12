@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -71,14 +72,74 @@ class UserViewModel(
 }
 
 /** Repositories the signed-in user has starred on GitHub. */
-class StarredViewModel(gitHub: GitHubRepository) : ViewModel() {
+class StarredViewModel(private val gitHub: GitHubRepository) : ViewModel() {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
     val repos = Pager<GhRepo>(viewModelScope) { page -> gitHub.starred(page) to null }
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** What went wrong with a bulk change, for the screen's snackbar. */
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     init { repos.ensureLoaded() }
 
     fun setQuery(query: String) { _query.value = query }
+
+    /** Keeps fetching pages until every starred repository is here (so sorting and filters see all of them). */
+    fun loadAll() {
+        viewModelScope.launch {
+            var guard = 0
+            while (guard++ < 60) {
+                val s = repos.state.value
+                if (!s.loaded || s.endReached || s.error != null || s.loading || s.refreshing) break
+                repos.loadMore()
+                repos.state.first { !it.loadingMore }
+            }
+        }
+    }
+
+    /**
+     * Unstars on GitHub. The rows leave the list at once; any that GitHub refuses are put back.
+     * Returns the list as it was, so [restar] can undo exactly.
+     */
+    fun unstar(list: List<GhRepo>): List<GhRepo> {
+        val before = repos.state.value.items
+        val gone = list.map { it.id }.toSet()
+        repos.update { cur -> cur.filterNot { it.id in gone } }
+        viewModelScope.launch {
+            val failed = ArrayList<GhRepo>()
+            list.forEach { r -> safeCall { gitHub.setStarred(r.owner.login, r.name, false) }.onFailure { failed += r } }
+            if (failed.isNotEmpty()) {
+                putBack(failed, before)
+                _messages.tryEmit(
+                    if (failed.size == list.size) "Couldn’t remove the star. Check your connection and try again."
+                    else "Couldn’t unstar ${failed.size} of ${list.size}.",
+                )
+            }
+        }
+        return before
+    }
+
+    /** Undo for [unstar]: stars them again and puts them back where they were. */
+    fun restar(list: List<GhRepo>, original: List<GhRepo>) {
+        putBack(list, original)
+        viewModelScope.launch {
+            val failed = ArrayList<GhRepo>()
+            list.forEach { r -> safeCall { gitHub.setStarred(r.owner.login, r.name, true) }.onFailure { failed += r } }
+            if (failed.isNotEmpty()) {
+                val ids = failed.map { it.id }.toSet()
+                repos.update { cur -> cur.filterNot { it.id in ids } }
+                _messages.tryEmit("Couldn’t star ${failed.size} again.")
+            }
+        }
+    }
+
+    private fun putBack(list: List<GhRepo>, original: List<GhRepo>) {
+        val back = list.map { it.id }.toSet()
+        repos.update { cur ->
+            val have = cur.map { it.id }.toSet()
+            original.filter { it.id in back || it.id in have } + cur.filter { c -> original.none { it.id == c.id } }
+        }
+    }
 }
 
 /** Organizations the signed-in user belongs to. */

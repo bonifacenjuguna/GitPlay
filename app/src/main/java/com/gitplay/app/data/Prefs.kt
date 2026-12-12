@@ -231,6 +231,7 @@ class UserPrefs(context: Context) {
     /** Bookmarks, pins, recent repositories and search history of the signed-in account. */
     fun clearLibraryData() {
         clearBookmarks(); clearPins(); clearRecents(); clearSearches()
+        _pinnedProjects.value = emptyList(); sp.edit().remove(nsKey(KEY_PINNED_PROJECTS)).apply()
     }
 
     fun clearPins() {
@@ -622,6 +623,7 @@ class UserPrefs(context: Context) {
         _recents.value = readList(nsKey(KEY_RECENTS))
         _pinned.value = readList(nsKey(KEY_PINNED))
         _bookmarks.value = readList(nsKey(KEY_BOOKMARKS))
+        _pinnedProjects.value = readList(nsKey(KEY_PINNED_PROJECTS))
     }
 
     private val _recents = MutableStateFlow(emptyList<String>())
@@ -640,6 +642,10 @@ class UserPrefs(context: Context) {
     private val _bookmarkSort = MutableStateFlow(readSort(KEY_BOOKMARK_SORT))
     val bookmarkSort: StateFlow<LibrarySort> = _bookmarkSort.asStateFlow()
     fun setBookmarkSort(sort: LibrarySort) { sp.edit().putString(KEY_BOOKMARK_SORT, sort.name).apply(); _bookmarkSort.value = sort }
+
+    private val _starredSort = MutableStateFlow(readSort(KEY_STAR_SORT))
+    val starredSort: StateFlow<LibrarySort> = _starredSort.asStateFlow()
+    fun setStarredSort(sort: LibrarySort) { sp.edit().putString(KEY_STAR_SORT, sort.name).apply(); _starredSort.value = sort }
 
     private fun readSort(key: String): LibrarySort =
         runCatching { LibrarySort.valueOf(sp.getString(key, null) ?: "SAVED") }.getOrDefault(LibrarySort.SAVED)
@@ -725,6 +731,27 @@ class UserPrefs(context: Context) {
         _pinned.value = next
         writeList(nsKey(KEY_PINNED), next)
     }
+
+    private val _pinnedProjects = MutableStateFlow(emptyList<String>())
+    /** Project boards pinned to the top of the Projects list (their GitHub ids), per account on this device. */
+    val pinnedProjects: StateFlow<List<String>> = _pinnedProjects.asStateFlow()
+
+    fun setProjectsPinned(ids: Collection<String>, pin: Boolean) {
+        val next = if (pin) _pinnedProjects.value + ids.filterNot { it in _pinnedProjects.value } else _pinnedProjects.value - ids.toSet()
+        _pinnedProjects.value = next
+        writeList(nsKey(KEY_PINNED_PROJECTS), next)
+    }
+
+    private val _projectSort = MutableStateFlow(
+        runCatching { ProjectSort.valueOf(sp.getString(KEY_PROJECT_SORT, null) ?: "UPDATED") }.getOrDefault(ProjectSort.UPDATED),
+    )
+    val projectSort: StateFlow<ProjectSort> = _projectSort.asStateFlow()
+    fun setProjectSort(sort: ProjectSort) { sp.edit().putString(KEY_PROJECT_SORT, sort.name).apply(); _projectSort.value = sort }
+
+    private val _projectsByOwner = MutableStateFlow(sp.getBoolean(KEY_PROJECTS_BY_OWNER, true))
+    /** One section per owner (you, then each organization), or a single flat list. */
+    val projectsByOwner: StateFlow<Boolean> = _projectsByOwner.asStateFlow()
+    fun setProjectsByOwner(on: Boolean) { sp.edit().putBoolean(KEY_PROJECTS_BY_OWNER, on).apply(); _projectsByOwner.value = on }
 
     fun clearBookmarks() {
         _bookmarks.value = emptyList()
@@ -835,6 +862,10 @@ class UserPrefs(context: Context) {
         private const val KEY_TRACK_RECENTS = "track_recents"
         private const val KEY_RECENT_SORT = "recent_sort"
         private const val KEY_BOOKMARK_SORT = "bookmark_sort"
+        private const val KEY_PINNED_PROJECTS = "pinned_projects"
+        private const val KEY_PROJECT_SORT = "project_sort"
+        private const val KEY_PROJECTS_BY_OWNER = "projects_by_owner"
+        private const val KEY_STAR_SORT = "starred_sort"
         private const val MAX_MARKS = 400
         private const val KEY_REQUEST_LOG = "watch_requests"
         private const val MAX_NOTIFIED = 300

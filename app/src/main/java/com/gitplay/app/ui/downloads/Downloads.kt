@@ -118,15 +118,68 @@ object Downloads {
         prefs(c).edit().putString("items", a.toString()).apply()
     }
 
-    fun delete(c: Context, d: Download) {
-        runCatching { c.contentResolver.delete(Uri.parse(d.uri), null, null) }
-        save(c, list(c) - d)
+    fun delete(c: Context, d: Download): Int = delete(c, listOf(d))
+
+    /** Deletes the files from the phone and forgets them. Returns how many files were really removed. */
+    fun delete(c: Context, gone: Collection<Download>): Int {
+        var removed = 0
+        gone.forEach { d ->
+            val uri = Uri.parse(d.uri)
+            val ok = runCatching {
+                if (uri.scheme == "file") File(uri.path.orEmpty()).delete() else c.contentResolver.delete(uri, null, null) > 0
+            }.getOrDefault(false)
+            if (ok) removed++
+        }
+        forget(c, gone)
+        return removed
+    }
+
+    /** Takes entries off the list and leaves the files where they are (Downloads/GitPlay). */
+    fun forget(c: Context, gone: Collection<Download>) {
+        val uris = gone.map { it.uri }.toSet()
+        save(c, list(c).filterNot { it.uri in uris })
+    }
+
+    /** Puts forgotten entries back (Undo). Anything that finished downloading meanwhile is kept. */
+    fun restore(c: Context, back: Collection<Download>) {
+        val have = list(c)
+        val known = have.map { it.uri }.toSet()
+        save(c, (have + back.filter { it.uri !in known }).sortedByDescending { it.at })
+    }
+
+    /** False only when the system says the file is gone (deleted in a file manager). Any other doubt counts as present. */
+    fun exists(c: Context, d: Download): Boolean {
+        val uri = Uri.parse(d.uri)
+        return try {
+            if (uri.scheme == "file") File(uri.path.orEmpty()).exists()
+            else c.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        } catch (e: java.io.FileNotFoundException) {
+            false
+        } catch (e: Exception) {
+            true
+        }
     }
 
     fun cancel(id: Int) {
         calls[id]?.cancel()
         jobs[id]?.cancel()
     }
+
+    fun cancelAll() {
+        _active.value.forEach { cancel(it.id) }
+    }
+
+    // ---------- Screen settings ----------
+
+    fun sort(c: Context): DownloadSort =
+        runCatching { DownloadSort.valueOf(prefs(c).getString("sort", null) ?: "NEWEST") }.getOrDefault(DownloadSort.NEWEST)
+
+    fun setSort(c: Context, sort: DownloadSort) = prefs(c).edit().putString("sort", sort.name).apply()
+
+    /** Whether deleting a single file asks first. Deleting several always asks. */
+    fun confirmDelete(c: Context): Boolean = prefs(c).getBoolean("confirm_delete", true)
+
+    fun setConfirmDelete(c: Context, on: Boolean) = prefs(c).edit().putBoolean("confirm_delete", on).apply()
 
     // ---------- Starting a download ----------
 
@@ -444,135 +497,6 @@ fun ActiveDownloadsButton(onClick: () -> Unit) {
                     alpha = kotlin.math.sin(Math.PI.toFloat() * phase).coerceIn(0f, 1f)
                 },
             )
-        }
-    }
-}
-
-/** "repo-main-1765480000.zip" -> "repo-main": the file name without the timestamp the app adds. */
-private fun titleOf(name: String): String =
-    if (name.endsWith(".zip") && Regex("-\\d{9,}\\.zip$").containsMatchIn(name)) name.removeSuffix(".zip").replace(Regex("-\\d{9,}$"), "") else name
-
-@Composable
-fun DownloadsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    var items by remember { mutableStateOf(Downloads.list(context)) }
-    var confirm by remember { mutableStateOf<Download?>(null) }
-    val running by Downloads.active.collectAsStateWithLifecycle()
-    LaunchedEffect(running.size) { items = Downloads.list(context) } // a download just finished: show it at once
-    LaunchedEffect(Unit) { while (true) { delay(1500); items = Downloads.list(context) } }
-
-    fun open(d: Download) {
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(d.uri), d.mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        runCatching { context.startActivity(intent) }.onFailure {
-            runCatching { context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) }
-        }
-    }
-
-    fun share(d: Download) {
-        val send = Intent(Intent.ACTION_SEND).setType(d.mime)
-            .putExtra(Intent.EXTRA_STREAM, Uri.parse(d.uri))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        runCatching { context.startActivity(Intent.createChooser(send, d.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-
-    confirm?.let { d ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text("Delete this file?") },
-            text = { Text("“${titleOf(d.name)}” will be removed from your phone.") },
-            confirmButton = {
-                TextButton(onClick = { Downloads.delete(context, d); items = Downloads.list(context); confirm = null }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
-        )
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar(title = "Downloads", onBack = onBack) },
-    ) { pad ->
-        if (items.isEmpty() && running.isEmpty()) {
-            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
-                MessageState(
-                    painterResource(Ic.Download),
-                    "No downloads yet",
-                    "Open a repository and choose Download ZIP from its menu, or tap a file under a release.",
-                )
-            }
-        } else {
-            LazyColumn(
-                Modifier.padding(pad).fillMaxSize(),
-                contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(running, key = { "running-${it.id}" }) { r ->
-                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            FileTypeIcon(r.name, isDir = false, size = 32.dp)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(titleOf(r.name), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val f = r.fraction
-                                if (f != null) LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
-                                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                Text(
-                                    if (f != null) "${(f * 100).toInt()}% · ${formatSize(r.read)} of ${formatSize(r.total)}" else "${formatSize(r.read)} downloaded",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TextButton(onClick = { Downloads.cancel(r.id) }) { Text("Cancel") }
-                        }
-                    }
-                }
-                item(key = "summary") {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
-                        Text(
-                            "${items.size} ${if (items.size == 1) "file" else "files"} · ${formatSize(items.sumOf { it.bytes })}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Mono("Downloads/GitPlay")
-                    }
-                }
-                items(items, key = { it.uri }) { d ->
-                    Surface(
-                        onClick = { open(d) },
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            FileTypeIcon(d.name, isDir = false, size = 32.dp)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(titleOf(d.name), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "${formatSize(d.bytes)} · ${android.text.format.DateUtils.getRelativeTimeSpanString(d.at)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(onClick = { share(d) }) {
-                                Icon(painterResource(Ic.Share), "Share", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { confirm = d }) {
-                                Icon(Icons.Default.Delete, "Delete", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

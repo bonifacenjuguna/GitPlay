@@ -350,6 +350,19 @@ class ProjectsClient(private val api: GitHubApi) {
         return id
     }
 
+    // ----- Close, reopen and delete whole projects -----
+
+    suspend fun setClosed(projectId: String, closed: Boolean) {
+        val r = run(SET_CLOSED, buildJsonObject { put("p", projectId); put("c", closed) })
+        if (r.data?.obj("updateProjectV2") == null) throw r.failure()
+    }
+
+    /** Deletes the project board. The issues and pull requests that were on it are untouched. */
+    suspend fun delete(projectId: String) {
+        val r = run(DELETE, buildJsonObject { put("p", projectId) })
+        if (r.data?.obj("deleteProjectV2") == null) throw r.failure()
+    }
+
     // ----- Move a card -----
 
     suspend fun setOption(projectId: String, itemId: String, fieldId: String, optionId: String) {
@@ -536,6 +549,18 @@ class ProjectsClient(private val api: GitHubApi) {
         val UPDATE = """
             mutation(§p: ID!, §d: String, §pub: Boolean) {
               updateProjectV2(input: {projectId: §p, shortDescription: §d, public: §pub}) { projectV2 { id } }
+            }
+        """.trimIndent()
+
+        val SET_CLOSED = """
+            mutation(§p: ID!, §c: Boolean!) {
+              updateProjectV2(input: {projectId: §p, closed: §c}) { projectV2 { id } }
+            }
+        """.trimIndent()
+
+        val DELETE = """
+            mutation(§p: ID!) {
+              deleteProjectV2(input: {projectId: §p}) { projectV2 { id } }
             }
         """.trimIndent()
 

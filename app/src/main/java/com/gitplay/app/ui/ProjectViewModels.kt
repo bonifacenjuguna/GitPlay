@@ -9,6 +9,7 @@ import com.gitplay.app.data.ProjectField
 import com.gitplay.app.data.ProjectItem
 import com.gitplay.app.data.ProjectOption
 import com.gitplay.app.data.ProjectOwner
+import com.gitplay.app.data.ProjectSummary
 import com.gitplay.app.data.ProjectsAccessException
 import com.gitplay.app.data.ProjectsClient
 import com.gitplay.app.data.ProjectsOverview
@@ -51,11 +52,65 @@ class ProjectsViewModel(
     private val _state = MutableStateFlow(ProjectsUi())
     val state: StateFlow<ProjectsUi> = _state.asStateFlow()
 
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** What happened to a bulk change, in words, for the screen's snackbar. */
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
     init { load() }
 
     fun load() {
         _state.value = ProjectsUi(loading = true)
         fetch()
+    }
+
+    private fun mapProjects(transform: (ProjectSummary) -> ProjectSummary?) {
+        _state.update { ui ->
+            val o = ui.overview ?: return@update ui
+            val groups = o.groups.map { g -> g.copy(projects = g.projects.mapNotNull(transform)) }.filter { it.projects.isNotEmpty() }
+            ui.copy(overview = o.copy(groups = groups))
+        }
+    }
+
+    private fun Throwable.writeMessage(what: String): String =
+        if (this is ProjectsAccessException) "Changing projects needs the “project” permission. Sign out and back in to grant it."
+        else "Couldn’t $what. ${toUserMessage()}"
+
+    /** Closes or reopens projects on screen at once, and puts back any that GitHub refuses. */
+    fun setClosed(ids: Collection<String>, closed: Boolean) {
+        val targets = ids.toSet()
+        if (targets.isEmpty()) return
+        mapProjects { if (it.id in targets) it.copy(closed = closed) else it }
+        viewModelScope.launch {
+            val failed = HashSet<String>()
+            var problem: Throwable? = null
+            targets.forEach { id ->
+                safeCall { client.setClosed(id, closed) }.onFailure { failed += id; problem = it }
+            }
+            if (failed.isNotEmpty()) {
+                mapProjects { if (it.id in failed) it.copy(closed = !closed) else it }
+                _messages.tryEmit(problem?.writeMessage(if (closed) "close the project" else "reopen the project") ?: "Couldn’t update the project.")
+            }
+        }
+    }
+
+    /** Deletes project boards. Gone from the list at once; anything GitHub refuses comes back with a refresh. */
+    fun delete(ids: Collection<String>) {
+        val targets = ids.toSet()
+        if (targets.isEmpty()) return
+        mapProjects { if (it.id in targets) null else it }
+        viewModelScope.launch {
+            var failed = 0
+            var problem: Throwable? = null
+            targets.forEach { id ->
+                safeCall { client.delete(id) }.onFailure { failed++; problem = it }
+            }
+            if (failed > 0) {
+                refresh()
+                _messages.tryEmit(problem?.writeMessage("delete the project") ?: "Couldn’t delete the project.")
+            } else {
+                _messages.tryEmit(if (targets.size == 1) "Project deleted" else "${targets.size} projects deleted")
+            }
+        }
     }
 
     /** Pull to refresh: keeps what is on screen until the new answer arrives. */
