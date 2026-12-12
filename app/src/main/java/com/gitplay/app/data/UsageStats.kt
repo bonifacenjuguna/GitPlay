@@ -25,6 +25,10 @@ data class DayStats(
     val latencyMs: Long = 0,
     val views: Map<String, Int> = emptyMap(),
     val areas: Map<String, Int> = emptyMap(),
+    /** Visits and screens opened by hour of the day ("0".."23"). */
+    val byHour: Map<String, Int> = emptyMap(),
+    /** Repositories opened that day, "owner/name" to opens. */
+    val repoViews: Map<String, Int> = emptyMap(),
 ) {
     val active: Boolean get() = seconds > 0 || sessions > 0
 }
@@ -52,6 +56,7 @@ fun List<DayStats>.total(): DayStats = fold(DayStats()) { a, b ->
         saved = a.saved + b.saved, errors = a.errors + b.errors, writes = a.writes + b.writes,
         bytes = a.bytes + b.bytes, latencyMs = a.latencyMs + b.latencyMs,
         views = mergeCounts(a.views, b.views), areas = mergeCounts(a.areas, b.areas),
+        byHour = mergeCounts(a.byHour, b.byHour), repoViews = mergeCounts(a.repoViews, b.repoViews),
     )
 }
 
@@ -64,7 +69,7 @@ private fun mergeCounts(a: Map<String, Int>, b: Map<String, Int>): Map<String, I
 
 /**
  * Local usage statistics: time in the app, what was opened and how much GitHub quota it cost.
- * Kept in a small JSON blob in SharedPreferences, pruned to the last 120 days. Nothing is uploaded.
+ * Kept in a small JSON blob in SharedPreferences, pruned to the last 400 days. Nothing is uploaded.
  */
 class UsageStats(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("gitplay_stats", Context.MODE_PRIVATE)
@@ -79,6 +84,49 @@ class UsageStats(context: Context) {
     private var sessionStart = 0L
     private var saveQueued = false
 
+    /** While paused nothing is counted: no time, screens or requests. */
+    @Volatile var paused: Boolean = sp.getBoolean(KEY_PAUSED, false)
+        private set
+
+    fun pause(on: Boolean) {
+        synchronized(lock) {
+            if (on == paused) return
+            if (on) commitSession(restart = false) else sessionStart = System.currentTimeMillis()
+            paused = on
+            sp.edit().putBoolean(KEY_PAUSED, on).apply()
+        }
+        flush()
+    }
+
+    /** What [removeRepos] took away, so it can be put back. */
+    class RemovedRepos(val allTime: Map<String, Int>, val byDay: Map<String, Map<String, Int>>)
+
+    fun removeRepos(keys: Set<String>): RemovedRepos {
+        val removed = synchronized(lock) {
+            val all = repos.filterKeys { it in keys }
+            repos.keys.removeAll(keys)
+            val byDay = HashMap<String, Map<String, Int>>()
+            days.keys.toList().forEach { day ->
+                val had = days.getValue(day).repoViews.filterKeys { it in keys }
+                if (had.isNotEmpty()) {
+                    byDay[day] = had
+                    edit(day) { it.copy(repoViews = it.repoViews - keys) }
+                }
+            }
+            RemovedRepos(all, byDay)
+        }
+        flush()
+        return removed
+    }
+
+    fun restoreRepos(removed: RemovedRepos) {
+        synchronized(lock) {
+            removed.allTime.forEach { (k, v) -> repos[k] = (repos[k] ?: 0) + v }
+            removed.byDay.forEach { (day, had) -> edit(day) { it.copy(repoViews = mergeCounts(it.repoViews, had)) } }
+        }
+        flush()
+    }
+
     init {
         runCatching { load(JSONObject(sp.getString(KEY, "{}") ?: "{}")) }
         if (firstUse == 0L) firstUse = System.currentTimeMillis()
@@ -87,9 +135,9 @@ class UsageStats(context: Context) {
     // ----- recording -----
 
     fun sessionStart() = synchronized(lock) {
-        if (sessionStart != 0L) return@synchronized
+        if (paused || sessionStart != 0L) return@synchronized
         sessionStart = System.currentTimeMillis()
-        edit(today()) { it.copy(sessions = it.sessions + 1) }
+        edit(today()) { it.copy(sessions = it.sessions + 1, byHour = mergeCounts(it.byHour, thisHour())) }
         queueSave()
     }
 
@@ -100,16 +148,19 @@ class UsageStats(context: Context) {
 
     /** A screen was opened. [kind] is one of repo, file, thread, commit, run, user, gist. */
     fun view(kind: String, repo: String? = null) = synchronized(lock) {
-        edit(today()) { it.copy(views = mergeCounts(it.views, mapOf(kind to 1))) }
+        if (paused) return@synchronized
+        edit(today()) { it.copy(views = mergeCounts(it.views, mapOf(kind to 1)), byHour = mergeCounts(it.byHour, thisHour())) }
         if (repo != null) {
             val key = repo.lowercase()
             repos[key] = (repos[key] ?: 0) + 1
+            edit(today()) { it.copy(repoViews = mergeCounts(it.repoViews, mapOf(key to 1))) }
         }
         queueSave()
     }
 
     internal fun request(area: String, costsQuota: Boolean, saved: Boolean, failed: Boolean, write: Boolean, bytes: Long, ms: Long) =
         synchronized(lock) {
+            if (paused) return@synchronized
             edit(today()) { d ->
                 d.copy(
                     requests = d.requests + if (costsQuota) 1 else 0,
@@ -152,6 +203,7 @@ class UsageStats(context: Context) {
     // ----- persistence -----
 
     private fun today() = LocalDate.now().toString()
+    private fun thisHour() = mapOf(LocalDateTime.now().hour.toString() to 1)
     private fun hourKey(t: LocalDateTime) = t.format(HOUR)
 
     private fun edit(day: String, change: (DayStats) -> DayStats) {
@@ -184,7 +236,7 @@ class UsageStats(context: Context) {
     }
 
     private fun prune() {
-        val oldest = LocalDate.now().minusDays(120).toString()
+        val oldest = LocalDate.now().minusDays(400).toString()
         days.keys.removeAll { it < oldest }
         val cutoff = LocalDateTime.now().minusHours(48).format(HOUR)
         hours.keys.removeAll { it < cutoff }
@@ -201,6 +253,7 @@ class UsageStats(context: Context) {
                 put("s", s.seconds); put("n", s.sessions); put("r", s.requests); put("c", s.saved)
                 put("e", s.errors); put("w", s.writes); put("b", s.bytes); put("l", s.latencyMs)
                 put("v", JSONObject(s.views as Map<*, *>)); put("a", JSONObject(s.areas as Map<*, *>))
+                put("h", JSONObject(s.byHour as Map<*, *>)); put("p", JSONObject(s.repoViews as Map<*, *>))
             })
         }
         return JSONObject().put("first", firstUse).put("days", d)
@@ -216,6 +269,7 @@ class UsageStats(context: Context) {
                     seconds = s.optLong("s"), sessions = s.optInt("n"), requests = s.optInt("r"), saved = s.optInt("c"),
                     errors = s.optInt("e"), writes = s.optInt("w"), bytes = s.optLong("b"), latencyMs = s.optLong("l"),
                     views = s.optJSONObject("v").toCounts(), areas = s.optJSONObject("a").toCounts(),
+                    byHour = s.optJSONObject("h").toCounts(), repoViews = s.optJSONObject("p").toCounts(),
                 )
             }
         }
@@ -232,6 +286,7 @@ class UsageStats(context: Context) {
 
     private companion object {
         const val KEY = "stats_v1"
+        const val KEY_PAUSED = "paused"
         val HOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH")
     }
 }

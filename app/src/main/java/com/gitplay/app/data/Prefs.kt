@@ -849,6 +849,23 @@ class UserPrefs(context: Context) {
     val boardHideDone: StateFlow<Boolean> = _boardHideDone.asStateFlow()
     fun setBoardHideDone(on: Boolean) { sp.edit().putBoolean(KEY_BOARD_HIDE_DONE, on).apply(); _boardHideDone.value = on }
 
+    // ----- Statistics screen -----
+
+    private val _statsRange = MutableStateFlow(
+        runCatching { StatsRange.valueOf(sp.getString(KEY_STATS_RANGE, null) ?: "WEEK") }.getOrDefault(StatsRange.WEEK),
+    )
+    val statsRange: StateFlow<StatsRange> = _statsRange.asStateFlow()
+    fun setStatsRange(range: StatsRange) { sp.edit().putString(KEY_STATS_RANGE, range.name).apply(); _statsRange.value = range }
+
+    private val _hiddenStats = MutableStateFlow(readList(KEY_STATS_HIDDEN).toSet())
+    /** Names of the statistics cards switched off. */
+    val hiddenStats: StateFlow<Set<String>> = _hiddenStats.asStateFlow()
+    fun setStatsCardShown(name: String, shown: Boolean) {
+        val next = if (shown) _hiddenStats.value - name else _hiddenStats.value + name
+        _hiddenStats.value = next
+        writeList(KEY_STATS_HIDDEN, next.toList())
+    }
+
     private fun readList(key: String): List<String> =
         sp.getString(key, "").orEmpty().split('\n').filter { it.isNotBlank() }
 
@@ -925,6 +942,8 @@ class UserPrefs(context: Context) {
         private const val KEY_PINNED_GISTS = "pinned_gists"
         private const val KEY_PINNED_ORGS = "pinned_orgs"
         private const val KEY_GIST_SORT = "gist_sort"
+        private const val KEY_STATS_RANGE = "stats_range"
+        private const val KEY_STATS_HIDDEN = "stats_hidden"
         private const val KEY_GIST_FILE_NAMES = "gist_file_names"
         private const val KEY_ORG_SORT = "org_sort"
         private const val KEY_BOARD_AS_LIST = "board_as_list"

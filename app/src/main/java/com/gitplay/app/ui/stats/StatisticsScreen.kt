@@ -4,6 +4,42 @@ package com.gitplay.app.ui.stats
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.gitplay.app.data.StatsRange
+import com.gitplay.app.data.UsageStats
+import com.gitplay.app.data.busiestWeekday
+import com.gitplay.app.data.chartBuckets
+import com.gitplay.app.data.daysIn
+import com.gitplay.app.data.peakHour
+import com.gitplay.app.data.percentChange
+import com.gitplay.app.data.previous
+import com.gitplay.app.data.quotaRunsOutIn
+import com.gitplay.app.data.statsCsv
+import com.gitplay.app.data.streaks
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.SelectionTopBar
+import com.gitplay.app.ui.components.plural
+import com.gitplay.app.ui.components.rememberSelection
+import com.gitplay.app.ui.components.shareText
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,9 +68,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,6 +143,15 @@ class StatsViewModel(private val container: AppContainer) : ViewModel() {
         refresh()
     }
 
+    val prefs get() = container.prefs
+    private val _paused = MutableStateFlow(container.stats.paused)
+    val paused: StateFlow<Boolean> = _paused.asStateFlow()
+
+    fun setPaused(on: Boolean) { container.stats.pause(on); _paused.value = on; refresh() }
+
+    fun removeRepos(keys: Set<String>): UsageStats.RemovedRepos = container.stats.removeRepos(keys).also { refresh() }
+    fun restoreRepos(removed: UsageStats.RemovedRepos) { container.stats.restoreRepos(removed); refresh() }
+
     /** Re-reads the local counters. Cheap; the screen calls it every few seconds while it is open. */
     fun refresh() {
         _snapshot.value = container.stats.snapshot()
@@ -133,7 +175,7 @@ class StatsViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-private val RANGES = listOf(7, 14, 30)
+private val TABS = listOf("Overview", "Activity", "Repos", "API")
 
 // ---------- Screen ----------
 
@@ -145,9 +187,17 @@ fun StatisticsScreen(vm: StatsViewModel, actions: Actions, main: com.gitplay.app
     val rate by vm.rate.collectAsStateWithLifecycle()
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
     val watchChecks by vm.watchChecks.collectAsStateWithLifecycle()
-    var range by rememberSaveable { mutableIntStateOf(0) }
+    val range by vm.prefs.statsRange.collectAsStateWithLifecycle()
+    val hidden by vm.prefs.hiddenStats.collectAsStateWithLifecycle()
+    val paused by vm.paused.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val selection = rememberSelection()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var settings by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
-    val n = RANGES[range]
+    var openDay by remember { mutableStateOf<LocalDate?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -156,166 +206,232 @@ fun StatisticsScreen(vm: StatsViewModel, actions: Actions, main: com.gitplay.app
         }
     }
 
-    val days = remember(snap, n) { snap.lastDays(n) }
+    val days = remember(snap, range) { snap.daysIn(range) }
     val sum = remember(days) { days.map { it.second }.total() }
+    val before = remember(snap, range) { snap.previous(range) }
     val heat = remember(snap) { snap.lastDays(16 * 7) }
+    // "All" uses the running totals, which also cover time before repositories were counted per day.
+    val repos = if (range == StatsRange.ALL) snap.repos else sum.repoViews.entries.sortedByDescending { it.value }.map { it.key to it.value }
+    val names = repos.map { it.first }
+    LaunchedEffect(names) { selection.retain(names) }
+    BackHandler(enabled = selection.active) { selection.clear() }
+    fun shown(card: StatsCard) = card.name !in hidden
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            val text = statsCsv(vm.snapshot.value.daysIn(StatsRange.ALL))
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } }.isSuccess
+            }
+            snackbar.showSnackbar(if (saved) "Statistics exported" else "Couldn’t save the file")
+        }
+    }
+
+    fun openRepo(name: String) {
+        actions.repo(name.substringBefore('/'), name.substringAfter('/'))
+    }
+
+    fun shareSummary() {
+        val top = repos.take(3).joinToString("\n") { "• ${it.first} (${it.second}×)" }
+        val period = if (range == StatsRange.ALL) "all time" else range.label.lowercase()
+        shareText(
+            context,
+            "My GitPlay, $period: ${duration(sum.seconds)} in the app, ${plural(sum.sessions, "visit")}, " +
+                "${plural(sum.writes, "change")} made, ${streaks(snap.daysIn(StatsRange.ALL)).current}-day streak." +
+                if (top.isEmpty()) "" else "\n$top",
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar("Statistics", actions.back) },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // Your repositories: language mix and totals (moved here from Home).
-            if (myRepos.repos.isNotEmpty()) {
-                Group("Your code", "From your repositories")
-                val repos = myRepos.repos
-                val languages = remember(repos) {
-                    repos.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            if (selection.active) {
+                val everything = selection.count == names.size
+                SelectionTopBar(
+                    count = selection.count,
+                    onClose = selection::clear,
+                    onSelectAll = { if (everything) selection.clear() else selection.selectAll(names) },
+                    allSelected = everything,
+                ) {
+                    IconButton(onClick = {
+                        val added = vm.prefs.addBookmarks(names.filter { selection.has(it) })
+                        selection.clear()
+                        scope.launch { snackbar.showSnackbar(if (added == 0) "Already bookmarked" else "Bookmarked $added") }
+                    }) { Icon(painterResource(Ic.Bookmark), "Bookmark") }
+                    IconButton(onClick = {
+                        shareText(context, names.filter { selection.has(it) }.joinToString("\n") { "https://github.com/$it" })
+                        selection.clear()
+                    }) { Icon(painterResource(Ic.Share), "Share") }
+                    IconButton(onClick = {
+                        val removed = vm.removeRepos(selection.keys)
+                        val count = selection.count
+                        selection.clear()
+                        scope.launch {
+                            val result = snackbar.showSnackbar(
+                                "Removed ${plural(count, "repository", "repositories")} from statistics", "Undo",
+                                duration = SnackbarDuration.Long,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) vm.restoreRepos(removed)
+                        }
+                    }) { Icon(Icons.Default.Delete, "Remove from statistics") }
                 }
-                com.gitplay.app.ui.home.CodeCard(languages, repos.size, repos.sumOf { it.stars }, repos.sumOf { it.forks }, me?.followers ?: 0)
-            }
-
-            // Range switch drives the "You" half of the screen.
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
-                RANGES.forEachIndexed { i, d ->
-                    SegmentedButton(
-                        selected = range == i,
-                        onClick = { range = i },
-                        shape = SegmentedButtonDefaults.itemShape(i, RANGES.size),
-                        label = { Text("$d days") },
-                    )
-                }
-            }
-
-            // ----- Overview -----
-            Group("Your usage", "Counted on this device only")
-            Card {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Tile(duration(sum.seconds), "In the app")
-                    Tile("${sum.sessions}", if (sum.sessions == 1) "Visit" else "Visits")
-                    Tile("${sum.views["repo"] ?: 0}", "Repos opened")
-                    Tile("${sum.writes}", "Changes made")
-                }
-            }
-            Streaks(snap)
-
-            Card {
-                val active = days.count { it.second.active }
-                val perDay = sum.seconds / n
-                val best = days.maxByOrNull { it.second.seconds }
-                CardTitle("Time in the app", "${duration(perDay)} a day on average")
-                BarChart(
-                    values = days.map { it.second.seconds / 60f },
-                    labels = days.map { shortDay(it.first, n) },
-                    describe = { i -> "${longDay(days[i].first)} · ${duration(days[i].second.seconds)}" },
+            } else {
+                BackTopBar(
+                    "Statistics", actions.back,
+                    subtitle = if (paused) "Counting is paused" else "Counted on this phone",
+                    actions = {
+                        IconButton(onClick = { shareSummary() }) { Icon(painterResource(Ic.Share), "Share summary") }
+                        IconButton(onClick = { settings = true }) { Icon(painterResource(Ic.Filter), "Settings") }
+                    },
                 )
-                if (best != null && best.second.seconds > 0) {
-                    Caption("Busiest day: ${longDay(best.first)}, ${duration(best.second.seconds)}. Active $active of $n days.")
+            }
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
+                TABS.forEachIndexed { i, label ->
+                    Tab(selected = tab == i, onClick = { selection.clear(); tab = i }, text = { Text(label) })
                 }
             }
-
-            Card {
-                CardTitle("Activity", "Last 16 weeks")
-                Heatmap(heat)
-            }
-
-            Card {
-                CardTitle("What you look at", "Screens opened in the last $n days")
-                val rows = VIEW_LABELS.map { (k, label) -> label to (sum.views[k] ?: 0) }.sortedByDescending { it.second }
-                val max = rows.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
-                if (rows.all { it.second == 0 }) Caption("Nothing yet. Open a repository and it will show up here.")
-                else rows.forEach { (label, count) -> BarRow(label, count, max) }
-            }
-
-            Card {
-                CardTitle("Most opened repositories", "All time")
-                if (snap.repos.isEmpty()) {
-                    Caption("Repositories you open will be ranked here.")
-                } else {
-                    val top = snap.repos.take(5)
-                    top.forEachIndexed { i, (name, count) ->
-                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                val (o, r) = name.split('/', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-                                actions.repo(o, r)
-                            }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(24.dp))
-                            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text("$count×", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            // Each tab keeps its own scroll position.
+            key(tab) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StatsRange.entries.forEach { r ->
+                            FilterChip(selected = r == range, onClick = { selection.clear(); vm.prefs.setStatsRange(r) }, label = { Text(r.label) })
+                        }
+                    }
+                    when (tab) {
+                        0 -> {
+                            if (shown(StatsCard.USAGE)) Card {
+                                CardTitle("Your usage", if (before != null) "Compared with the ${range.label.lowercase()} before" else range.label)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    Trend(duration(sum.seconds), "In the app", percentChange(sum.seconds, before?.seconds))
+                                    Trend("${sum.sessions}", "Visits", percentChange(sum.sessions.toLong(), before?.sessions?.toLong()))
+                                    Trend("${sum.views["repo"] ?: 0}", "Repos", percentChange((sum.views["repo"] ?: 0).toLong(), before?.views?.get("repo")?.toLong()))
+                                    Trend("${sum.writes}", "Changes", percentChange(sum.writes.toLong(), before?.writes?.toLong()))
+                                }
+                            }
+                            if (shown(StatsCard.STREAKS)) Streaks(snap)
+                            if (shown(StatsCard.INSIGHTS)) Insights(days, sum)
+                            if (shown(StatsCard.CODE) && myRepos.repos.isNotEmpty()) {
+                                Group("Your code", "From your repositories")
+                                val mine = myRepos.repos
+                                val languages = remember(mine) {
+                                    mine.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
+                                }
+                                com.gitplay.app.ui.home.CodeCard(languages, mine.size, mine.sumOf { it.stars }, mine.sumOf { it.forks }, me?.followers ?: 0)
+                            }
+                        }
+                        1 -> {
+                            if (shown(StatsCard.TIME)) Card {
+                                val active = days.count { it.second.active }
+                                CardTitle("Time in the app", "${duration(sum.seconds / days.size)} a day on average")
+                                if (range == StatsRange.TODAY) {
+                                    val hours = (0..23).map { (sum.byHour[it.toString()] ?: 0).toFloat() }
+                                    BarChart(hours, (0..23).map { "$it:00" }, describe = { i -> "$i:00 · ${hours[i].toInt()} visits and screens" })
+                                } else {
+                                    val bars = chartBuckets(days)
+                                    val weekly = bars.size < days.size
+                                    BarChart(
+                                        values = bars.map { it.second / 60f },
+                                        labels = bars.map { shortDay(it.first, days.size) },
+                                        describe = { i -> "${if (weekly) "Week of " else ""}${longDay(bars[i].first)} · ${duration(bars[i].second)}" },
+                                    )
+                                    Caption("Active $active of ${days.size} days.")
+                                }
+                            }
+                            if (shown(StatsCard.HEATMAP)) Card {
+                                CardTitle("Activity", "Last 16 weeks · tap a day for details")
+                                Heatmap(heat) { openDay = it }
+                            }
+                            if (shown(StatsCard.VIEWS)) Card {
+                                CardTitle("What you look at", "Screens opened · ${range.label}")
+                                val rows = VIEW_LABELS.map { (k, label) -> label to (sum.views[k] ?: 0) }.sortedByDescending { it.second }
+                                val max = rows.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+                                if (rows.all { it.second == 0 }) Caption("Nothing yet. Open a repository and it will show up here.")
+                                else rows.forEach { (label, count) -> BarRow(label, count, max) }
+                            }
+                        }
+                        2 -> RepoRanking(repos, selection, ::openRepo)
+                        else -> {
+                            if (shown(StatsCard.QUOTA)) {
+                                QuotaCard(rate, onRefresh = vm::loadRate)
+                                Forecast(rate)
+                            }
+                            if (shown(StatsCard.HOURLY)) Card {
+                                CardTitle("Requests per hour", "Last 24 hours · ${snap.hourly.sum()} total")
+                                LineChart(snap.hourly)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Caption("24h ago"); Caption("12h"); Caption("Now")
+                                }
+                                val checks = watchChecks.count { it > System.currentTimeMillis() - 3_600_000L }
+                                if (checks > 0) {
+                                    Caption("Run watching made ${plural(checks, "check")} in the last hour. Checks that find nothing new don’t use your quota.")
+                                }
+                            }
+                            if (shown(StatsCard.TRAFFIC)) Card {
+                                val cost = sum.requests
+                                val free = sum.saved
+                                val hit = if (cost + free > 0) free * 100 / (cost + free) else 0
+                                CardTitle("How the app talks to GitHub", range.label)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    Tile("$cost", "Quota used")
+                                    Tile("$hit%", "Served free")
+                                    Tile("${sum.errors}", "Errors")
+                                    Tile(if (cost > 0) "${sum.latencyMs / cost} ms" else "–", "Avg. speed")
+                                }
+                                Caption("“Served free” came from the on-device cache or was unchanged, so it cost no quota. Downloaded ≈ ${formatSize(sum.bytes)}.")
+                            }
+                            if (shown(StatsCard.AREAS)) Card {
+                                CardTitle("Requests by area", range.label)
+                                val total = sum.areas.values.sum().coerceAtLeast(1)
+                                val rows = sum.areas.entries.sortedByDescending { it.value }
+                                if (rows.isEmpty()) Caption("No requests yet.")
+                                else {
+                                    TableHeader("Area", "Requests", "Share")
+                                    rows.forEachIndexed { i, (area, count) ->
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (i == 0) 0.12f else 0.06f))
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(area, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                            Text("$count", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
+                                            Text("${count * 100 / total}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            if (shown(StatsCard.DEVICE)) Card {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    Tile(formatSize(cacheBytes), "Cached responses")
+                                    Tile(sinceLabel(snap.firstUse), "Counting since")
+                                }
+                                Caption("Statistics never leave your phone. GitPlay has no analytics.")
+                            }
                         }
                     }
                 }
-            }
-
-            // ----- GitHub API -----
-            Group("GitHub API", "What your usage costs GitHub quota")
-            QuotaCard(rate, onRefresh = vm::loadRate)
-
-            Card {
-                CardTitle("Requests per hour", "Last 24 hours · ${snap.hourly.sum()} total")
-                LineChart(snap.hourly)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Caption("24h ago"); Caption("12h"); Caption("Now")
-                }
-                val checks = watchChecks.count { it > System.currentTimeMillis() - 3_600_000L }
-                if (checks > 0) {
-                    Caption("Run watching made $checks check${if (checks == 1) "" else "s"} in the last hour. Checks that find nothing new don’t use your quota.")
-                }
-            }
-
-            Card {
-                val cost = sum.requests
-                val free = sum.saved
-                val hit = if (cost + free > 0) free * 100 / (cost + free) else 0
-                CardTitle("How the app talks to GitHub", "Last $n days")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Tile("$cost", "Quota used")
-                    Tile("$hit%", "Served free")
-                    Tile("${sum.errors}", "Errors")
-                    Tile(if (cost > 0) "${sum.latencyMs / cost} ms" else "–", "Avg. speed")
-                }
-                Spacer(Modifier.height(4.dp))
-                Caption("“Served free” means the answer came from the on-device cache or GitHub said nothing changed, so it cost no quota. Data downloaded ≈ ${formatSize(sum.bytes)}.")
-            }
-
-            Card {
-                CardTitle("Requests by area", "Last $n days")
-                val total = sum.areas.values.sum().coerceAtLeast(1)
-                val rows = sum.areas.entries.sortedByDescending { it.value }
-                if (rows.isEmpty()) Caption("No requests yet.")
-                else {
-                    TableHeader("Area", "Requests", "Share")
-                    rows.forEachIndexed { i, (area, count) ->
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (i == 0) 0.12f else 0.06f))
-                        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(area, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Text("$count", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
-                            Text("${count * 100 / total}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
-                        }
-                    }
-                }
-            }
-
-            // ----- Device -----
-            Group("On this device", null)
-            Card {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Tile(formatSize(cacheBytes), "Cached responses")
-                    Tile(sinceLabel(snap.firstUse), "Counting since")
-                }
-                Spacer(Modifier.height(4.dp))
-                Caption("Statistics never leave your phone. GitPlay has no analytics.")
-                TextButton(onClick = { confirmReset = true }) { Text("Reset statistics") }
             }
         }
     }
 
+    openDay?.let { date -> DaySheet(date, snap.days[date] ?: DayStats()) { openDay = null } }
+    if (settings) {
+        StatsSettings(
+            range = range, onRange = vm.prefs::setStatsRange,
+            hidden = hidden, onShown = { card, on -> vm.prefs.setStatsCardShown(card.name, on) },
+            paused = paused, onPaused = vm::setPaused,
+            onExport = { settings = false; export.launch("gitplay-statistics-${LocalDate.now()}.csv") },
+            onReset = { settings = false; confirmReset = true },
+            onDismiss = { settings = false },
+        )
+    }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
@@ -323,6 +439,57 @@ fun StatisticsScreen(vm: StatsViewModel, actions: Actions, main: com.gitplay.app
             text = { Text("Your time in the app, screens opened and request counts will start again from zero. This cannot be undone.") },
             confirmButton = { TextButton(onClick = { confirmReset = false; vm.reset() }) { Text("Reset") } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** A number with how it moved since the period before. */
+@Composable
+private fun Trend(value: String, label: String, change: Int?) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Tile(value, label)
+        if (change != null) {
+            Text(
+                if (change > 0) "▲ $change%" else if (change < 0) "▼ ${-change}%" else "Same",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (change > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Insights(days: List<Pair<LocalDate, DayStats>>, sum: DayStats) {
+    val active = days.count { it.second.active }
+    val lines = listOfNotNull(
+        // One week or less has a single sample per weekday, which says nothing about habits.
+        if (days.size > 7) busiestWeekday(days)?.let { (day, seconds) ->
+            "${day.getDisplayName(TextStyle.FULL, Locale.getDefault())} is your busiest day, about ${duration(seconds)}."
+        } else null,
+        peakHour(sum.byHour)?.let { "You are most active around $it:00." },
+        VIEW_LABELS.filter { (sum.views[it.first] ?: 0) > 0 }.maxByOrNull { sum.views[it.first] ?: 0 }
+            ?.let { "You open ${it.second} more than anything else." },
+        sum.areas.maxByOrNull { it.value }?.let { "${it.key} uses the most quota." },
+        if (active > 0) "On days you use GitPlay, you spend about ${duration(sum.seconds / active)}." else null,
+    )
+    Card {
+        CardTitle("Insights", "Worked out from your own numbers")
+        if (lines.isEmpty()) Caption("Use the app a little and patterns will show up here.")
+        else lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+@Composable
+private fun Forecast(state: UiState<GhRateLimit>) {
+    val core = (state as? UiState.Success)?.data?.resources?.core ?: return
+    val seconds = quotaRunsOutIn(core.limit, core.remaining, core.reset, System.currentTimeMillis() / 1000)
+    Card {
+        CardTitle("Forecast", "At this hour’s pace")
+        Text(
+            if (seconds == null) "Your quota should last until it refills."
+            else "Core quota could run out in about ${duration(seconds)}, before it refills.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (seconds == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
         )
     }
 }
@@ -336,22 +503,13 @@ private val VIEW_LABELS = listOf(
 
 @Composable
 private fun Streaks(snap: StatsSnapshot) {
-    val all = remember(snap) { snap.lastDays(120).reversed() } // today first
-    val current = remember(all) {
-        val skipToday = if (all.firstOrNull()?.second?.active == true) 0 else 1
-        all.drop(skipToday).takeWhile { it.second.active }.size
-    }
-    val longest = remember(all) {
-        var best = 0; var run = 0
-        all.forEach { if (it.second.active) { run++; if (run > best) best = run } else run = 0 }
-        best
-    }
+    val s = remember(snap) { streaks(snap.daysIn(StatsRange.ALL)) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Pill("Current streak", if (current == 1) "1 day" else "$current days", Modifier.weight(1f))
-        Pill("Longest streak", if (longest == 1) "1 day" else "$longest days", Modifier.weight(1f))
+        Pill("Current streak", plural(s.current, "day"), Modifier.weight(1f))
+        Pill("Longest streak", plural(s.longest, "day"), Modifier.weight(1f))
     }
 }
 
@@ -488,7 +646,7 @@ private fun LineChart(values: List<Int>, height: Dp = 96.dp) {
 }
 
 @Composable
-private fun Heatmap(days: List<Pair<LocalDate, DayStats>>) {
+private fun Heatmap(days: List<Pair<LocalDate, DayStats>>, onDay: (LocalDate) -> Unit) {
     if (days.isEmpty()) return
     val primary = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
@@ -496,7 +654,15 @@ private fun Heatmap(days: List<Pair<LocalDate, DayStats>>) {
     val offset = start.dayOfWeek.value - 1 // Monday first
     val cols = (offset + days.size + 6) / 7
     val max = (days.maxOfOrNull { it.second.seconds } ?: 0L).coerceAtLeast(1L)
-    Canvas(Modifier.fillMaxWidth().aspectRatio(cols / 7f)) {
+    Canvas(
+        Modifier.fillMaxWidth().aspectRatio(cols / 7f).pointerInput(days.last().first) {
+            detectTapGestures { o ->
+                val step = (size.width + 3.dp.toPx()) / cols
+                val row = (o.y / step).toInt()
+                if (row in 0..6) days.getOrNull((o.x / step).toInt() * 7 + row - offset)?.let { onDay(it.first) }
+            }
+        },
+    ) {
         val gap = 3.dp.toPx()
         val cell = (size.width - gap * (cols - 1)) / cols
         days.forEachIndexed { i, (_, s) ->
@@ -555,7 +721,7 @@ private fun Group(title: String, subtitle: String?) {
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+internal fun Card(content: @Composable () -> Unit) {
     Column(
         Modifier.padding(horizontal = ScreenPadding).fillMaxWidth()
             .liquidGlass(RoundedCornerShape(24.dp), 24.dp, rememberAmbient()).padding(16.dp),
@@ -580,7 +746,7 @@ private fun Tile(value: String, label: String) {
 }
 
 @Composable
-private fun Caption(text: String) {
+internal fun Caption(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -595,7 +761,7 @@ private fun TableHeader(a: String, b: String, c: String) {
 
 // ---------- Formatting ----------
 
-private fun duration(seconds: Long): String = when {
+internal fun duration(seconds: Long): String = when {
     seconds < 60 -> "${seconds}s"
     seconds < 3600 -> "${seconds / 60}m"
     else -> "${seconds / 3600}h ${seconds % 3600 / 60}m"
@@ -605,7 +771,7 @@ private fun shortDay(d: LocalDate, span: Int): String =
     if (span <= 7) d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())
     else d.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
 
-private fun longDay(d: LocalDate): String =
+internal fun longDay(d: LocalDate): String =
     if (d == LocalDate.now()) "Today" else d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
 
 private fun sinceLabel(epoch: Long): String =
