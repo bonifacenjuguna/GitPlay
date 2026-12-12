@@ -1,4 +1,4 @@
-import { CATEGORIES, isCategory, isVoterId, parseShots, parseSubmission } from "@/lib/feedback";
+import { CATEGORIES, isCategory, isStatus, isVoterId, parseShots, parseSubmission } from "@/lib/feedback";
 import { allow, createFeedback, hashAddress, listFeedback, type Sort } from "@/lib/feedback-db";
 import { clientAddress, fail, json, readJson } from "@/lib/http";
 import { getSettings, maskWords } from "@/lib/settings";
@@ -25,8 +25,11 @@ export async function GET(req: Request) {
   const sort: Sort = url.searchParams.get("sort") === "top" ? "top" : "new";
   const offset = Math.min(5000, Math.max(0, Math.trunc(Number(url.searchParams.get("offset"))) || 0));
   const voterHeader = req.headers.get("x-gp-voter");
+  const st = url.searchParams.get("st");
   try {
     const page = await listFeedback({
+      status: isStatus(st) ? st : undefined,
+      q: url.searchParams.get("q")?.slice(0, 60).trim(),
       category: cat,
       sort,
       offset,

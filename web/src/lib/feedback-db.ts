@@ -71,7 +71,7 @@ export async function createFeedback(sub: Submission, shots: string[] = [], appr
   return toPublic(rec, false);
 }
 
-export type Page = { items: PublicItem[]; total: number; counts: Counts };
+export type Page = { items: PublicItem[]; total: number; counts: Counts; stages: Record<string, number> };
 
 export async function listFeedback(opts: {
   category: CategoryId | "all";
@@ -79,28 +79,34 @@ export async function listFeedback(opts: {
   offset: number;
   limit: number;
   voter?: string;
+  status?: StatusId;
+  q?: string;
 }): Promise<Page> {
   const order = opts.sort === "top" ? "f.likes DESC, f.created_at DESC, f.id DESC" : "f.created_at DESC, f.id DESC";
   const voter = opts.voter ? hashVoter(opts.voter) : null;
-  const [rows, counts] = await Promise.all([
+  const [rows, counts, staged] = await Promise.all([
     query(
-      `SELECT f.*,
+      `SELECT f.*, count(*) OVER()::int AS matched,
               ($4::text IS NOT NULL AND EXISTS (
                  SELECT 1 FROM feedback_likes l WHERE l.feedback_id = f.id AND l.voter = $4::text)) AS liked
          FROM feedback f
         WHERE NOT f.hidden AND f.approved AND ($1::text = 'all' OR f.category = $1::text)
+          AND ($5::text IS NULL OR f.status = $5::text)
+          AND ($6::text IS NULL OR strpos(lower(f.title || ' ' || f.body), lower($6::text)) > 0)
         ORDER BY f.pinned DESC, ${order}
         OFFSET $2 LIMIT $3`,
-      [opts.category, opts.offset, opts.limit, voter],
+      [opts.category, opts.offset, opts.limit, voter, opts.status ?? null, opts.q || null],
     ),
     countByCategory(),
+    query(`SELECT status, count(*)::int AS n FROM feedback WHERE NOT hidden AND approved AND status IS NOT NULL GROUP BY status`),
   ]);
   const items: PublicItem[] = [];
   for (const row of rows) {
     const rec = recordFromRow(row);
     if (rec) items.push(toPublic(rec, row.liked === true));
   }
-  return { items, total: counts[opts.category], counts };
+  const stages = Object.fromEntries(staged.map((r) => [String(r.status), Number(r.n)]));
+  return { items, total: Number(rows[0]?.matched) || 0, counts, stages };
 }
 
 /** Flips this voter's like. Returns null when the post does not exist. */

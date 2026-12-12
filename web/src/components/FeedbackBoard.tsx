@@ -13,7 +13,7 @@ import {
 type Filter = CategoryId | "all";
 type Sort = "new" | "top";
 type Counts = Record<Filter, number>;
-export type BoardData = { items: PublicItem[]; total: number; counts: Counts };
+export type BoardData = { items: PublicItem[]; total: number; counts: Counts; stages: Record<string, number> };
 
 const catById = (id: CategoryId) => CATEGORIES.find((c) => c.id === id)!;
 
@@ -42,6 +42,11 @@ export default function FeedbackBoard({
   const [items, setItems] = useState<PublicItem[]>(initial.items);
   const [total, setTotal] = useState(initial.total);
   const [counts, setCounts] = useState<Counts>(initial.counts);
+  const [stages, setStages] = useState(initial.stages);
+  const [stage, setStage] = useState("");
+  const [search, setSearch] = useState("");
+  const extra = useRef({ st: "", q: "" });
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const voter = useRef<string>("");
@@ -52,7 +57,7 @@ export default function FeedbackBoard({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/feedback?category=${f}&sort=${s}&offset=${offset}`, {
+      const res = await fetch(`/api/feedback?category=${f}&sort=${s}&offset=${offset}&st=${extra.current.st}&q=${encodeURIComponent(extra.current.q)}`, {
         headers: voter.current ? { "x-gp-voter": voter.current } : {},
       });
       if (!res.ok) throw new Error(String(res.status));
@@ -61,6 +66,7 @@ export default function FeedbackBoard({
       setItems((prev) => (append ? [...prev, ...data.items.filter((n) => !prev.some((p) => p.id === n.id))] : data.items));
       setTotal(data.total);
       setCounts(data.counts);
+      setStages(data.stages);
     } catch {
       if (ticket === request.current) setError("Couldn’t load feedback. Check your connection and try again.");
     } finally {
@@ -100,13 +106,35 @@ export default function FeedbackBoard({
     }
   };
 
-  const shown = counts[filter];
+  const pickStage = (id: string) => {
+    setStage(id);
+    extra.current.st = id;
+    void load(filter, sort, 0, false);
+  };
+  const type = (value: string) => {
+    setSearch(value);
+    extra.current.q = value.trim();
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void load(filter, sort, 0, false), 300);
+  };
+
+  const shown = total;
+  const narrowed = filter !== "all" || stage !== "" || search.trim() !== "";
   const more = items.length < total;
 
   return (
+    <>
+    <nav className="track" aria-label="Filter by progress">
+      {[{ id: "", label: "All reports", color: "var(--ink)", n: counts.all },
+        ...STATUSES.filter((s) => s.id !== "declined").map((s) => ({ ...s, n: stages[s.id] ?? 0 }))].map((s) => (
+        <button key={s.id} type="button" aria-pressed={stage === s.id} style={{ "--s": s.color } as React.CSSProperties} onClick={() => pickStage(s.id)}>
+          <strong>{s.n}</strong>
+          <span>{s.label}</span>
+        </button>
+      ))}
+    </nav>
     <div className="fb-layout">
       <aside className="fb-tools" aria-label="Filter feedback">
-        <p className="fb-side-label">Categories</p>
         <div className="fb-chips" role="group" aria-label="Filter by category">
           <button
             type="button"
@@ -138,15 +166,16 @@ export default function FeedbackBoard({
       <section className="fb-feed" aria-label="Feedback posts">
         <Notices items={notices.filter((n) => n.places.includes("feedback") || n.places.includes(`cat:${filter}`))} />
         <div className="fb-feedhead">
-          <p aria-live="polite">
-            {available ? `${shown} ${shown === 1 ? "post" : "posts"}` : "Feedback"}
-            {filter !== "all" && <> in <b>{catById(filter).label}</b></>}
-          </p>
+          <input type="search" value={search} maxLength={60} placeholder="Search reports" aria-label="Search reports" onChange={(e) => type(e.target.value)} />
           <div className="fb-seg" role="group" aria-label="Sort">
             <button type="button" aria-pressed={sort === "new"} onClick={() => choose(filter, "new")}>Newest</button>
-            <button type="button" aria-pressed={sort === "top"} onClick={() => choose(filter, "top")}>Most liked</button>
+            <button type="button" aria-pressed={sort === "top"} onClick={() => choose(filter, "top")}>Top</button>
           </div>
         </div>
+        <p className="fb-count" aria-live="polite">
+          {available ? `${shown} ${shown === 1 ? "report" : "reports"}` : "Feedback"}
+          {filter !== "all" && ` in ${catById(filter).label}`}
+        </p>
 
         {error && <p className="fb-error" role="alert">{error}</p>}
 
@@ -154,10 +183,8 @@ export default function FeedbackBoard({
           <div className="fb-empty"><b>The board is being set up</b>Feedback will appear here very soon.</div>
         ) : items.length === 0 && !busy ? (
           <div className="fb-empty">
-            <b>{shown === 0 && filter === "all" ? "Nothing here yet" : "No posts in this category"}</b>
-            {filter === "all"
-              ? "Be the first: open the GitPlay app, then Menu → Feedback."
-              : "Try another category, or post one from the app."}
+            <b>{narrowed ? "No reports match" : "No reports yet"}</b>
+            {narrowed ? "Clear the search or pick another category or stage." : "Be the first. Open GitPlay, then Menu, then Feedback."}
           </div>
         ) : (
           <ol className="fb-list" aria-busy={busy}>
@@ -174,6 +201,7 @@ export default function FeedbackBoard({
         )}
       </section>
     </div>
+    </>
   );
 }
 
@@ -191,17 +219,7 @@ function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
   const meta = [item.area, item.version && `v${item.version}`, item.android, item.device].filter(Boolean) as string[];
 
   return (
-    <li id={`f-${item.id}`} className="fb-item" style={{ "--c": cat.color } as React.CSSProperties}>
-      <button
-        type="button"
-        className="fb-like"
-        aria-pressed={item.liked}
-        aria-label={`${item.liked ? "Remove your like from" : "Like"} “${item.title}”. ${item.likes} ${item.likes === 1 ? "like" : "likes"}`}
-        onClick={onLike}
-      >
-        <FeedbackIcon name="like" size={18} filled={item.liked} />
-        <span>{item.likes}</span>
-      </button>
+    <li id={`f-${item.id}`} className="fb-item" style={{ "--c": cat.color, "--s": status?.color ?? "var(--rim)" } as React.CSSProperties}>
 
       <div className="fb-main">
         <div className="fb-tags">
@@ -244,6 +262,16 @@ function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
           </span>
           <time dateTime={new Date(item.createdAt).toISOString()}>{when(item.createdAt)}</time>
           {meta.length > 0 && <span className="fb-meta">{meta.join(" · ")}</span>}
+          <button
+            type="button"
+            className="fb-like"
+            aria-pressed={item.liked}
+            aria-label={`${item.liked ? "Remove your like from" : "Like"} “${item.title}”. ${item.likes} ${item.likes === 1 ? "like" : "likes"}`}
+            onClick={onLike}
+          >
+            <FeedbackIcon name="like" size={18} filled={item.liked} />
+            <span>{item.likes}</span>
+          </button>
         </footer>
       </div>
     </li>

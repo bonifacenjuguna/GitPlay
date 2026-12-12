@@ -19,6 +19,7 @@ export const dynamic = "force-dynamic";
 const empty: BoardData = {
   items: [],
   total: 0,
+  stages: {},
   counts: { all: 0, bug: 0, crash: 0, error: 0, idea: 0, design: 0, speed: 0, praise: 0, other: 0 } satisfies Counts,
 };
 
@@ -45,18 +46,9 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
       <SiteHeader current="feedback" />
       <main className="fb">
         <section className="fb-head">
-          <div>
-            <p className="fb-eyebrow"><FeedbackIcon name="chat" size={14} /> Public beta feedback</p>
-            <h1>What testers are telling us</h1>
-            <p className="fb-lede">
-              Every report from the GitPlay app lands here, in the open. Like the ones that matter to you; they decide what gets looked at first.
-            </p>
-          </div>
-          <ol className="fb-how" aria-label="How to send feedback">
-            <li><b>1</b> Open GitPlay</li>
-            <li><b>2</b> Menu → Feedback</li>
-            <li><b>3</b> Post it, or choose anonymous</li>
-          </ol>
+          <h1>Built with our testers</h1>
+          <p>Every report from the app lands here. Vote for what matters to you and follow it until it’s fixed.</p>
+          <p className="fb-how">To post, open GitPlay, then Menu, then Feedback.</p>
         </section>
 
         {failed && <p className="fb-error" role="alert">The board couldn’t be loaded just now. Please refresh in a moment.</p>}
