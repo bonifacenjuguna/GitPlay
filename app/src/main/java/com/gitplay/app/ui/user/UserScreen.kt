@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -150,7 +151,7 @@ fun UserScreen(
                 actions = {
                     if (user != null && !vm.isMe) {
                         Box {
-                            IconButton(onClick = { reportMenu = true }) { Icon(androidx.compose.material.icons.Icons.Default.MoreVert, "More") }
+                            IconButton(onClick = { reportMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
                             DropdownMenu(expanded = reportMenu, onDismissRequest = { reportMenu = false }) {
                                 DropdownMenuItem(
                                     text = { Text("Report user") },

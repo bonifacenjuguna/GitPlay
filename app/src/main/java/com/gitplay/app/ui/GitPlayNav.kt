@@ -1,5 +1,7 @@
 package com.gitplay.app.ui
 
+import com.gitplay.app.ui.components.ScrollWhenShort
+import com.gitplay.app.ui.components.ReadableWidth
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
@@ -304,17 +306,19 @@ fun GitPlayRoot(container: AppContainer) {
         },
     ) {
         page(WELCOME) {
+            ScrollWhenShort {
             WelcomeScreen(
                 onFinish = {
                     container.prefs.markIntroSeen()
                     nav.navigate(LOGIN) { popUpTo(WELCOME) { inclusive = true } }
                 },
             )
+            }
         }
 
-        page(LOGIN) { LoginScreen(authVm, accounts = mainVm.accounts, onUseAccount = mainVm::switchAccount) }
+        page(LOGIN) { ScrollWhenShort { LoginScreen(authVm, accounts = mainVm.accounts, onUseAccount = mainVm::switchAccount) } }
 
-        page(HOME) {
+        page(HOME, maxWidth = androidx.compose.ui.unit.Dp.Unspecified) {
             HomeShell(main = mainVm, explore = exploreVm, work = workVm, prefs = container.prefs, actions = actions)
         }
 
@@ -585,5 +589,6 @@ fun GitPlayRoot(container: AppContainer) {
 private fun NavGraphBuilder.page(
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
+    maxWidth: androidx.compose.ui.unit.Dp = ReadableWidth,
     content: @Composable (NavBackStackEntry) -> Unit,
-) = composable(route, arguments = arguments) { entry -> GlassPage { content(entry) } }
+) = composable(route, arguments = arguments) { entry -> GlassPage(maxWidth) { content(entry) } }

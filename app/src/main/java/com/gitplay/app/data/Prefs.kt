@@ -59,7 +59,7 @@ class UserPrefs(context: Context) {
         _fileIconStyle.value = style
     }
 
-    private val _dynamicColor = MutableStateFlow(sp.getBoolean(KEY_DYNAMIC, false))
+    private val _dynamicColor = MutableStateFlow(sp.getBoolean(KEY_DYNAMIC, true))
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
     fun setDynamicColor(on: Boolean) {
         sp.edit().putBoolean(KEY_DYNAMIC, on).apply()
@@ -172,7 +172,7 @@ class UserPrefs(context: Context) {
     // ----- Resets: each one touches only the area it names -----
 
     fun resetAppearance() {
-        setThemeMode(ThemeMode.SYSTEM); setFileIconStyle(FileIconStyle.VIVID); setDynamicColor(false); setPureBlack(false)
+        setThemeMode(ThemeMode.SYSTEM); setFileIconStyle(FileIconStyle.VIVID); setDynamicColor(true); setPureBlack(false)
     }
 
     fun resetReading() {

@@ -3,7 +3,7 @@ import Phone from "@/components/Phone";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import SiteHeader from "@/components/SiteHeader";
-import { ANDROID_APP_URL } from "@/lib/config";
+import { ANDROID_APP_URL, DEVELOPER_EMAIL, DEVELOPER_NAME } from "@/lib/config";
 
 const features = [
   { title: "READMEs as GitHub draws them", text: "Badges, tables, coloured notes and code blocks you can copy in one tap.", color: "#3b82f6", icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" },
@@ -61,7 +61,7 @@ export default function Home() {
           <Link href="/versions" className="navlink">Versions</Link>
         </div>
         <p className="foot-legal">
-          © {new Date().getFullYear()} GitPlay. Independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.
+          © {new Date().getFullYear()} GitPlay, by {DEVELOPER_NAME} (<a href={`mailto:${DEVELOPER_EMAIL}`}>{DEVELOPER_EMAIL}</a>). Independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.
         </p>
       </footer>
     </div>

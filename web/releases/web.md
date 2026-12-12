@@ -6,6 +6,7 @@
 -->
 
 ## v1.0.0-beta.1
+- Developer: the footer shows who makes GitPlay and how to reach them.
 - Versions page: every app and website release, at /versions.
 - Feedback board: public posts with categories, likes, screenshots and developer replies.
 - Moderators: GitHub sign-in, a moderation panel and announcements on the board.

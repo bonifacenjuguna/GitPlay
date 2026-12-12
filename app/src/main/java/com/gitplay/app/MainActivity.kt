@@ -77,7 +77,9 @@ class MainActivity : FragmentActivity() {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         // While locked the app underneath stays alive but is hidden from touch and from TalkBack.
-                        Box(Modifier.fillMaxSize().then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)) { GitPlayRoot(container) }
+                        Box(Modifier.fillMaxSize().then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)) {
+                            com.gitplay.app.ui.components.HingeSafe(this@MainActivity) { GitPlayRoot(container) }
+                        }
                         if (locked) LockScreen(container.prefs, container.lock)
                     }
                 }

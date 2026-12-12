@@ -1,5 +1,7 @@
 package com.gitplay.app.ui.components
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,7 +40,7 @@ val LocalBase = staticCompositionLocalOf { Color.Black }
 
 /** A full screen: its own colour field, with the scheme cleared so Scaffolds and bars let it show. */
 @Composable
-fun GlassPage(content: @Composable () -> Unit) {
+fun GlassPage(maxWidth: androidx.compose.ui.unit.Dp = ReadableWidth, content: @Composable () -> Unit) {
     val ambient = rememberAmbient()
     val s = MaterialTheme.colorScheme
     val dark = LocalBase.current.luminance() < 0.5f
@@ -55,7 +57,9 @@ fun GlassPage(content: @Composable () -> Unit) {
     }
     Box(Modifier.fillMaxSize().drawBehind { ambient(Offset.Zero) }) {
         MaterialTheme(colorScheme = pageScheme) {
-            CompositionLocalProvider(LocalContentColor provides s.onSurface, content = content)
+            CompositionLocalProvider(LocalContentColor provides s.onSurface) {
+                Box(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = maxWidth).fillMaxSize()) { content() }
+            }
         }
     }
 }

@@ -8,10 +8,10 @@ import com.gitplay.app.BuildConfig
 
 /**
  * The private way to reach the developer, kept for people who would rather not post in public.
- * Leave [FEEDBACK_EMAIL] empty to let the person pick any app from the share sheet,
- * or put your address here to open their mail app addressed to you.
+ * Opens their mail app addressed to the developer. Keep in step with web/src/lib/config.ts.
  */
-private const val FEEDBACK_EMAIL = ""
+const val DEVELOPER_NAME = "Boniface Njuguna"
+const val FEEDBACK_EMAIL = "njugunaboniface211@gmail.com"
 
 fun emailDeveloper(context: Context) {
     val subject = "GitPlay feedback (${BuildConfig.VERSION_NAME})"

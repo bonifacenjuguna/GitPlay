@@ -16,5 +16,5 @@
 3. **Data safety form:** data collected is the GitHub sign-in token (stored on device, encrypted), sent only to GitHub.
    If you keep the public Feedback board: posts (and optional device details) are sent to your website.
 4. **Privacy policy URL:** required. The `web/` site can host it; link it in the listing and keep it in sync with About → Privacy.
-5. **Support email** in the listing, and keep `FEEDBACK_EMAIL` in `FeedbackEmail.kt` set so the developer-notify button reaches you.
+5. **Support email** in the listing, and use njugunaboniface211@gmail.com (already set as `FEEDBACK_EMAIL` in `FeedbackEmail.kt`).
 6. **Permissions declarations:** `USE_BIOMETRIC` and `POST_NOTIFICATIONS` need no special form.

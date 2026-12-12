@@ -1,5 +1,7 @@
 # GitPlay
 
+By Boniface Njuguna · njugunaboniface211@gmail.com
+
 > **Changed something users can notice?** Add it to `web/releases/app.md` or `web/releases/web.md` ([VERSIONING.md](VERSIONING.md)).
 
 Native Android client for browsing **and editing** GitHub repositories. Kotlin · Jetpack Compose · Material 3 Expressive.

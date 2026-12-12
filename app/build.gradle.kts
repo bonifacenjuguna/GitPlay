@@ -103,6 +103,8 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 
+    // Hinge and fold position, for foldables and dual-screen phones.
+    implementation("androidx.window:window:1.3.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

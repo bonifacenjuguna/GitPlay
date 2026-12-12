@@ -58,6 +58,8 @@ import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.Tag
 import com.gitplay.app.ui.components.installUrl
+import com.gitplay.app.ui.feedback.DEVELOPER_NAME
+import com.gitplay.app.ui.feedback.FEEDBACK_EMAIL
 import com.gitplay.app.ui.feedback.emailDeveloper
 import com.gitplay.app.ui.report.ReportSheet
 import com.gitplay.app.ui.report.ReportTarget
@@ -161,6 +163,14 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = ScreenPadding + 4.dp, vertical = 8.dp),
                 )
+            }
+
+            Column {
+                SectionTitle("Developer")
+                LinkTile(
+                    DEVELOPER_NAME, FEEDBACK_EMAIL, Ic.Mail,
+                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+                ) { emailDeveloper(context) }
             }
 
             Column {

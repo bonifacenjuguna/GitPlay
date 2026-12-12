@@ -2,6 +2,11 @@
 
 package com.gitplay.app.ui.home
 
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.foundation.layout.wrapContentWidth
+import com.gitplay.app.ui.components.ReadableWidth
+import com.gitplay.app.ui.components.useSideRail
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
@@ -273,10 +278,12 @@ fun HomeShell(
                         surface = androidx.compose.ui.graphics.Color.Transparent,
                     ),
                 ) {
+                val rail = useSideRail()
                 TabHost(
                     selected = tabIndex,
                     count = Tab.entries.size,
-                    modifier = Modifier.fillMaxSize().drawWithContent {
+                    modifier = Modifier.fillMaxSize().padding(start = if (rail) 80.dp else 0.dp)
+                        .wrapContentWidth().widthIn(max = ReadableWidth).fillMaxSize().drawWithContent {
                         backdrop.record { this@drawWithContent.drawContent() }
                         drawLayer(backdrop)
                     },
@@ -303,7 +310,22 @@ fun HomeShell(
                 }
                 }
                 // Overlaid, not a Scaffold bottom bar: lists scroll behind the floating pill.
-                FloatingNavBar(
+                if (rail) NavigationRail(
+                    Modifier.align(Alignment.CenterStart),
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    windowInsets = WindowInsets(0),
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    navItems.forEachIndexed { i, item ->
+                        NavigationRailItem(
+                            selected = i == tabIndex,
+                            onClick = { tabIndex = i },
+                            icon = { Icon(item.icon(), null) },
+                            label = { Text(item.label) },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                } else FloatingNavBar(
                     items = navItems,
                     backdrop = backdrop,
                     selectedIndex = tabIndex,
