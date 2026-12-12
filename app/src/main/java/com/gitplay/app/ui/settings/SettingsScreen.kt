@@ -158,14 +158,13 @@ fun SettingsScreen(
                             valueRange = UserPrefs.MIN_FONT_SIZE..UserPrefs.MAX_FONT_SIZE,
                             steps = 15,
                         )
-                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.background) {
-                            Text(
-                                "fun greet(name: String) = \"Hello, \$name\"",
-                                fontFamily = MonoFont,
-                                fontSize = fontSize.sp,
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            )
-                        }
+                        com.gitplay.app.ui.code.CodeBlock(
+                            code = "// Preview\nfun greet(name: String) = \"Hello, \$name\"",
+                            language = "kotlin",
+                            showHeader = false,
+                            fontSize = fontSize,
+                            collapseAfter = 0,
+                        )
                     }
                 }
                 row { SwitchSetting("Wrap long lines", null, wrap, onChange = prefs::setWrapLines) }

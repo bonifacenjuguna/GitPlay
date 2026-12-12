@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalUriHandler
+import com.gitplay.app.ui.AccessStatus
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,12 +184,25 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
 }
 
 @Composable
-fun EmptyRepositories(modifier: Modifier = Modifier, onManageAccess: (() -> Unit)? = null) {
+fun EmptyRepositories(modifier: Modifier = Modifier, onManageAccess: (() -> Unit)? = null, access: AccessStatus? = null) {
     val uriHandler = LocalUriHandler.current
+    // Say why the list is empty when we know: not installed anywhere, only some repositories shared, or a permission missing.
+    val message = when {
+        access?.none == true ->
+            "Repository access: GitPlay isn’t installed on any of your accounts yet. Choose which repositories to share on GitHub, then pull to refresh."
+        access?.repoIssue == true && access.permissionIssue ->
+            "GitPlay is installed, but it needs both repository access and permissions. Open Manage repository access, check both, then pull to refresh."
+        access?.repoIssue == true ->
+            "GitPlay is installed, but it can only see the repositories you selected. Add more on GitHub, then pull to refresh."
+        access?.permissionIssue == true ->
+            "GitPlay can see your account, but it hasn’t been given some permissions, so lists may be empty. Approve them on GitHub, then sign out and back in."
+        else ->
+            "GitPlay shows repositories that the GitPlay GitHub App can access. Grant access on GitHub, then pull to refresh."
+    }
     MessageState(
         icon = painterResource(Ic.Book),
         title = "No repositories yet",
-        message = "GitPlay shows repositories that the GitPlay GitHub App can access. Grant access on GitHub, then pull to refresh.",
+        message = message,
         modifier = modifier,
         actionLabel = "Manage repository access",
         onAction = onManageAccess ?: { uriHandler.openUri(installUrl()) },

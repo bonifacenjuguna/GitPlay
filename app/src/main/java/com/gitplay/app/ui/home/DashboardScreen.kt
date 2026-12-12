@@ -62,6 +62,7 @@ import com.gitplay.app.ui.WorkRole
 import com.gitplay.app.ui.components.navBarClearance
 import com.gitplay.app.ui.components.Avatar
 import com.gitplay.app.ui.components.EmptyRepositories
+import com.gitplay.app.ui.downloads.ActiveDownloadsButton
 import com.gitplay.app.ui.components.ErrorState
 import com.gitplay.app.ui.components.GitPullToRefresh
 import com.gitplay.app.ui.components.Ic
@@ -100,6 +101,7 @@ fun DashboardScreen(
     val userState by vm.user.collectAsStateWithLifecycle()
     val repoState by vm.repos.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
+    val access by vm.access.collectAsStateWithLifecycle()
     val recents by vm.prefs.recents.collectAsStateWithLifecycle()
     val watching by vm.prefs.watchedRuns.collectAsStateWithLifecycle()
     val finishedRuns by vm.prefs.recentRuns.collectAsStateWithLifecycle()
@@ -144,6 +146,8 @@ fun DashboardScreen(
             title = "GitPlay",
             onMenu = onMenu,
             actions = {
+                // Only while something is downloading: a quiet arrow, no words or numbers. Tap opens Downloads.
+                ActiveDownloadsButton(onClick = actions.downloads)
                 IconButton(onClick = actions.inbox) {
                     BadgedBox(badge = { if (unreadRuns > 0) Badge { Text(if (unreadRuns > 9) "9+" else unreadRuns.toString()) } }) {
                         Icon(
@@ -258,7 +262,7 @@ fun DashboardScreen(
 
                     // Language mix and totals live in Statistics now.
                     if (repoState.repos.isEmpty() && !repoState.loading && repoState.error == null) {
-                        item { EmptyRepositories() }
+                        item { EmptyRepositories(access = access) }
                     }
                 }
             }

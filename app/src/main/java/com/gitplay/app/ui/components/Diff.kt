@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +24,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import com.gitplay.app.ui.code.CODE_CHAR_WIDTH_EM
+import com.gitplay.app.ui.code.CodeColors
+import com.gitplay.app.ui.code.CodeLangs
+import com.gitplay.app.ui.code.PatchKind
+import com.gitplay.app.ui.code.PatchLine
+import com.gitplay.app.ui.code.codeTextStyle
+import com.gitplay.app.ui.code.highlightEachLine
+import com.gitplay.app.ui.code.parsePatch
+import com.gitplay.app.ui.code.rememberCodeColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,14 +130,15 @@ fun FileChangeCard(file: GhFileChange, modifier: Modifier = Modifier, initiallyE
             }
             if (expanded) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                DiffBody(file.patch)
+                DiffBody(file.patch, file.filename)
             }
         }
     }
 }
 
 @Composable
-private fun DiffBody(patch: String?) {
+private fun DiffBody(patch: String?, fileName: String) {
+    val code = rememberCodeColors()
     if (patch.isNullOrEmpty()) {
         Text(
             "No preview available. The file is binary, renamed without edits, or too large for GitHub to diff.",
@@ -130,41 +148,89 @@ private fun DiffBody(patch: String?) {
         )
         return
     }
-    val lines = remember(patch) { patch.lines() }
+    val lang = remember(fileName) { CodeLangs.of(fileName) }
+    val parsed = remember(patch) { parsePatch(patch) }
     var showAll by remember(patch) { mutableStateOf(false) }
-    val visible = if (showAll || lines.size <= INITIAL_LINES) lines else lines.take(INITIAL_LINES)
-    val addBg = StatusColors.Open.copy(alpha = 0.16f)
-    val delBg = StatusColors.Closed.copy(alpha = 0.16f)
-    val hunkBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+    val visible = if (showAll || parsed.size <= INITIAL_LINES) parsed else parsed.take(INITIAL_LINES)
 
-    Column {
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+    // Colour the code of every shown line (not the +/- marker), reading the lines as one document.
+    val rows = remember(visible, lang, code) {
+        val isCode = { l: PatchLine -> l.kind == PatchKind.ADD || l.kind == PatchKind.DEL || l.kind == PatchKind.CONTEXT }
+        val coloured = highlightEachLine(visible.filter(isCode).map { it.text }, lang, code)
+        var next = 0
+        visible.map { l -> l to (if (isCode(l)) coloured[next++] else null) }
+    }
+
+    val fontSize = 12f
+    val style = remember(code) { codeTextStyle(fontSize, code.text) }
+    // Smaller digits on the same line height as the code, so every row stays one even band.
+    val numberStyle = remember(code) { codeTextStyle(fontSize, code.lineNumber).copy(fontSize = (fontSize - 1.5f).sp, textAlign = TextAlign.End) }
+    val density = LocalDensity.current
+    val digits = remember(parsed) { (parsed.maxOfOrNull { maxOf(it.oldNo, it.newNo) } ?: 0).toString().length.coerceAtLeast(2) }
+    val numberWidth = with(density) { ((fontSize - 1.5f) * CODE_CHAR_WIDTH_EM).sp.toDp() } * digits + 12.dp
+    val scroll = rememberScrollState()
+
+    // Solid versions of the tinted gutters, so code scrolling underneath never shows through the pinned numbers.
+    val addGutter = remember(code) { code.addGutter.compositeOver(code.gutter) }
+    val delGutter = remember(code) { code.delGutter.compositeOver(code.gutter) }
+
+    Column(Modifier.fillMaxWidth().background(code.bg)) {
+        Box(Modifier.horizontalScroll(scroll)) {
             Column(Modifier.width(IntrinsicSize.Max)) {
-                visible.forEach { line ->
-                    val (bg, fg) = when {
-                        line.startsWith("@@") -> hunkBg to MaterialTheme.colorScheme.primary
-                        line.startsWith("+") -> addBg to MaterialTheme.colorScheme.onSurface
-                        line.startsWith("-") -> delBg to MaterialTheme.colorScheme.onSurface
-                        else -> Color.Transparent to MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Text(
-                        if (line.isEmpty()) " " else line,
-                        fontFamily = MonoFont,
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
-                        color = fg,
-                        softWrap = false,
-                        modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 10.dp),
-                    )
+                rows.forEach { (line, text) ->
+                    DiffLineRow(line, text, code, style, numberStyle, numberWidth, scroll, addGutter, delGutter)
                 }
             }
         }
-        if (!showAll && lines.size > INITIAL_LINES) {
-            TextButton(onClick = { showAll = true }, modifier = Modifier.padding(horizontal = 4.dp)) {
-                Text("Show ${lines.size - INITIAL_LINES} more lines")
+        if (!showAll && parsed.size > INITIAL_LINES) {
+            HorizontalDivider(color = code.border)
+            Text(
+                "Show ${parsed.size - INITIAL_LINES} more lines",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().background(code.chrome).clickable { showAll = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiffLineRow(
+    line: PatchLine,
+    text: AnnotatedString?,
+    code: CodeColors,
+    style: androidx.compose.ui.text.TextStyle,
+    numberStyle: androidx.compose.ui.text.TextStyle,
+    numberWidth: androidx.compose.ui.unit.Dp,
+    scroll: androidx.compose.foundation.ScrollState,
+    addGutter: Color,
+    delGutter: Color,
+) {
+    val rowBg: Color
+    val gutterBg: Color
+    val sign: String
+    val signColor: Color
+    when (line.kind) {
+        PatchKind.ADD -> { rowBg = code.addBg; gutterBg = addGutter; sign = "+"; signColor = code.addInk }
+        PatchKind.DEL -> { rowBg = code.delBg; gutterBg = delGutter; sign = "\u2212"; signColor = code.delInk }
+        PatchKind.HUNK -> { rowBg = code.hunkBg; gutterBg = code.gutter; sign = ""; signColor = code.hunkInk }
+        else -> { rowBg = Color.Transparent; gutterBg = code.gutter; sign = " "; signColor = code.lineNumber }
+    }
+    Row(Modifier.fillMaxWidth().background(rowBg)) {
+        // Pinned: the offset cancels out the horizontal scroll, so numbers and sign stay in view.
+        Row(Modifier.offset { IntOffset(scroll.value, 0) }.zIndex(1f).background(gutterBg)) {
+            if (line.kind == PatchKind.HUNK || line.kind == PatchKind.NOTE) {
+                Text("", Modifier.width(numberWidth * 2 + 18.dp), style = style)
+            } else {
+                Text(if (line.oldNo > 0) line.oldNo.toString() else "", Modifier.width(numberWidth).padding(end = 6.dp), style = numberStyle, softWrap = false)
+                Text(if (line.newNo > 0) line.newNo.toString() else "", Modifier.width(numberWidth).padding(end = 6.dp), style = numberStyle, softWrap = false)
+                Text(sign, Modifier.width(18.dp), style = style.copy(color = signColor, fontWeight = FontWeight.Bold), textAlign = TextAlign.Center, softWrap = false)
             }
-        } else {
-            Spacer(Modifier.size(6.dp))
+        }
+        when (line.kind) {
+            PatchKind.HUNK -> Text(line.text, style = style.copy(color = code.hunkInk), softWrap = false, modifier = Modifier.padding(horizontal = 10.dp))
+            PatchKind.NOTE -> Text(line.text, style = style.copy(color = code.lineNumber, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), softWrap = false, modifier = Modifier.padding(horizontal = 10.dp))
+            else -> Text(text ?: AnnotatedString(line.text.ifEmpty { " " }), style = style, softWrap = false, modifier = Modifier.padding(start = 6.dp, end = 14.dp))
         }
     }
 }

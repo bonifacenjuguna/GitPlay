@@ -119,6 +119,15 @@ private fun errorDetail(e: HttpException): String? {
 
 private fun httpMessage(e: HttpException): String {
     val detail = errorDetail(e)
+    // 401/403/404: say whether it is repository access, a missing permission, or both (see AccessDiagnosis).
+    if (e.code() == 401 || e.code() == 403 || e.code() == 404) {
+        val raw = e.response()?.raw()
+        val path = raw?.request?.url?.encodedPath.orEmpty()
+        val denial = AccessDiagnosis.explain(e.code(), path, detail) { name -> raw?.header(name) }
+        val integrationOnly = detail?.contains("not accessible by integration", ignoreCase = true) == true
+        // With nothing more specific to say, keep the older wording below for "not accessible by integration".
+        if (denial != null && !(denial.kind == DenialKind.NO_ACCESS && integrationOnly)) return denial.message
+    }
     return when (e.code()) {
         401 -> "Your session expired. Sign in again."
         403 -> when {

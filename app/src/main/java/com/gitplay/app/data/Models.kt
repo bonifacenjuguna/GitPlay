@@ -440,6 +440,8 @@ data class GhInstallation(
     val account: GhOwner? = null,
     /** "all" or "selected": whether the app can see every repository of the account or only chosen ones. */
     @SerialName("repository_selection") val repositorySelection: String = "all",
+    /** What the app may do on this account, e.g. {"contents": "write", "metadata": "read"}. Empty when GitHub didn't say. */
+    val permissions: Map<String, String> = emptyMap(),
 )
 
 @Serializable

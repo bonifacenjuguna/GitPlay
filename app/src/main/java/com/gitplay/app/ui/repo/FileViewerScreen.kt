@@ -33,7 +33,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.gitplay.app.data.findLines
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -57,6 +64,12 @@ import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
 import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.FileViewModel
+import com.gitplay.app.ui.code.CODE_CHAR_WIDTH_EM
+import com.gitplay.app.ui.code.CodeLangs
+import com.gitplay.app.ui.code.codeTextStyle
+import com.gitplay.app.ui.code.highlightCode
+import com.gitplay.app.ui.code.normalizeCode
+import com.gitplay.app.ui.code.rememberCodeColors
 import com.gitplay.app.ui.components.*
 import com.gitplay.app.ui.theme.MonoFont
 import kotlinx.coroutines.Dispatchers
@@ -417,29 +430,34 @@ private fun CodeView(
     onLineTap: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
-    val palette = if (dark) Highlighter.DarkPalette else Highlighter.LightPalette
-    val lineHeight = fontSize * 1.52f
+    val code = rememberCodeColors()
+    val lang = remember(fileName) { CodeLangs.of(fileName) }
 
     // Normalise once so highlight offsets match the lines we draw.
-    val text = remember(raw) { raw.replace("\r", "").replace("\t", "    ") }
+    val text = remember(raw) { normalizeCode(raw) }
     val lineRanges = remember(text) { computeLineRanges(text) }
     val sizeLabel = remember(raw) { formatSize(raw.toByteArray().size.toLong()) }
 
-    val highlighted by produceState<AnnotatedString?>(null, text, fileName, dark) {
-        value = withContext(Dispatchers.Default) { Highlighter.highlight(text, fileName, palette) }
+    // Files up to ~40k characters are coloured before the first frame; larger ones are coloured off the main thread.
+    val quick = remember(text, lang, code) { if (text.length <= 40_000) highlightCode(text, lang, code) else null }
+    val slow by produceState<AnnotatedString?>(null, text, lang, code) {
+        value = if (text.length <= 40_000) null else withContext(Dispatchers.Default) { highlightCode(text, lang, code) }
     }
+    val highlighted = quick ?: slow
 
     val matchSet = remember(matchLines) { matchLines.toHashSet() }
 
     val density = LocalDensity.current
-    val charWidth = with(density) { (fontSize * 0.6f).sp.toDp() }
-    val digits = lineRanges.size.toString().length
-    val gutter = if (lineNumbers) charWidth * digits + 28.dp else 12.dp
+    val codeStyle = remember(fontSize, code) { codeTextStyle(fontSize, code.text) }
+    val numberStyle = remember(fontSize, code) { codeTextStyle(fontSize, code.lineNumber).copy(textAlign = TextAlign.End) }
+    val charWidth = with(density) { (fontSize * CODE_CHAR_WIDTH_EM).sp.toDp() }
+    val digits = lineRanges.size.toString().length.coerceAtLeast(2)
+    val gutter = if (lineNumbers) charWidth * digits + 28.dp else 6.dp
     val longest = remember(lineRanges) { lineRanges.maxOfOrNull { it.last - it.first } ?: 0 }
-    val contentWidth = gutter + charWidth * longest.coerceAtMost(600) + 32.dp
-    val matchBg = colors.tertiary.copy(alpha = 0.35f)
-    val currentBg = colors.primary.copy(alpha = 0.16f)
+    val contentWidth = gutter + charWidth * longest.coerceAtMost(600) + 40.dp
+    val matchBg = code.match
+    val currentBg = code.activeLine
+    val accent = colors.primary
 
     // Bring the current match into view, down and (for long lines) sideways. Only when it changes.
     val hScroll = rememberScrollState()
@@ -456,16 +474,47 @@ private fun CodeView(
         onScrolled(target)
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${lineRanges.size} lines  ·  $sizeLabel", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            if (truncated) Text("First 100k characters", style = MaterialTheme.typography.labelMedium, color = colors.tertiary)
+    Column(Modifier.fillMaxSize().background(code.bg)) {
+        // A status strip, like an editor's: language, size, and a note when the file was cut short.
+        Row(
+            Modifier.fillMaxWidth().background(code.chrome).padding(horizontal = 16.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                buildList {
+                    if (!lang.isPlain) add(lang.label)
+                    add("${lineRanges.size} lines")
+                    add(sizeLabel)
+                }.joinToString("  ·  "),
+                style = MaterialTheme.typography.labelMedium,
+                color = code.muted,
+            )
+            if (truncated) {
+                Text(
+                    "First 100k characters",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (code.dark) Color(0xFFE0AF68) else Color(0xFF9A6700),
+                )
+            }
         }
+        HorizontalDivider(color = code.border)
 
         val listModifier = if (wrap) Modifier.fillMaxSize() else Modifier.width(contentWidth).fillMaxHeight()
         val scrollModifier = if (wrap) Modifier.fillMaxSize() else Modifier.fillMaxSize().horizontalScroll(hScroll)
 
-        Box(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
+        // The gutter strip and its rule belong to the viewport, not to the scrolling content. The line numbers
+        // themselves are pinned over it (below) so they stay put while long lines scroll sideways.
+        val stripModifier = if (lineNumbers) {
+            Modifier.fillMaxSize().drawWithContent {
+                val w = gutter.toPx()
+                drawRect(code.gutter, Offset.Zero, Size(w, size.height))
+                drawContent()
+                drawLine(code.border, Offset(w - 0.5f, 0f), Offset(w - 0.5f, size.height), 1.dp.toPx())
+            }
+        } else Modifier.fillMaxSize()
+
+        Box(stripModifier) {
             Box(scrollModifier) {
                 SelectionContainer {
                     LazyColumn(listModifier, state = listState) {
@@ -485,23 +534,33 @@ private fun CodeView(
                                     }
                                 }
                             } else base
+                            val number = index + 1
+                            val marked = number == markedLine
+                            val active = marked || index == currentLine
                             Row(
                                 (if (wrap) Modifier.fillMaxWidth() else Modifier.width(contentWidth))
-                                    .background(
-                                        if (index == currentLine || index + 1 == markedLine) currentBg
-                                        else androidx.compose.ui.graphics.Color.Transparent,
-                                    )
+                                    .background(if (active) currentBg else Color.Transparent)
                             ) {
                                 if (lineNumbers) {
                                     DisableSelection {
                                         Text(
-                                            (index + 1).toString(),
-                                            fontFamily = MonoFont,
-                                            fontSize = fontSize.sp,
-                                            lineHeight = lineHeight.sp,
-                                            color = if (index + 1 == markedLine) colors.primary else colors.outline,
-                                            textAlign = TextAlign.End,
-                                            modifier = Modifier.width(gutter).clickable { onLineTap(index + 1) }.padding(end = 12.dp),
+                                            number.toString(),
+                                            style = if (active) numberStyle.copy(color = code.lineNumberActive) else numberStyle,
+                                            modifier = Modifier
+                                                .then(if (wrap) Modifier else Modifier.offset { IntOffset(hScroll.value, 0) }.zIndex(1f))
+                                                .width(gutter)
+                                                .background(
+                                                    when {
+                                                        wrap -> Color.Transparent
+                                                        active -> currentBg.compositeOver(code.gutter)
+                                                        else -> code.gutter
+                                                    }
+                                                )
+                                                .drawBehind {
+                                                    if (marked) drawRect(accent, Offset.Zero, Size(2.dp.toPx(), size.height))
+                                                }
+                                                .clickable { onLineTap(number) }
+                                                .padding(end = 14.dp),
                                         )
                                     }
                                 } else {
@@ -509,13 +568,10 @@ private fun CodeView(
                                 }
                                 Text(
                                     line,
-                                    fontFamily = MonoFont,
-                                    fontSize = fontSize.sp,
-                                    lineHeight = lineHeight.sp,
-                                    color = colors.onSurface,
+                                    style = codeStyle,
                                     softWrap = wrap,
                                     overflow = TextOverflow.Clip,
-                                    modifier = if (wrap) Modifier.weight(1f).padding(end = 16.dp) else Modifier,
+                                    modifier = if (wrap) Modifier.weight(1f).padding(start = 12.dp, end = 16.dp) else Modifier.padding(start = 12.dp),
                                 )
                             }
                         }

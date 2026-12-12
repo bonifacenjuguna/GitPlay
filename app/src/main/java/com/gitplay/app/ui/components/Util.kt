@@ -52,6 +52,7 @@ object Ic {
     val GitHub = R.drawable.ic_github
     val Add = R.drawable.ic_file_add
     val Download = R.drawable.ic_download
+    val ArrowDown = R.drawable.ic_arrow_down
     val HomeOutline = R.drawable.ic_home_outline
     val BellOutline = R.drawable.ic_bell_outline
     val BellFilled = R.drawable.ic_bell_filled

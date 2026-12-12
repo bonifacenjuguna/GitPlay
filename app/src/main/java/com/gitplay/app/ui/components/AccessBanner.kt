@@ -36,22 +36,40 @@ fun AccessBanner(access: AccessStatus, onManage: () -> Unit, modifier: Modifier 
     val action: String
     if (access.none) {
         title = "GitPlay can’t see any repositories yet"
-        body = "Choose which repositories to share with GitPlay on GitHub. Nothing is shared until you do."
+        body = "Repository access: GitPlay isn’t installed on any of your accounts. Choose which repositories to share with it on GitHub. Nothing is shared until you do."
         action = "Choose repositories"
     } else {
-        title = "Some repositories may be missing"
-        action = "Manage access"
+        // Say which of the two it is: repositories GitPlay can't see, permissions it hasn't been given, or both.
+        title = when {
+            access.repoIssue && access.permissionIssue -> "Repository access and permissions need attention"
+            access.permissionIssue -> "GitPlay is missing some permissions"
+            else -> "Some repositories may be missing"
+        }
+        action = if (access.permissionIssue && !access.repoIssue) "Review permissions" else "Manage access"
         body = buildList {
-            if (access.personalMissing) add("Your personal account isn’t connected.")
-            if (access.limitedAccounts.isNotEmpty()) {
-                add("Only selected repositories are shared on ${access.limitedAccounts.joinToString(", ")}.")
+            if (access.repoIssue) {
+                val repoLines = buildList {
+                    if (access.personalMissing) add("your personal account isn’t connected")
+                    if (access.limitedAccounts.isNotEmpty()) {
+                        add("only selected repositories are shared on ${access.limitedAccounts.joinToString(", ") { "@$it" }}")
+                    }
+                    if (access.missingOrgs.isNotEmpty()) {
+                        val names = access.missingOrgs.take(3).joinToString(", ") { "@$it" }
+                        val more = access.missingOrgs.size - 3
+                        add("not connected: $names${if (more > 0) " +$more more" else ""}")
+                    }
+                }
+                add("Repository access: " + repoLines.joinToString("; ").replaceFirstChar { it.uppercase() } + ".")
             }
-            if (access.missingOrgs.isNotEmpty()) {
-                val names = access.missingOrgs.take(3).joinToString(", ")
-                val more = access.missingOrgs.size - 3
-                add("Not connected: $names${if (more > 0) " +$more more" else ""}.")
+            if (access.permissionIssue) {
+                val byAccount = access.missingPermissions.groupBy { it.account }
+                val lines = byAccount.entries.take(3).joinToString(" ") { (account, list) ->
+                    "On @$account: ${list.take(4).joinToString(", ") { it.label }}${if (list.size > 4) " +${list.size - 4} more" else ""}."
+                }
+                val effects = access.missingPermissions.map { it.unlocks }.distinct().take(3).joinToString(", ")
+                add("Permissions missing. $lines Without them GitPlay can’t $effects. Approve them on GitHub, then sign out and back in.")
             }
-        }.joinToString(" ")
+        }.joinToString("\n\n")
     }
 
     Card(

@@ -69,6 +69,7 @@ fun ReleaseCard(vm: RepoDetailViewModel, release: GhRelease, canWrite: Boolean, 
     var ask by remember { mutableStateOf<Ask?>(null) }
     var alsoTag by remember { mutableStateOf(false) }
     val addFiles = rememberAssetPicker(vm.owner, vm.name, release)
+    val downloadAsset = com.gitplay.app.ui.downloads.rememberAssetDownloader()
     val body = release.body.orEmpty().trim()
     val long = body.length > 500
     val title = release.name?.takeIf { it.isNotBlank() } ?: release.tagName
@@ -103,7 +104,7 @@ fun ReleaseCard(vm: RepoDetailViewModel, release: GhRelease, canWrite: Boolean, 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             release.assets.forEach { asset ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { uriHandler.openUri(asset.url) }.padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth().clickable { downloadAsset(vm.owner, vm.name, asset) }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

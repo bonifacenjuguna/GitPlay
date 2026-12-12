@@ -1,5 +1,6 @@
 package com.gitplay.app.ui.repo
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -7,12 +8,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.data.locate
 import com.gitplay.app.data.model.FileResult
 import com.gitplay.app.data.model.GhCodeItem
+import com.gitplay.app.ui.code.CodeLangs
+import com.gitplay.app.ui.code.CodePanel
+import com.gitplay.app.ui.code.codeTextStyle
+import com.gitplay.app.ui.code.highlightCode
+import com.gitplay.app.ui.code.rememberCodeColors
 import com.gitplay.app.ui.components.FileTypeIcon
 import com.gitplay.app.ui.components.Mono
 import com.gitplay.app.ui.components.rowRule
@@ -28,7 +35,6 @@ fun CodeHit(hit: GhCodeItem, query: String, source: FileResult?, loading: Boolea
     val needle = found?.first.orEmpty()
     val lines = found?.second.orEmpty()
     var expanded by remember(query) { mutableStateOf(false) }
-    val matchBg = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
 
     Column(
         Modifier.fillMaxWidth().rowRule().padding(vertical = 10.dp),
@@ -55,33 +61,40 @@ fun CodeHit(hit: GhCodeItem, query: String, source: FileResult?, loading: Boolea
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         val fallback = hit.textMatches.firstOrNull()?.fragment?.trim().orEmpty()
         if (lines.isNotEmpty() || fallback.isNotEmpty()) {
-            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+            val code = rememberCodeColors()
+            val lang = remember(hit.name) { CodeLangs.of(hit.name) }
+            val style = remember(code) { codeTextStyle(12f, code.text) }
+            val numberStyle = remember(code) { codeTextStyle(12f, code.lineNumber).copy(textAlign = TextAlign.End) }
+            CodePanel(Modifier.fillMaxWidth(), code) {
                 if (lines.isEmpty()) {
                     Text(
-                        fallback, style = MaterialTheme.typography.labelMedium, fontFamily = MonoFont,
+                        highlightCode(fallback, lang, code), style = style,
                         maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(10.dp),
                     )
-                } else Column(Modifier.padding(vertical = 4.dp)) {
-                    lines.take(if (expanded) MAX_LINES else PREVIEW_LINES).forEach { line ->
+                } else {
+                    val shownLines = lines.take(if (expanded) MAX_LINES else PREVIEW_LINES)
+                    shownLines.forEachIndexed { i, line ->
                         // Start a little before the match so it is visible on a narrow screen.
                         val from = (line.text.indexOf(needle, ignoreCase = true) - 16).coerceAtLeast(0)
                         val shown = (if (from > 0) "…" + line.text.substring(from) else line.text.trimStart()).take(200)
-                        Row(Modifier.fillMaxWidth().clickable { onOpen(line.number, needle) }.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        val coloured = highlightCode(shown, lang, code)
+                        val withMatch = buildAnnotatedString {
+                            append(coloured)
+                            var at = shown.indexOf(needle, ignoreCase = true)
+                            while (at >= 0) {
+                                addStyle(SpanStyle(background = code.match), at, at + needle.length)
+                                at = shown.indexOf(needle, at + needle.length, ignoreCase = true)
+                            }
+                        }
+                        if (i > 0) HorizontalDivider(color = code.border.copy(alpha = 0.5f))
+                        Row(Modifier.fillMaxWidth().clickable { onOpen(line.number, needle) }) {
                             Text(
-                                line.number.toString(), style = MaterialTheme.typography.labelMedium, fontFamily = MonoFont,
-                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.widthIn(min = 44.dp),
+                                line.number.toString(), style = numberStyle,
+                                modifier = Modifier.width(48.dp).background(code.gutter).padding(vertical = 7.dp, horizontal = 8.dp),
                             )
                             Text(
-                                buildAnnotatedString {
-                                    append(shown)
-                                    var at = shown.indexOf(needle, ignoreCase = true)
-                                    while (at >= 0) {
-                                        addStyle(SpanStyle(background = matchBg), at, at + needle.length)
-                                        at = shown.indexOf(needle, at + needle.length, ignoreCase = true)
-                                    }
-                                },
-                                style = MaterialTheme.typography.labelMedium, fontFamily = MonoFont,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                withMatch, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 7.dp),
                             )
                         }
                     }

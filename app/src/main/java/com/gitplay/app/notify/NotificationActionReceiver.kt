@@ -25,6 +25,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 RunWatcher.sync(context.applicationContext)
             }
             ACTION_LIVE_DISMISSED -> prefs.liveDismissed = true
+            ACTION_CANCEL_DOWNLOAD -> com.gitplay.app.ui.downloads.Downloads.cancel(intent.getIntExtra(EXTRA_DOWNLOAD_ID, 0))
         }
     }
 
@@ -32,6 +33,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         private const val ACTION_MUTE_REPO = "com.gitplay.app.MUTE_REPO"
         private const val ACTION_STOP_ALL = "com.gitplay.app.STOP_WATCHING"
         private const val ACTION_LIVE_DISMISSED = "com.gitplay.app.LIVE_DISMISSED"
+        private const val ACTION_CANCEL_DOWNLOAD = "com.gitplay.app.CANCEL_DOWNLOAD"
+        private const val EXTRA_DOWNLOAD_ID = "download_id"
         private const val EXTRA_REPO = "repo"
         private const val EXTRA_NOTIFICATION_ID = "nid"
 
@@ -46,6 +49,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     .setData(Uri.parse("gitplay://mute/${Uri.encode(owner)}/${Uri.encode(repo)}")) // one PendingIntent per repo
                     .putExtra(EXTRA_REPO, "$owner/$repo")
                     .putExtra(EXTRA_NOTIFICATION_ID, notificationId),
+            )
+
+        /** The "Cancel" button on a download's progress notification. */
+        fun cancelDownload(context: Context, downloadId: Int): PendingIntent =
+            broadcast(
+                context,
+                Intent(context, NotificationActionReceiver::class.java)
+                    .setAction(ACTION_CANCEL_DOWNLOAD)
+                    .setData(Uri.parse("gitplay://download-cancel/$downloadId")) // one PendingIntent per download
+                    .putExtra(EXTRA_DOWNLOAD_ID, downloadId),
             )
 
         fun stopAll(context: Context): PendingIntent =

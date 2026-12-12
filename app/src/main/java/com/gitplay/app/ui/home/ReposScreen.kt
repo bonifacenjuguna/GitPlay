@@ -149,7 +149,7 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
                 state.loading -> SkeletonList()
                 state.error != null && state.repos.isEmpty() ->
                     ErrorState(state.error.orEmpty(), vm::refresh, Modifier.align(Alignment.Center))
-                state.repos.isEmpty() -> EmptyRepositories(Modifier.align(Alignment.Center), onManageAccess)
+                state.repos.isEmpty() -> EmptyRepositories(Modifier.align(Alignment.Center), onManageAccess, access)
                 visible.isEmpty() -> MessageState(
                     icon = painterResource(Ic.Filter),
                     title = "Nothing matches",

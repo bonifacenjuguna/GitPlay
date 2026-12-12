@@ -129,6 +129,10 @@ import com.gitplay.app.data.upload.ArchiveFormat
 import com.gitplay.app.data.upload.ChangeStatus
 import com.gitplay.app.data.upload.DiffKind
 import com.gitplay.app.data.upload.DiffLine
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.offset
 import com.gitplay.app.data.upload.LineDiffResult
 import com.gitplay.app.data.upload.SourceKind
 import com.gitplay.app.data.upload.UploadPlanner
@@ -1198,7 +1202,7 @@ private fun PreviewRowItem(
                 Spacer(Modifier.width(4.dp))
             }
         }
-        if (expanded && row.canExpand) DiffPanel(diff, onRetry)
+        if (expanded && row.canExpand) DiffPanel(diff, row.path, onRetry)
     }
 }
 
@@ -1208,7 +1212,7 @@ private const val FIRST_LINES = 120
 private const val MORE_LINES = 200
 
 @Composable
-private fun DiffPanel(diff: DiffState?, onRetry: () -> Unit) {
+private fun DiffPanel(diff: DiffState?, fileName: String, onRetry: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
@@ -1234,17 +1238,18 @@ private fun DiffPanel(diff: DiffState?, onRetry: () -> Unit) {
                 Modifier.fillMaxWidth().padding(14.dp),
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
-            is DiffState.Ready -> DiffLines(diff.diff, diff.status)
+            is DiffState.Ready -> DiffLines(diff.diff, diff.status, fileName)
         }
     }
 }
 
 @Composable
-private fun DiffLines(diff: LineDiffResult, status: ChangeStatus) {
+private fun DiffLines(diff: LineDiffResult, status: ChangeStatus, fileName: String) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalBase.current.luminance() < 0.5f
     val addInk = if (dark) lerp(NewColor, Color.White, 0.35f) else lerp(NewColor, Color.Black, 0.25f)
     val delInk = if (dark) lerp(DeleteColor, Color.White, 0.35f) else lerp(DeleteColor, Color.Black, 0.15f)
+    val code = com.gitplay.app.ui.code.rememberCodeColors()
     if (!diff.changed) {
         Text(
             "The text is the same. Only line endings or the file’s mode differ.",
@@ -1283,9 +1288,21 @@ private fun DiffLines(diff: LineDiffResult, status: ChangeStatus) {
             }
         }
         HorizontalDivider(color = scheme.onSurface.copy(alpha = 0.08f))
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+        val visible = lines.take(shown)
+        val coloured = remember(visible, fileName, code) {
+            com.gitplay.app.ui.code.highlightEachLine(
+                visible.filter { it.kind != DiffKind.GAP }.map { it.text },
+                com.gitplay.app.ui.code.CodeLangs.of(fileName), code,
+            )
+        }
+        val hScroll = rememberScrollState()
+        Box(Modifier.background(code.bg).horizontalScroll(hScroll)) {
             Column(Modifier.width(IntrinsicSize.Max)) {
-                lines.take(shown).forEach { line -> DiffRow(line, dark, addInk, delInk) }
+                var next = 0
+                visible.forEach { line ->
+                    val text = if (line.kind == DiffKind.GAP) null else coloured[next++]
+                    DiffRow(line, text, code, hScroll)
+                }
             }
         }
         if (lines.size > shown) {
@@ -1300,29 +1317,30 @@ private fun DiffLines(diff: LineDiffResult, status: ChangeStatus) {
 }
 
 @Composable
-private fun DiffRow(line: DiffLine, dark: Boolean, addInk: Color, delInk: Color) {
-    val scheme = MaterialTheme.colorScheme
-    val mono = TextStyle(fontFamily = MonoFont, fontSize = 11.5.sp, lineHeight = 17.sp)
+private fun DiffRow(line: DiffLine, text: androidx.compose.ui.text.AnnotatedString?, code: com.gitplay.app.ui.code.CodeColors, scroll: androidx.compose.foundation.ScrollState) {
+    val style = remember(code) { com.gitplay.app.ui.code.codeTextStyle(12f, code.text) }
     if (line.kind == DiffKind.GAP) {
         Text(
-            "⋯  ${line.folded} unchanged lines",
-            style = mono.copy(fontSize = 11.sp),
-            color = scheme.primary,
-            modifier = Modifier.fillMaxWidth().background(scheme.primary.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 3.dp),
+            "\u22EF  ${line.folded} unchanged lines",
+            style = style.copy(color = code.hunkInk, fontSize = 11.sp),
+            modifier = Modifier.fillMaxWidth().background(code.hunkBg).padding(horizontal = 10.dp, vertical = 3.dp),
         )
         return
     }
-    val (bg, signColor, sign) = when (line.kind) {
-        DiffKind.ADD -> Triple(NewColor.copy(alpha = if (dark) 0.24f else 0.17f), addInk, "+")
-        DiffKind.DEL -> Triple(DeleteColor.copy(alpha = if (dark) 0.24f else 0.15f), delInk, "−")
-        else -> Triple(Color.Transparent, scheme.onSurfaceVariant, " ")
+    val (bg, gutterBg, ink, sign) = when (line.kind) {
+        DiffKind.ADD -> listOf(code.addBg, code.addGutter, code.addInk, "+")
+        DiffKind.DEL -> listOf(code.delBg, code.delGutter, code.delInk, "\u2212")
+        else -> listOf(Color.Transparent, Color.Transparent, code.lineNumber, " ")
     }
-    val gutter = scheme.onSurfaceVariant.copy(alpha = 0.7f)
-    Row(Modifier.fillMaxWidth().background(bg).padding(end = 10.dp), verticalAlignment = Alignment.Top) {
-        Text(if (line.oldNo > 0) "${line.oldNo}" else "", Modifier.width(34.dp).padding(end = 4.dp), style = mono.copy(fontSize = 10.5.sp), color = gutter, textAlign = TextAlign.End, softWrap = false)
-        Text(if (line.newNo > 0) "${line.newNo}" else "", Modifier.width(34.dp).padding(end = 4.dp), style = mono.copy(fontSize = 10.5.sp), color = gutter, textAlign = TextAlign.End, softWrap = false)
-        Text(sign, Modifier.width(14.dp), style = mono, color = signColor, fontWeight = FontWeight.Bold, softWrap = false)
-        Text(line.text.ifEmpty { " " }, style = mono, color = scheme.onSurface, softWrap = false)
+    val solidGutter = (gutterBg as Color).compositeOver(code.gutter)
+    val numberStyle = style.copy(color = code.lineNumber, fontSize = 10.5.sp, textAlign = TextAlign.End)
+    Row(Modifier.fillMaxWidth().background(bg as Color)) {
+        Row(Modifier.offset { IntOffset(scroll.value, 0) }.zIndex(1f).background(solidGutter)) {
+            Text(if (line.oldNo > 0) "${line.oldNo}" else "", Modifier.width(38.dp).padding(end = 6.dp), style = numberStyle, softWrap = false)
+            Text(if (line.newNo > 0) "${line.newNo}" else "", Modifier.width(38.dp).padding(end = 6.dp), style = numberStyle, softWrap = false)
+            Text(sign as String, Modifier.width(18.dp), style = style.copy(color = ink as Color, fontWeight = FontWeight.Bold), textAlign = TextAlign.Center, softWrap = false)
+        }
+        Text(text ?: androidx.compose.ui.text.AnnotatedString(line.text.ifEmpty { " " }), style = style, softWrap = false, modifier = Modifier.padding(start = 6.dp, end = 14.dp))
     }
 }
 

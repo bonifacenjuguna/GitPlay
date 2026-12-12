@@ -48,8 +48,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.gitplay.app.ui.code.CodeBlock
+import com.gitplay.app.ui.theme.MonoFont
 
 private sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
@@ -204,7 +207,7 @@ private fun AnnotatedString.Builder.appendInline(text: String, linkColor: Color,
                 )
             ) { appendInline(m.groupValues[1], linkColor, codeBg) }
             m.groups[3] != null -> nested(SpanStyle(fontWeight = FontWeight.Bold), 3)
-            m.groups[4] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) {
+            m.groups[4] != null -> withStyle(SpanStyle(fontFamily = MonoFont, fontSize = 0.9.em, background = codeBg)) {
                 append(" ${m.groupValues[4]} ")
             }
             m.groups[5] != null -> nested(SpanStyle(fontStyle = FontStyle.Italic), 5)
@@ -317,7 +320,7 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier, rawBase: Strin
                         modifier = Modifier.padding(start = 10.dp),
                     )
                 }
-                is MdBlock.Code -> CodeBlock(block.text, block.lang, codeBg)
+                is MdBlock.Code -> CodeBlock(code = block.text, language = block.lang, fontSize = 12f, collapseAfter = 40)
                 is MdBlock.Image -> {
                     val url = resolveImageUrl(block.url, rawBase)
                     if (url != null && !shouldSkipImage(url)) {
@@ -335,42 +338,6 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier, rawBase: Strin
             }
         }
     }
-    }
-}
-
-@Composable
-private fun CodeBlock(text: String, lang: String, background: Color) {
-    val context = LocalContext.current
-    Surface(color = background, shape = MaterialTheme.shapes.medium) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    lang.ifBlank { "code" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                IconButton(onClick = { copyText(context, "Code", text) }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        painterResource(Ic.Copy), "Copy code", Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Text(
-                text,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                softWrap = false,
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-            )
-        }
     }
 }
 

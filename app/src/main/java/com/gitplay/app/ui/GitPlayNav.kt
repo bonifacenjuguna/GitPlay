@@ -244,6 +244,9 @@ fun GitPlayRoot(container: AppContainer) {
     val me = (mainVm.user.collectAsStateWithLifecycle().value as? UiState.Success)?.data?.login
 
     LaunchedEffect(loggedIn) {
+        // A finished sign-in must not leave the sign-in screen in its "waiting for browser" state: the next time it
+        // opens (Add another account) it has to wait for a tap instead of starting by itself.
+        if (loggedIn) authVm.cancel()
         val route = nav.currentDestination?.route
         if (loggedIn && (route == LOGIN || route == WELCOME)) {
             nav.navigate(HOME) { popUpTo(nav.graph.id) { inclusive = true } }

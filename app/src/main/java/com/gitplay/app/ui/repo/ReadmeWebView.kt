@@ -23,6 +23,7 @@ import com.gitplay.app.GitPlayApp
 import com.gitplay.app.ui.components.copyText
 import okhttp3.Request
 
+private val langAttr = Regex("\\blang=\"([^\"]*)\"")
 private val preRegex = Regex("""<pre\b[^>]*>(.*?)</pre>""", RegexOption.DOT_MATCHES_ALL)
 
 private fun Color.css() = "#%06X".format(toArgb() and 0xFFFFFF)
@@ -91,12 +92,16 @@ private fun ReadmeHtml(html: String, owner: String, repo: String, ref: String) {
     }
     val currentCodes = rememberUpdatedState(codes)
 
-    val page = remember(html, colors, blob) {
+    val ed = com.gitplay.app.ui.code.rememberCodeColors()
+    val page = remember(html, colors, blob, ed) {
         var index = 0
         // Images must point at raw files, and in-page anchors open the same section on GitHub.
         val body = html
             // Scripts are off, so each Copy button is a link the app handles itself.
-            .replace(preRegex) { m -> """<div class="cb"><a class="copy" href="gitplay-copy:${index++}">Copy</a>${m.value}</div>""" }
+            .replace(preRegex) { m ->
+                val lang = langAttr.find(m.value.substringBefore('>'))?.groupValues?.get(1).orEmpty().ifBlank { "code" }
+                """<div class="cb"><div class="cbh"><span>${lang.replace("<", "").replace("&", "")}</span><a class="copy" href="gitplay-copy:${index++}">Copy</a></div>${m.value}</div>"""
+            }
             .replace(Regex("""(<(?:img|source)\b[^>]*?\b(?:src|srcset)=")([^"]+)(")""")) { m ->
                 val url = m.groupValues[2]
                 val fixed = when {
@@ -113,14 +118,17 @@ private fun ReadmeHtml(html: String, owner: String, repo: String, ref: String) {
             .replace("href=\"#", "href=\"${blob}README.md#")
         val line = if (dark) "#3d444d" else "#d1d9e0"
         val soft = if (dark) "rgba(255,255,255,.07)" else "rgba(0,0,0,.05)"
+        val edBg = ed.bg.css(); val edText = ed.text.css(); val edChrome = ed.chrome.css(); val edBorder = ed.border.css(); val edMuted = ed.muted.css()
+        val syn = { t: com.gitplay.app.ui.code.Tok -> ed.style(t).color.css() }
         """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
         body{margin:0;padding:12px 16px;background:transparent;color:${colors.onSurface.css()};font:15px/1.6 sans-serif;overflow-wrap:break-word}
         a{color:${colors.primary.css()};text-decoration:none}
         h1,h2,h3,h4{line-height:1.25;margin:24px 0 12px}h1,h2{padding-bottom:.3em;border-bottom:1px solid $line}
         h1{font-size:1.7em}h2{font-size:1.4em}
         img{max-width:100%;height:auto}
+        code,pre{font-family:"JetBrains Mono",ui-monospace,"Roboto Mono",Menlo,monospace}
         code{background:$soft;border-radius:6px;padding:.15em .35em;font-size:85%}
-        pre{background:$soft;border-radius:12px;padding:14px;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0}
+        pre{background:$edBg;color:$edText;margin:0;padding:12px 14px;overflow-x:auto;line-height:1.6;font-size:12.5px;tab-size:4}pre code{background:none;padding:0;font-size:inherit}
         table{display:block;overflow-x:auto;border-collapse:collapse}td,th{border:1px solid $line;padding:6px 12px}
         blockquote{margin:0 0 16px;padding:0 1em;opacity:.75;border-left:4px solid $line}
         hr{border:0;border-top:2px solid $line;margin:24px 0}ul,ol{padding-left:1.6em}
@@ -128,9 +136,12 @@ private fun ReadmeHtml(html: String, owner: String, repo: String, ref: String) {
         .markdown-alert{border-left:4px solid var(--a);background:color-mix(in srgb,var(--a) 9%,transparent);border-radius:0 12px 12px 0;padding:2px 14px;margin-bottom:16px}
         .markdown-alert-title{font-weight:700;color:var(--a)}.markdown-alert svg{display:none}
         .markdown-alert{--a:#0969da}.markdown-alert-tip{--a:#1a7f37}.markdown-alert-important{--a:#8250df}.markdown-alert-warning{--a:#9a6700}.markdown-alert-caution{--a:#cf222e}
-        .cb{position:relative;margin:0 0 16px}.cb pre{margin:0;padding-top:40px}
-        .copy{position:absolute;top:8px;right:8px;font-size:12px;font-weight:600;padding:3px 12px;border:1px solid $line;border-radius:20px}
-        .pl-c{opacity:.6}.pl-k{color:#cf222e}.pl-s,.pl-pds{color:${if (dark) "#a5d6ff" else "#0a3069"}}.pl-c1{color:${if (dark) "#79c0ff" else "#0550ae"}}.pl-en{color:#8250df}
+        .cb{margin:0 0 16px;border:1px solid $edBorder;border-radius:12px;overflow:hidden;background:$edBg}
+        .cbh{display:flex;justify-content:space-between;align-items:center;background:$edChrome;border-bottom:1px solid $edBorder;padding:0 6px 0 14px;height:38px;font:12px "JetBrains Mono",monospace;color:$edMuted}
+        .copy{font:600 12px sans-serif;padding:4px 12px;border:1px solid $edBorder;border-radius:20px;color:${colors.primary.css()}}
+        .pl-c{color:${syn(com.gitplay.app.ui.code.Tok.COMMENT)};font-style:italic}.pl-k{color:${syn(com.gitplay.app.ui.code.Tok.KEYWORD)}}.pl-s,.pl-pds,.pl-s1,.pl-sr{color:${syn(com.gitplay.app.ui.code.Tok.STRING)}}
+        .pl-c1,.pl-mi,.pl-mh{color:${syn(com.gitplay.app.ui.code.Tok.NUMBER)}}.pl-en,.pl-e{color:${syn(com.gitplay.app.ui.code.Tok.FUNCTION)}}.pl-ent{color:${syn(com.gitplay.app.ui.code.Tok.TAG)}}.pl-v,.pl-smi{color:${syn(com.gitplay.app.ui.code.Tok.VARIABLE)}}
+        .pl-mi1{background:${if (dark) "#9ECE6A22" else "#1A7F3722"}}.pl-md{background:${if (dark) "#F7768E22" else "#CF222E1A"}}
         .task-list-item{list-style:none}
         </style></head><body>$body</body></html>"""
     }

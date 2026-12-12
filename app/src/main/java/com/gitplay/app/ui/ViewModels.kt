@@ -14,6 +14,8 @@ import com.gitplay.app.data.model.GhRateLimit
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.safeCall
+import com.gitplay.app.data.AccessDiagnosis
+import com.gitplay.app.data.AccessSnapshot
 import com.gitplay.app.data.toUserMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,6 +90,21 @@ data class WorkCounts(val assigned: Int? = null, val pulls: Int? = null, val rev
  * What the GitHub App can actually reach. A GitHub App token only sees repositories where the app is installed,
  * so a missing installation (or one limited to "selected repositories") is why repositories can be missing.
  */
+/** A permission the GitHub App should have on an account but doesn't (or only partly has). */
+data class MissingPermission(
+    val account: String,
+    /** GitHub's key, e.g. "contents". */
+    val key: String,
+    /** "read" or "write". */
+    val needed: String,
+    /** What the app has now, or null when it has none. */
+    val have: String?,
+    /** What stops working without it. */
+    val unlocks: String,
+) {
+    val label: String get() = "${AccessDiagnosis.permissionName(key)} (${AccessDiagnosis.levelName(needed)})"
+}
+
 data class AccessStatus(
     val checked: Boolean = false,
     /** The app is not installed anywhere yet. */
@@ -98,19 +115,48 @@ data class AccessStatus(
     val limitedAccounts: List<String> = emptyList(),
     /** Organizations the user belongs to that don't have the app installed. */
     val missingOrgs: List<String> = emptyList(),
+    /** Permissions the app hasn't been granted on accounts where it is installed. */
+    val missingPermissions: List<MissingPermission> = emptyList(),
 ) {
+    /** Repositories can't be seen (not installed / only some shared). */
+    val repoIssue: Boolean get() = none || personalMissing || limitedAccounts.isNotEmpty() || missingOrgs.isNotEmpty()
+
+    /** Features can't work because a permission is missing. */
+    val permissionIssue: Boolean get() = missingPermissions.isNotEmpty()
+
     val needsAttention: Boolean
-        get() = checked && (none || personalMissing || limitedAccounts.isNotEmpty() || missingOrgs.isNotEmpty())
+        get() = checked && (repoIssue || permissionIssue)
 }
+
+/** Every repository permission GitPlay's features lean on, with what stops working without it. */
+private val WANTED_PERMISSIONS = listOf(
+    Triple("metadata", "read", "see repositories"),
+    Triple("contents", "write", "edit files, branches and releases"),
+    Triple("pull_requests", "write", "create, review and merge pull requests"),
+    Triple("issues", "write", "create issues and comment"),
+    Triple("actions", "write", "re-run and cancel workflow runs"),
+    Triple("workflows", "write", "edit workflow files"),
+    Triple("administration", "write", "change repository settings"),
+)
 
 internal fun accessOf(installs: List<GhInstallation>, orgs: List<GhUser>, me: String?): AccessStatus {
     val installed = installs.mapNotNull { it.account?.login?.lowercase() }.toSet()
+    val missing = mutableListOf<MissingPermission>()
+    for (inst in installs) {
+        val login = inst.account?.login ?: continue
+        if (inst.permissions.isEmpty()) continue // GitHub didn't list them: can't tell, so don't guess
+        for ((key, level, unlocks) in WANTED_PERMISSIONS) {
+            val have = inst.permissions[key]
+            if (AccessDiagnosis.rank(have) < AccessDiagnosis.rank(level)) missing += MissingPermission(login, key, level, have, unlocks)
+        }
+    }
     return AccessStatus(
         checked = true,
         none = installs.isEmpty(),
         personalMissing = installs.isNotEmpty() && me != null && me.lowercase() !in installed,
         limitedAccounts = installs.filter { it.repositorySelection == "selected" }.mapNotNull { it.account?.login },
         missingOrgs = orgs.map { it.login }.filter { it.lowercase() !in installed },
+        missingPermissions = missing,
     )
 }
 
@@ -168,6 +214,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         _library.value = LibraryFilters()
         _counts.value = WorkCounts()
         _access.value = AccessStatus()
+        AccessSnapshot.installs = null
         viewModelScope.launch(Dispatchers.IO) { container.clearCache() }
     }
 
@@ -265,6 +312,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 onFailure = { e -> _repos.update { it.copy(loading = false, refreshing = false, error = e.toUserMessage()) } },
             )
             installsCall.await().getOrNull()?.let { installs ->
+                AccessSnapshot.installs = installs // lets errors elsewhere say "repo not shared" vs "permission missing"
                 val me = (_user.value as? UiState.Success)?.data?.login
                 val status = accessOf(installs, orgsCall.await().getOrNull().orEmpty(), me)
                 _access.value = status

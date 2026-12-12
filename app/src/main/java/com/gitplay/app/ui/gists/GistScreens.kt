@@ -81,6 +81,8 @@ import com.gitplay.app.ui.components.shareText
 import com.gitplay.app.ui.edit.DiscardDialog
 import com.gitplay.app.ui.edit.ErrorNote
 import com.gitplay.app.ui.edit.SwitchRow
+import com.gitplay.app.ui.code.CodeBlock
+import com.gitplay.app.ui.code.CodeEditorField
 import com.gitplay.app.ui.theme.MonoFont
 
 // ---------- List ----------
@@ -167,28 +169,24 @@ fun GistScreen(vm: GistViewModel, actions: Actions) {
                 }
                 if (!g.description.isNullOrBlank()) Text(g.description, style = MaterialTheme.typography.bodyLarge)
                 g.files.values.forEach { file ->
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                FileTypeIcon(file.filename, isDir = false, size = 20.dp)
-                                Spacer(Modifier.size(10.dp))
-                                Text(file.filename, style = MaterialTheme.typography.titleSmall, fontFamily = MonoFont, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                TextButton(onClick = { copyText(context, file.filename, file.content.orEmpty()) }) { Text("Copy") }
-                            }
-                            val content = file.content.orEmpty()
-                            if (file.filename.substringAfterLast('.', "").lowercase() in setOf("md", "markdown")) {
+                    val content = file.content.orEmpty()
+                    if (file.filename.substringAfterLast('.', "").lowercase() in setOf("md", "markdown")) {
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    FileTypeIcon(file.filename, isDir = false, size = 20.dp)
+                                    Spacer(Modifier.size(10.dp))
+                                    Text(file.filename, style = MaterialTheme.typography.titleSmall, fontFamily = MonoFont, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    TextButton(onClick = { copyText(context, file.filename, content) }) { Text("Copy") }
+                                }
                                 MarkdownText(content, Modifier.padding(14.dp))
-                            } else {
-                                Text(
-                                    content,
-                                    style = TextStyle(fontFamily = MonoFont, fontSize = 12.sp, lineHeight = 17.sp),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(14.dp),
-                                )
+                                if (file.truncated) TextButton(onClick = { uriHandler.openUri(g.htmlUrl) }) { Text("Large file, open the full gist on GitHub") }
                             }
-                            if (file.truncated) {
-                                TextButton(onClick = { uriHandler.openUri(g.htmlUrl) }) { Text("Large file, open the full gist on GitHub") }
-                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            CodeBlock(code = content, fileName = file.filename, collapseAfter = 60)
+                            if (file.truncated) TextButton(onClick = { uriHandler.openUri(g.htmlUrl) }) { Text("Large file, open the full gist on GitHub") }
                         }
                     }
                 }
@@ -255,10 +253,12 @@ fun GistEditorScreen(vm: GistEditorViewModel, actions: Actions) {
                                     IconButton(onClick = { vm.removeFile(file.key) }) { Icon(Icons.Default.Close, "Remove file") }
                                 }
                             }
-                            OutlinedTextField(
-                                file.content, { vm.setContent(file.key, it) }, label = { Text("Contents") },
-                                textStyle = TextStyle(fontFamily = MonoFont, fontSize = 13.sp, lineHeight = 19.sp),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                            CodeEditorField(
+                                value = file.content,
+                                onValueChange = { vm.setContent(file.key, it) },
+                                fileName = file.filename,
+                                minLines = 8,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }

@@ -32,6 +32,7 @@ class GitPlayApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         RunNotifier.ensureChannels(this)
+        com.gitplay.app.ui.downloads.Downloads.ensureChannel(this)
         RunWatcher.sync(this) // picks the watching back up after a reboot or an app update
     }
 }

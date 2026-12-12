@@ -61,7 +61,7 @@ import com.gitplay.app.ui.components.LoadingState
 import com.gitplay.app.ui.components.MarkdownText
 import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.formatSize
-import com.gitplay.app.ui.theme.MonoFont
+import com.gitplay.app.ui.code.CodeEditorField
 
 /** Create a new text file, or edit / rename an existing one, and commit it. */
 @Composable
@@ -123,13 +123,12 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions) {
                 if (preview && isMarkdown) {
                     MarkdownText(form.text, Modifier.fillMaxWidth().heightIn(min = 240.dp))
                 } else {
-                    OutlinedTextField(
+                    CodeEditorField(
                         value = form.text,
                         onValueChange = vm::setText,
-                        label = { Text("Contents") },
-                        textStyle = TextStyle(fontFamily = MonoFont, fontSize = 13.sp, lineHeight = 19.sp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                        fileName = form.path,
+                        minLines = 16,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 CommitOptions(
