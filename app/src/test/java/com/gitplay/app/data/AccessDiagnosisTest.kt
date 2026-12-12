@@ -12,7 +12,7 @@ class AccessDiagnosisTest {
         GhInstallation(id = 1, account = GhOwner(login), repositorySelection = selection, permissions = perms.toMap())
 
     private fun explain(code: Int, path: String, installs: List<GhInstallation>?, headers: Map<String, String> = emptyMap()) =
-        AccessDiagnosis.explain(code, path, null, { headers[it.lowercase()] }, installs)
+        AccessDiagnosis.explain(code, path, null, installs) { headers[it.lowercase()] }
 
     @Test fun notInstalledIsAboutRepositories() {
         val d = explain(404, "/repos/octo/hello", listOf(install("me")))!!

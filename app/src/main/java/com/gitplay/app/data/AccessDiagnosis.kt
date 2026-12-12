@@ -97,8 +97,8 @@ object AccessDiagnosis {
         code: Int,
         path: String,
         detail: String?,
-        header: (String) -> String?,
         installs: List<GhInstallation>? = AccessSnapshot.installs,
+        header: (String) -> String?,
     ): Denial? {
         if (code == 401) return Denial(DenialKind.SESSION, "Your session expired. Sign in again.")
         if (code != 403 && code != 404) return null
