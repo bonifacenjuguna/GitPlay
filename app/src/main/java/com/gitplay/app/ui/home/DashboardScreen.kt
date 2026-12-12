@@ -232,7 +232,12 @@ fun DashboardScreen(
                     }
 
                     // Your repositories, most recently active first
-                    val active = repoState.repos.sortedByDescending { it.lastActivity ?: "" }.take(3)
+                    // Continue is what you opened; this is what changed. Anything already shown above is left out,
+                    // so the two lists never repeat each other.
+                    val opened = recents.take(CAROUSEL_MAX).map { it.lowercase() }.toSet()
+                    val active = repoState.repos
+                        .filter { it.fullName.lowercase() !in opened }
+                        .sortedByDescending { it.lastActivity ?: "" }.take(3)
                     if (active.isNotEmpty()) {
                         item { SectionHeader("Recently active", action = { SeeAll(onOpenRepos, "All repos") }) }
                         items(active, key = { "active-${it.id}" }) { repo ->
@@ -242,20 +247,8 @@ fun DashboardScreen(
                         }
                     }
 
-                    // Insights
-                    if (repoState.repos.isNotEmpty()) {
-                        item { SectionHeader("Your code") }
-                        item {
-                            val repos = repoState.repos
-                            val languages = remember(repos) {
-                                repos.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
-                            }
-                            CodeCard(
-                                languages, repos.size, repos.sumOf { it.stars },
-                                repos.sumOf { it.forks }, user?.followers ?: 0,
-                            )
-                        }
-                    } else if (!repoState.loading && repoState.error == null) {
+                    // Language mix and totals live in Statistics now.
+                    if (repoState.repos.isEmpty() && !repoState.loading && repoState.error == null) {
                         item { EmptyRepositories() }
                     }
                 }

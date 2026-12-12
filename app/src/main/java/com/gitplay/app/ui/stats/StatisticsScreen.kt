@@ -138,7 +138,9 @@ private val RANGES = listOf(7, 14, 30)
 // ---------- Screen ----------
 
 @Composable
-fun StatisticsScreen(vm: StatsViewModel, actions: Actions) {
+fun StatisticsScreen(vm: StatsViewModel, actions: Actions, main: com.gitplay.app.ui.MainViewModel) {
+    val myRepos by main.repos.collectAsStateWithLifecycle()
+    val me = (main.user.collectAsStateWithLifecycle().value as? UiState.Success)?.data
     val snap by vm.snapshot.collectAsStateWithLifecycle()
     val rate by vm.rate.collectAsStateWithLifecycle()
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
@@ -166,6 +168,16 @@ fun StatisticsScreen(vm: StatsViewModel, actions: Actions) {
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Your repositories: language mix and totals (moved here from Home).
+            if (myRepos.repos.isNotEmpty()) {
+                Group("Your code", "From your repositories")
+                val repos = myRepos.repos
+                val languages = remember(repos) {
+                    repos.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
+                }
+                com.gitplay.app.ui.home.CodeCard(languages, repos.size, repos.sumOf { it.stars }, repos.sumOf { it.forks }, me?.followers ?: 0)
+            }
+
             // Range switch drives the "You" half of the screen.
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
                 RANGES.forEachIndexed { i, d ->

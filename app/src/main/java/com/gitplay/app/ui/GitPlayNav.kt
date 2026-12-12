@@ -373,7 +373,7 @@ fun GitPlayRoot(container: AppContainer) {
 
         page(STATS) {
             val vm: StatsViewModel = viewModel(factory = viewModelFactory { initializer { StatsViewModel(container) } })
-            StatisticsScreen(vm = vm, actions = actions)
+            StatisticsScreen(vm = vm, actions = actions, main = mainVm)
         }
 
         page(INBOX) {

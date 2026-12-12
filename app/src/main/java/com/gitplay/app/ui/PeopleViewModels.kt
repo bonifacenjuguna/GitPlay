@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Profile of any user or organization (including the signed-in user). */
@@ -27,6 +28,9 @@ class UserViewModel(
     val user: StateFlow<UiState<GhUser>> = _user.asStateFlow()
     private val _following = MutableStateFlow<Boolean?>(null)
     val following: StateFlow<Boolean?> = _following.asStateFlow()
+    private val _followerDelta = MutableStateFlow(0)
+    /** +1 / -1 while you follow or unfollow, so the count moves at once instead of waiting for GitHub. */
+    val followerDelta: StateFlow<Int> = _followerDelta.asStateFlow()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -55,9 +59,11 @@ class UserViewModel(
     fun toggleFollow() {
         val current = _following.value ?: return
         _following.value = !current
+        _followerDelta.update { it + if (current) -1 else 1 }
         viewModelScope.launch {
             safeCall { gitHub.setFollowing(login, !current) }.onFailure {
                 _following.value = current
+                _followerDelta.update { it + if (current) 1 else -1 }
                 _messages.tryEmit("Couldn’t update follow. ${it.toUserMessage()}")
             }
         }

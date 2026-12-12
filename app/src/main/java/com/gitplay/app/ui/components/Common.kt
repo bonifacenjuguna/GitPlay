@@ -77,11 +77,12 @@ fun BackTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    onSubtitleClick: (() -> Unit)? = null,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     TopAppBar(
         modifier = modifier,
-        title = { TitleBlock(title, subtitle) },
+        title = { if (onSubtitleClick != null) Box(Modifier.clickable(onClick = onSubtitleClick)) { TitleBlock(title, subtitle) } else TitleBlock(title, subtitle) },
         navigationIcon = {
             GlassCapsule { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
         },

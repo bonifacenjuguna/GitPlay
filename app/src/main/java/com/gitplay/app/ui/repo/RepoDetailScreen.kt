@@ -2,6 +2,12 @@
 
 package com.gitplay.app.ui.repo
 
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -92,6 +98,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
             BackTopBar(
                 title = vm.name,
                 subtitle = vm.owner,
+                onSubtitleClick = { actions.user(vm.owner) },
                 onBack = actions.back,
                 actions = {
                     IconButton(onClick = { actions.find(vm.owner, vm.name, ref) }) { Icon(Icons.Default.Search, "Find in repository") }
@@ -309,10 +316,12 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
 
     Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The owner's picture opens the owner's profile; the picture itself can be viewed and saved from there.
             Avatar(
                 repo.owner.avatarUrl, 48.dp,
-                onViewProfile = { actions.user(repo.owner.login) },
+                Modifier.clickable { actions.user(repo.owner.login) },
                 shape = MaterialTheme.shapes.medium,
+                openable = false,
             )
             Column(Modifier.weight(1f)) {
                 Text(repo.fullName, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -353,14 +362,13 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 Text("Find")
             }
         }
-        StatStrip(
+        IconStatStrip(
             listOf(
-                compactCount(repo.stars + starDelta) to "Stars",
-                compactCount(repo.forks) to "Forks",
-                compactCount(repo.openIssues) to "Open issues",
-                compactCount(repo.watchers) to "Watching",
+                Triple(rememberVectorPainter(Icons.Default.Star), compactCount(repo.stars + starDelta), "Stars"),
+                Triple(painterResource(Ic.Fork), compactCount(repo.forks), "Forks"),
+                Triple(painterResource(Ic.Issue), compactCount(repo.openIssues), "Open issues"),
+                Triple(painterResource(Ic.Eye), compactCount(repo.watchers), "Watching"),
             ),
-            compact = true,
         )
         (languages as? UiState.Success)?.data?.takeIf { it.isNotEmpty() }?.let { LanguageBar(it.toList()) }
 
@@ -604,6 +612,29 @@ private fun NewIssueSheet(creating: Boolean, onDismiss: () -> Unit, onCreate: (S
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (creating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Create issue")
+            }
+        }
+    }
+}
+
+/** Four numbers, each with an icon instead of a word, so nothing is ever cut off. Long-press or TalkBack reads the name. */
+@Composable
+private fun IconStatStrip(items: List<Triple<androidx.compose.ui.graphics.painter.Painter, String, String>>) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().liquidGlass(shape, 18.dp, rememberAmbient(), depth = 12.dp).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEachIndexed { i, (icon, value, label) ->
+            if (i > 0) Box(Modifier.width(1.dp).height(18.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)))
+            Row(
+                Modifier.weight(1f).heightIn(min = 40.dp).semantics(mergeDescendants = true) { contentDescription = "$value $label" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(5.dp))
+                Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
         }
     }

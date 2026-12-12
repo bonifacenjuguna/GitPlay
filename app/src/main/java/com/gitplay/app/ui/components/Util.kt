@@ -60,6 +60,8 @@ object Ic {
     val Bookmark = R.drawable.ic_bookmark
     val BookmarkOutline = R.drawable.ic_bookmark_outline
     val Logout = R.drawable.ic_logout
+    val Branch = R.drawable.ic_branch
+    val Upload = R.drawable.ic_upload
 }
 
 fun relativeTime(iso: String?): String {

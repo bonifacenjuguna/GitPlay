@@ -184,6 +184,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun refresh() = load(refresh = true)
 
+    // ----- Quick create (drawer → Create) -----
+    // The drawer can start an issue or a branch in any repository without opening it first.
+
+    /** Branch names of [repo], default branch first. Empty when GitHub can't be reached. */
+    suspend fun quickBranches(repo: GhRepo): List<String> {
+        val names = safeCall { gitHub.branches(repo.owner.login, repo.name) }.getOrDefault(emptyList()).map { it.name }
+        return (listOf(repo.defaultBranch) + names).distinct()
+    }
+
+    /** Opens an issue; returns its number, or the message to show. */
+    suspend fun quickCreateIssue(repo: GhRepo, title: String, body: String): Result<Int> =
+        safeCall { gitHub.createIssue(repo.owner.login, repo.name, title.trim(), body.trim()).number }
+
+    suspend fun quickCreateBranch(repo: GhRepo, newName: String, from: String): Result<Unit> =
+        safeCall { gitHub.createBranch(repo.owner.login, repo.name, newName.trim(), from); Unit }
+
     /**
      * Auto refresh for Home. Re-asks only the three counters (issues, pull requests, reviews) every time.
      * The repository list is bigger, so it is re-fetched at most once a minute, unless [reposNow] is set
@@ -331,13 +347,16 @@ class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPref
     private val _state = MutableStateFlow(ExploreState())
     val state: StateFlow<ExploreState> = _state.asStateFlow()
     private var job: Job? = null
+    private var mix = 0
 
     val repos = Pager<GhRepo>(viewModelScope) { page ->
         val s = _state.value
         val trending = s.query.isBlank()
-        val base = if (trending) "created:>${LocalDate.now().minusDays(s.period.days)}" else s.query.trim()
+        // Every other quiet refresh looks at what was pushed lately instead of the star count, so Trending keeps moving.
+        val fresh = trending && mix % 2 == 1
+        val base = if (trending) "created:>${LocalDate.now().minusDays(s.period.days)}" + (if (fresh) " stars:>20" else "") else s.query.trim()
         val q = if (s.language != null) "$base language:\"${s.language}\"" else base
-        val (items, total) = gitHub.searchRepos(q, if (trending) "stars" else s.sort.api, page)
+        val (items, total) = gitHub.searchRepos(q, if (trending) (if (fresh) "updated" else "stars") else s.sort.api, page)
         items to total
     }
 
@@ -397,6 +416,14 @@ class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPref
     }
 
     fun retry() = run(debounce = false)
+
+    /** Quiet refresh of Trending: no spinner, and the list is only swapped when something changed. */
+    fun autoRefresh() {
+        val s = _state.value
+        if (s.query.isNotBlank() || s.kind != ExploreKind.REPOS) return
+        mix++
+        repos.quietReload()
+    }
 
     private fun run(debounce: Boolean) {
         job?.cancel()

@@ -105,6 +105,8 @@ import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.ExploreViewModel
 import com.gitplay.app.ui.MainViewModel
+import com.gitplay.app.ui.WorkKind
+import com.gitplay.app.ui.WorkRole
 import com.gitplay.app.ui.WorkViewModel
 import com.gitplay.app.ui.components.Avatar
 import com.gitplay.app.ui.components.FloatingNavBar
@@ -147,6 +149,15 @@ fun HomeShell(
     val seenAt by prefs.inboxSeenAt.collectAsStateWithLifecycle()
     val unread = remember(finishedRuns, seenAt) { finishedRuns.count { it.at > seenAt } }
     var accountSheet by remember { mutableStateOf(false) }
+    var createKind by remember { mutableStateOf<CreateKind?>(null) }
+    val reposState by main.repos.collectAsStateWithLifecycle()
+    val counts by main.counts.collectAsStateWithLifecycle()
+    // Work shortcuts switch tab, so unlike the other menu items they close the menu.
+    val openWork: (WorkKind, WorkRole) -> Unit = { kind, role ->
+        work.show(kind, role)
+        tabIndex = Tab.WORK.ordinal
+        scope.launch { drawer.close() }
+    }
 
 
     // Repository access lives on GitHub. Remember that we sent the user there so we reload when they come back.
@@ -173,6 +184,8 @@ fun HomeShell(
             Tab.EXPLORE -> Unit
         }
     }
+    // Explore quietly picks up new trending repositories now and then. Nothing on screen shows that it happened.
+    AutoRefresh(if (Tab.entries[tabIndex] == Tab.EXPLORE) 45 else 0, key = tabIndex) { explore.autoRefresh() }
     // Leave the drawer open when an item is chosen. The drawer's state survives navigation, so pressing back
     // from Starred / Organizations / Settings / a profile lands on the menu exactly as you left it.
     val fromMenu: (() -> Unit) -> Unit = { action -> action() }
@@ -213,12 +226,24 @@ fun HomeShell(
                         DrawerLabel("Create")
                         DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
                         DrawerItem("New gist", painterResource(Ic.Add)) { fromMenu(actions.newGist) }
+                        DrawerItem("New issue", painterResource(Ic.Issue)) { createKind = CreateKind.ISSUE }
+                        DrawerItem("New pull request", painterResource(Ic.Pull)) { createKind = CreateKind.PULL }
+                        DrawerItem("New branch", painterResource(Ic.Branch)) { createKind = CreateKind.BRANCH }
+                        DrawerItem("Upload files", painterResource(Ic.Upload)) { createKind = CreateKind.UPLOAD }
 
                         DrawerLabel("Activity")
                         DrawerItem(
                             "Notifications", painterResource(Ic.BellOutline),
                             badge = unread.takeIf { it > 0 }?.let { if (it > 9) "9+" else it.toString() }, highlight = true,
                         ) { fromMenu(actions.notifications) }
+                        DrawerItem(
+                            "Assigned to me", painterResource(Ic.Issue),
+                            badge = counts.assigned?.takeIf { it > 0 }?.toString(),
+                        ) { openWork(WorkKind.ISSUES, WorkRole.ASSIGNED) }
+                        DrawerItem(
+                            "Review requests", painterResource(Ic.Pull),
+                            badge = counts.reviews?.takeIf { it > 0 }?.toString(),
+                        ) { openWork(WorkKind.PULLS, WorkRole.REVIEW) }
                         DrawerItem("Downloads", painterResource(Ic.Download)) { fromMenu(actions.downloads) }
                         DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
                         Spacer(Modifier.height(8.dp))
@@ -292,6 +317,17 @@ fun HomeShell(
         }
     }
 
+    createKind?.let { kind ->
+        CreateFlowSheet(
+            kind = kind,
+            repos = reposState.repos,
+            loading = reposState.loading,
+            main = main,
+            actions = actions,
+            onDismiss = { createKind = null },
+        )
+    }
+
     if (accountSheet) {
         AccountSheet(
             accounts = accounts,
@@ -338,7 +374,8 @@ private fun DrawerHeader(user: GhUser?, others: List<Account>, onProfile: () -> 
             SwitchPill(others, onSwitch)
         }
         if (user != null) {
-            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onProfile)) {
+            // Padding sits inside the clip so the first and last letters are never cut at the edge.
+            Column(Modifier.offset(x = (-8).dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onProfile).padding(horizontal = 8.dp, vertical = 2.dp)) {
                 Text(
                     user.name ?: user.login,
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,

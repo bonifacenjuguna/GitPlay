@@ -97,6 +97,7 @@ fun UserScreen(
 ) {
     val userState by vm.user.collectAsStateWithLifecycle()
     val following by vm.following.collectAsStateWithLifecycle()
+    val followerDelta by vm.followerDelta.collectAsStateWithLifecycle()
     val repos by vm.repos.state.collectAsStateWithLifecycle()
     val followers by vm.followers.state.collectAsStateWithLifecycle()
     val followingList by vm.followingList.state.collectAsStateWithLifecycle()
@@ -216,7 +217,8 @@ fun UserScreen(
                         StatStrip(
                             buildList {
                                 add(compactCount(mine?.size ?: u.publicRepos) to "Repos")
-                                add(compactCount(u.followers) to "Followers")
+                                val followerCount = (u.followers + followerDelta).coerceAtLeast(0)
+                                add(compactCount(followerCount) to if (followerCount == 1) "Follower" else "Followers")
                                 if (!u.isOrg) add(compactCount(u.following) to "Following")
                             },
                             Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp),
