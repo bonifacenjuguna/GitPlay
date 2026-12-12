@@ -2,6 +2,8 @@ package com.gitplay.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.gitplay.app.data.CandidateFilter
+import com.gitplay.app.data.ProjectCandidate
 import com.gitplay.app.data.ProjectDetail
 import com.gitplay.app.data.ProjectField
 import com.gitplay.app.data.ProjectItem
@@ -12,6 +14,7 @@ import com.gitplay.app.data.ProjectsClient
 import com.gitplay.app.data.ProjectsOverview
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ---------- All projects ----------
 
@@ -155,6 +159,75 @@ class ProjectViewModel(private val client: ProjectsClient, val projectId: String
                         if (e is ProjectsAccessException) "Moving cards needs the “project” permission. Sign out and back in to grant it."
                         else "Couldn’t move the card. ${e.toUserMessage()}",
                     )
+                },
+            )
+        }
+    }
+
+    // ----- Adding and removing cards -----
+
+    private fun Throwable.writeMessage(): String =
+        if (this is ProjectsAccessException) "Changing a project needs the “project” permission. Sign out and back in to grant it."
+        else toUserMessage()
+
+    /** Issues and pull requests to pick from. Blank text lists what you have been working on. */
+    suspend fun candidates(text: String, filter: CandidateFilter): Result<List<ProjectCandidate>> =
+        safeCall { client.candidates(text, filter) }
+
+    /**
+     * Adds an existing issue or pull request, into [option] of [field] when given. The card shows on the board at once.
+     * The write is not cancelled if the sheet is closed while it runs.
+     */
+    suspend fun addExisting(c: ProjectCandidate, field: ProjectField?, option: ProjectOption?): Result<Unit> =
+        withContext(NonCancellable) {
+            safeCall { client.addExisting(projectId, c, field, option) }.fold(
+                onSuccess = { insert(it, option); Result.success(Unit) },
+                onFailure = { Result.failure(IllegalStateException(it.writeMessage())) },
+            )
+        }
+
+    /** Adds a quick draft card (a note that is not an issue). */
+    suspend fun addDraft(title: String, body: String, field: ProjectField?, option: ProjectOption?): Result<Unit> =
+        withContext(NonCancellable) {
+            safeCall { client.addDraft(projectId, title, body, field, option) }.fold(
+                onSuccess = { insert(it, option); Result.success(Unit) },
+                onFailure = { Result.failure(IllegalStateException(it.writeMessage())) },
+            )
+        }
+
+    private fun insert(item: ProjectItem, option: ProjectOption?) {
+        _state.update { ui ->
+            val d = ui.detail ?: return@update ui
+            // Adding something that is already there (say from another device) must not show it twice.
+            if (d.items.any { it.id == item.id }) ui
+            else ui.copy(detail = d.copy(items = d.items + item, total = d.total + 1))
+        }
+        if (option != null && item.values.isEmpty()) {
+            _messages.tryEmit("Added, but it couldn’t go to ${option.name}. Use ⋮ on the card to move it.")
+        }
+    }
+
+    /** Takes the card off the board at once, and puts it back where it was if GitHub says no. */
+    fun remove(item: ProjectItem) {
+        val index = _state.value.detail?.items?.indexOfFirst { it.id == item.id } ?: return
+        if (index < 0) return
+        _state.update { ui ->
+            val d = ui.detail ?: return@update ui
+            ui.copy(detail = d.copy(items = d.items.filter { it.id != item.id }, total = maxOf(d.total - 1, 0)))
+        }
+        viewModelScope.launch {
+            safeCall { client.removeItem(projectId, item.id) }.fold(
+                onSuccess = { _messages.tryEmit("Removed from the project") },
+                onFailure = { e ->
+                    _state.update { ui ->
+                        val d = ui.detail ?: return@update ui
+                        if (d.items.any { it.id == item.id }) ui
+                        else ui.copy(detail = d.copy(
+                            items = d.items.toMutableList().also { it.add(index.coerceAtMost(it.size), item) },
+                            total = d.total + 1,
+                        ))
+                    }
+                    _messages.tryEmit("Couldn’t remove the card. ${e.writeMessage()}")
                 },
             )
         }

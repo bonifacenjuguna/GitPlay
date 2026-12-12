@@ -767,6 +767,44 @@ class ThreadViewModel(
         }
     }
 
+    /**
+     * Marks the pull request ready for review, or turns it back into a draft when [draft] is true.
+     * The screen switches at once and goes back if GitHub refuses.
+     */
+    fun setDraft(draft: Boolean) {
+        if (_busy.value) return
+        val before = (_issue.value as? UiState.Success)?.data ?: return
+        val pullBefore = _pull.value
+        _busy.value = true
+        _issue.value = UiState.Success(before.copy(draft = draft))
+        _pull.value = pullBefore?.copy(draft = draft)
+        viewModelScope.launch {
+            val result = safeCall {
+                val id = pullBefore?.nodeId?.takeIf { it.isNotBlank() }
+                    ?: gitHub.pull(owner, name, number).nodeId?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("GitHub didn’t send this pull request’s id.")
+                gitHub.setPullDraft(id, draft)
+            }
+            result.fold(
+                onSuccess = {
+                    _messages.tryEmit(if (draft) "Converted to draft" else "Ready for review")
+                    // Merge status is worked out again by GitHub, so read it once more after a moment.
+                    delay(1500)
+                    loadPull()
+                    safeCall { gitHub.issue(owner, name, number) }.getOrNull()?.let { _issue.value = UiState.Success(it) }
+                },
+                onFailure = {
+                    _issue.value = UiState.Success(before)
+                    _pull.value = pullBefore
+                    _messages.tryEmit(
+                        (if (draft) "Couldn’t convert to draft. " else "Couldn’t mark it ready. ") + it.toUserMessage(),
+                    )
+                },
+            )
+            _busy.value = false
+        }
+    }
+
     fun review(event: String, body: String, onDone: () -> Unit) {
         launchWrite("Couldn’t submit the review.", { gitHub.submitReview(owner, name, number, event, body.trim()) }) {
             _reviews.value = _reviews.value + it

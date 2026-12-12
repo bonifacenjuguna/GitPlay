@@ -257,6 +257,8 @@ data class GhRef(
 
 @Serializable
 data class GhPull(
+    /** The GraphQL id. Draft state can only be changed through GraphQL. */
+    @SerialName("node_id") val nodeId: String? = null,
     val number: Int = 0,
     val title: String = "",
     val state: String = "open",

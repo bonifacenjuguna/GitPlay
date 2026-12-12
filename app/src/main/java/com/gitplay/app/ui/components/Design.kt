@@ -579,7 +579,7 @@ class ThreadStatus(val label: String, val color: Color, val icon: Int)
 
 fun GhIssue.status(): ThreadStatus = when {
     isPull && isMerged -> ThreadStatus("Merged", StatusColors.Merged, Ic.Pull)
-    isPull && draft && isOpen -> ThreadStatus("Draft", StatusColors.Draft, Ic.Pull)
+    isPull && draft && isOpen -> ThreadStatus("Draft", StatusColors.Draft, Ic.PullDraft)
     isPull && isOpen -> ThreadStatus("Open", StatusColors.Open, Ic.Pull)
     isPull -> ThreadStatus("Closed", StatusColors.Closed, Ic.Pull)
     isOpen -> ThreadStatus("Open", StatusColors.Open, Ic.Issue)

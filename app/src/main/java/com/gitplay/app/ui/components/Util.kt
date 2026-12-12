@@ -31,6 +31,8 @@ object Ic {
     val Issue = R.drawable.ic_issue
     val IssueClosed = R.drawable.ic_issue_closed
     val Pull = R.drawable.ic_pr
+    val PullReady = R.drawable.ic_pr_ready
+    val PullDraft = R.drawable.ic_pr_draft
     val StarOutline = R.drawable.ic_star_outline
     val Send = R.drawable.ic_send
     val Org = R.drawable.ic_org

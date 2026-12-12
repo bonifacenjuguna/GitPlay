@@ -1,6 +1,7 @@
 package com.gitplay.app.data
 
 import com.gitplay.app.data.model.GhLabel
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -92,6 +93,49 @@ data class ProjectDetail(
  * Which kind of sign-in the token came from. It decides what Projects can honestly tell you:
  * a GitHub App token ("ghu_") can never read personal projects whatever you grant; an OAuth token ("gho_") can, if it has "project".
  */
+/** An issue or pull request that can be put on a board. [contentId] is its GraphQL id, which GitHub needs to add it. */
+data class ProjectCandidate(
+    val contentId: String,
+    val kind: ItemKind,
+    val number: Int,
+    val title: String,
+    val repo: String,
+    val url: String,
+    val state: String,
+    val isDraftPull: Boolean,
+    val assignees: List<Pair<String, String>>,
+    val labels: List<GhLabel>,
+) {
+    /** The card this becomes once it is on the board. */
+    fun asItem(itemId: String = contentId, values: Map<String, String> = emptyMap()) = ProjectItem(
+        id = itemId, kind = kind, title = title, number = number, repo = repo, url = url, state = state,
+        isDraftPull = isDraftPull, body = null, assignees = assignees, labels = labels, values = values,
+    )
+}
+
+enum class CandidateFilter(val label: String, val qualifier: String?) {
+    ALL("All", null),
+    ISSUES("Issues", "is:issue"),
+    PULLS("Pull requests", "is:pr"),
+}
+
+private val STATE_QUALIFIER = Regex("""\b(is:(open|closed|merged)|state:)""", RegexOption.IGNORE_CASE)
+
+/**
+ * The GitHub search text for the "add a card" picker. With nothing typed it lists what you have been involved in;
+ * otherwise your words are passed straight through, so qualifiers such as repo:owner/name or label:bug just work.
+ * Open items only, unless you ask for another state yourself. Newest activity first.
+ */
+fun candidateQuery(text: String, login: String?, filter: CandidateFilter): String {
+    val typed = text.trim()
+    val terms = ArrayList<String>()
+    if (typed.isNotEmpty()) terms += typed else if (!login.isNullOrBlank()) terms += "involves:$login"
+    if (!STATE_QUALIFIER.containsMatchIn(typed)) terms += "is:open"
+    filter.qualifier?.let { terms += it }
+    terms += "sort:updated-desc"
+    return terms.joinToString(" ")
+}
+
 /** Who can own a new project: you, or one of your organizations. */
 data class ProjectOwner(val id: String, val login: String, val isOrg: Boolean)
 
@@ -315,6 +359,88 @@ class ProjectsClient(private val api: GitHubApi) {
         if (r.data?.obj("updateProjectV2ItemFieldValue") == null) throw r.failure()
     }
 
+    // ----- Add, and remove, cards -----
+
+    /** Issues and pull requests to choose from. Blank text means "what I have been working on". */
+    suspend fun candidates(text: String, filter: CandidateFilter): List<ProjectCandidate> {
+        val login = if (text.isBlank()) {
+            run(VIEWER).data?.obj("viewer")?.str("login")
+        } else null
+        val r = run(SEARCH, buildJsonObject { put("q", candidateQuery(text, login, filter)) })
+        val nodes = r.data?.obj("search")?.arr("nodes") ?: throw r.failure()
+        return nodes.mapNotNull { (it as? JsonObject)?.toCandidate() }
+    }
+
+    private fun JsonObject.toCandidate(): ProjectCandidate? {
+        val kind = when (str("__typename")) {
+            "Issue" -> ItemKind.ISSUE
+            "PullRequest" -> ItemKind.PULL
+            else -> return null
+        }
+        return ProjectCandidate(
+            contentId = str("id") ?: return null,
+            kind = kind,
+            number = int("number") ?: return null,
+            title = str("title").orEmpty().ifBlank { "Untitled" },
+            repo = obj("repository")?.str("nameWithOwner") ?: return null,
+            url = str("url").orEmpty(),
+            state = str("state").orEmpty(),
+            isDraftPull = bool("isDraft") == true,
+            assignees = obj("assignees")?.arr("nodes").orEmpty().mapNotNull {
+                val o = it as? JsonObject ?: return@mapNotNull null
+                (o.str("login") ?: return@mapNotNull null) to o.str("avatarUrl").orEmpty()
+            },
+            labels = obj("labels")?.arr("nodes").orEmpty().mapNotNull {
+                val o = it as? JsonObject ?: return@mapNotNull null
+                GhLabel(o.str("name").orEmpty(), o.str("color") ?: "8B8B9A")
+            },
+        )
+    }
+
+    /**
+     * Puts an existing issue or pull request on the board and, when [field] and [option] are given, in that column.
+     * Adding something that is already there is harmless: GitHub hands back the card it has.
+     * If only the column step fails the card is still returned, without a column value.
+     */
+    suspend fun addExisting(projectId: String, c: ProjectCandidate, field: ProjectField?, option: ProjectOption?): ProjectItem {
+        val r = run(ADD, buildJsonObject { put("p", projectId); put("c", c.contentId) })
+        val itemId = r.data?.obj("addProjectV2ItemById")?.obj("item")?.str("id") ?: throw r.failure()
+        return c.asItem(itemId, placeIn(projectId, itemId, field, option))
+    }
+
+    /** A quick note that is not an issue yet. Returns the new card. */
+    suspend fun addDraft(projectId: String, title: String, body: String, field: ProjectField?, option: ProjectOption?): ProjectItem {
+        val r = run(ADD_DRAFT, buildJsonObject {
+            put("p", projectId); put("t", title.trim())
+            if (body.isNotBlank()) put("b", body.trim())
+        })
+        val itemId = r.data?.obj("addProjectV2DraftIssue")?.obj("projectItem")?.str("id") ?: throw r.failure()
+        return ProjectItem(
+            id = itemId, kind = ItemKind.DRAFT, title = title.trim(), number = null, repo = null, url = null, state = null,
+            isDraftPull = false, body = body.trim().ifBlank { null }, assignees = emptyList(), labels = emptyList(),
+            values = placeIn(projectId, itemId, field, option),
+        )
+    }
+
+    /** Takes a card off the board. The issue or pull request itself is untouched. */
+    suspend fun removeItem(projectId: String, itemId: String) {
+        val r = run(REMOVE, buildJsonObject { put("p", projectId); put("i", itemId) })
+        if (r.data?.obj("deleteProjectV2Item") == null) throw r.failure()
+    }
+
+    /** Moves a fresh card into a column. A failure here must not undo the add, so it only reports "no value". */
+    private suspend fun placeIn(projectId: String, itemId: String, field: ProjectField?, option: ProjectOption?): Map<String, String> {
+        if (field == null || option == null) return emptyMap()
+        return try {
+            setOption(projectId, itemId, field.id, option.id)
+            mapOf(field.id to option.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
     private companion object {
         const val MAX_ITEMS = 300
 
@@ -410,6 +536,46 @@ class ProjectsClient(private val api: GitHubApi) {
         val UPDATE = """
             mutation(§p: ID!, §d: String, §pub: Boolean) {
               updateProjectV2(input: {projectId: §p, shortDescription: §d, public: §pub}) { projectV2 { id } }
+            }
+        """.trimIndent()
+
+        val VIEWER = "query { viewer { login } }"
+
+        val SEARCH = """
+            query(§q: String!) {
+              search(query: §q, type: ISSUE, first: 25) {
+                nodes {
+                  __typename
+                  ... on Issue {
+                    id number title state url repository { nameWithOwner }
+                    assignees(first: 3) { nodes { login avatarUrl } }
+                    labels(first: 4) { nodes { name color } }
+                  }
+                  ... on PullRequest {
+                    id number title state isDraft url repository { nameWithOwner }
+                    assignees(first: 3) { nodes { login avatarUrl } }
+                    labels(first: 4) { nodes { name color } }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val ADD = """
+            mutation(§p: ID!, §c: ID!) {
+              addProjectV2ItemById(input: {projectId: §p, contentId: §c}) { item { id } }
+            }
+        """.trimIndent()
+
+        val ADD_DRAFT = """
+            mutation(§p: ID!, §t: String!, §b: String) {
+              addProjectV2DraftIssue(input: {projectId: §p, title: §t, body: §b}) { projectItem { id } }
+            }
+        """.trimIndent()
+
+        val REMOVE = """
+            mutation(§p: ID!, §i: ID!) {
+              deleteProjectV2Item(input: {projectId: §p, itemId: §i}) { deletedItemId }
             }
         """.trimIndent()
 

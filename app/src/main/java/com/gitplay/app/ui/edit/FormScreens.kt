@@ -114,7 +114,7 @@ fun NewPullScreen(vm: NewPullViewModel, actions: Actions) {
                         modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
-                    SwitchRow("Create as draft", form.draft, vm::setDraft, subtitle = "Draft pull requests can’t be merged until marked ready on GitHub.")
+                    SwitchRow("Create as draft", form.draft, vm::setDraft, subtitle = "Draft pull requests can’t be merged until marked ready for review. You can do that from the pull request.")
                     error?.let { ErrorNote(it) }
                     Button(
                         onClick = { vm.create { number -> actions.threadFromEditor(vm.owner, vm.name, number) } },

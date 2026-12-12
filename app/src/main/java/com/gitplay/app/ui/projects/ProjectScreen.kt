@@ -30,8 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +46,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +71,7 @@ import com.gitplay.app.data.ItemKind
 import com.gitplay.app.data.ProjectDetail
 import com.gitplay.app.data.ProjectField
 import com.gitplay.app.data.ProjectItem
+import com.gitplay.app.data.ProjectOption
 import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.BoardColumn
 import com.gitplay.app.ui.ProjectViewModel
@@ -100,6 +106,10 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
     var board by rememberSaveable { mutableStateOf(true) }
     var groupMenu by remember { mutableStateOf(false) }
     var sheetItem by remember { mutableStateOf<ProjectItem?>(null) }
+    var addingCard by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<ProjectItem?>(null) }
+    // The column on screen, so "Add a card" starts in the column you are looking at.
+    var focusOption by remember { mutableStateOf<ProjectOption?>(null) }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val detail = ui.detail
     val field = detail?.groupField(groupId)
@@ -120,6 +130,9 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
                 detail?.title ?: "Project", onBack = actions.back,
                 subtitle = detail?.let { "${it.ownerLogin} · #${it.number} · ${plural(it.total, "item")}" },
                 actions = {
+                    if (detail != null) {
+                        IconButton(onClick = { addingCard = true }) { Icon(Icons.Default.Add, "Add a card") }
+                    }
                     if (detail != null && detail.fields.size > 1) {
                         Box {
                             IconButton(onClick = { groupMenu = true }) { Icon(painterResource(Ic.Filter), "Group by") }
@@ -164,7 +177,7 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
                     GitPullToRefresh(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f).fillMaxWidth()) {
                         // A new grouping starts on its first column.
                         key(field?.id, board) {
-                            if (board) BoardView(columns, detail, openItem, onMenu = { sheetItem = it })
+                            if (board) BoardView(columns, detail, openItem, onMenu = { sheetItem = it }, onPage = { focusOption = it }, onAdd = { addingCard = true })
                             else ListView(columns, detail, openItem, onMenu = { sheetItem = it })
                         }
                     }
@@ -181,7 +194,29 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
             onMove = { option -> field?.let { vm.move(live, it, option) }; sheetItem = null },
             onOpenThread = { sheetItem = null; openItem(live.copy(body = null)) },
             onOpenWeb = { live.url?.let(uriHandler::openUri); sheetItem = null },
+            onRemove = { removing = live; sheetItem = null },
             onDismiss = { sheetItem = null },
+        )
+    }
+    if (addingCard && detail != null) {
+        AddCardSheet(
+            vm = vm, detail = detail, field = field,
+            startOption = focusOption?.takeIf { o -> field?.options?.any { it.id == o.id } == true },
+            onDismiss = { addingCard = false },
+        )
+    }
+    removing?.let { item ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove from this project?") },
+            text = {
+                Text(
+                    if (item.kind == ItemKind.DRAFT) "This draft card will be deleted. It can’t be undone."
+                    else "The card leaves the board. The ${if (item.kind == ItemKind.PULL) "pull request" else "issue"} itself isn’t touched, and you can add it again.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.remove(item); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
     }
 }
@@ -189,21 +224,26 @@ fun ProjectScreen(vm: ProjectViewModel, actions: Actions) {
 // ---------- Controls ----------
 
 @Composable
-private fun ModeSwitch(board: Boolean, onChange: (Boolean) -> Unit) {
+private fun ModeSwitch(board: Boolean, onChange: (Boolean) -> Unit) =
+    PillSwitch(listOf("Board", "List"), if (board) 0 else 1) { onChange(it == 0) }
+
+/** The small pill-shaped switch used for Board / List, reused wherever a screen needs two or three exclusive modes. */
+@Composable
+internal fun PillSwitch(labels: List<String>, selected: Int, onChange: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.07f)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        listOf(true to "Board", false to "List").forEach { (isBoard, label) ->
-            val on = board == isBoard
+        labels.forEachIndexed { index, label ->
+            val on = selected == index
             Text(
                 label, style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (on) scheme.onPrimary else scheme.onSurfaceVariant,
                 modifier = Modifier.clip(CircleShape)
                     .background(if (on) scheme.primary else Color.Transparent)
-                    .clickable { onChange(isBoard) }
+                    .clickable { onChange(index) }
                     .padding(horizontal = 16.dp, vertical = 7.dp),
             )
         }
@@ -225,11 +265,17 @@ fun optionColor(name: String?): Color = when (name?.uppercase()) {
 // ---------- Board: a tab strip over swipeable columns ----------
 
 @Composable
-private fun BoardView(columns: List<BoardColumn>, detail: ProjectDetail, onOpen: (ProjectItem) -> Unit, onMenu: (ProjectItem) -> Unit) {
+private fun BoardView(
+    columns: List<BoardColumn>, detail: ProjectDetail, onOpen: (ProjectItem) -> Unit, onMenu: (ProjectItem) -> Unit,
+    onPage: (ProjectOption?) -> Unit, onAdd: () -> Unit,
+) {
     val pager = rememberPagerState { columns.size }
     val scope = rememberCoroutineScope()
     val tabs = rememberLazyListState()
-    LaunchedEffect(pager.currentPage) { tabs.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0)) }
+    LaunchedEffect(pager.currentPage) {
+        onPage(columns.getOrNull(pager.currentPage)?.option)
+        tabs.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+    }
     Column(Modifier.fillMaxSize()) {
         LazyRow(
             state = tabs,
@@ -255,12 +301,18 @@ private fun BoardView(columns: List<BoardColumn>, detail: ProjectDetail, onOpen:
             ) {
                 if (column.items.isEmpty()) {
                     item {
-                        Text(
-                            "Nothing in ${column.title}", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
+                        Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "Nothing in ${column.title}", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                            TextButton(onClick = onAdd) {
+                                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Add a card")
+                            }
+                        }
                     }
                 }
                 items(column.items, key = { it.id }) { item -> ItemCard(item, { onOpen(item) }, { onMenu(item) }) }
@@ -339,9 +391,9 @@ private fun TruncatedNote(detail: ProjectDetail) {
 
 // ---------- A card ----------
 
-private class Look(val icon: Int, val color: Color, val tag: String?)
+internal class Look(val icon: Int, val color: Color, val tag: String?)
 
-private fun ProjectItem.look(): Look = when (kind) {
+internal fun ProjectItem.look(): Look = when (kind) {
     ItemKind.ISSUE -> if (state == "CLOSED") Look(Ic.IssueClosed, StatusColors.Merged, "Closed") else Look(Ic.Issue, StatusColors.Open, null)
     ItemKind.PULL -> when {
         state == "MERGED" -> Look(Ic.Pull, StatusColors.Merged, "Merged")
@@ -409,12 +461,13 @@ private fun ItemSheet(
     onMove: (com.gitplay.app.data.ProjectOption) -> Unit,
     onOpenThread: () -> Unit,
     onOpenWeb: () -> Unit,
+    onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val look = item.look()
     val canOpenThread = item.repo != null && item.number != null
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
@@ -454,6 +507,15 @@ private fun ItemSheet(
             Spacer(Modifier.size(8.dp))
             if (canOpenThread) SheetRow("Open ${if (item.kind == ItemKind.PULL) "pull request" else "issue"}", Ic.Issue, onOpenThread)
             if (item.url != null) SheetRow("Open on GitHub", Ic.OpenNew, onOpenWeb)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onRemove)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Delete, null, Modifier.size(20.dp), tint = scheme.error)
+                Spacer(Modifier.width(14.dp))
+                Text("Remove from project", style = MaterialTheme.typography.bodyLarge, color = scheme.error)
+            }
         }
     }
 }

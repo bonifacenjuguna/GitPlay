@@ -846,6 +846,37 @@ class GitHubRepository(private val api: GitHubApi) {
     suspend fun updatePullBranch(owner: String, name: String, number: Int) =
         write { ensureOk(api.updatePullBranch(owner, name, number)) }
 
+    /**
+     * Marks a pull request ready for review ([draft] false) or turns it back into a draft ([draft] true).
+     * GitHub only offers this through GraphQL, so it takes the pull request's node id.
+     * Returns the draft state GitHub ended up with.
+     */
+    suspend fun setPullDraft(nodeId: String, draft: Boolean): Boolean = write {
+        val field = if (draft) "convertPullRequestToDraft" else "markPullRequestReadyForReview"
+        val query = "mutation(\$id: ID!) { $field(input: {pullRequestId: \$id}) { pullRequest { isDraft } } }"
+        val res = api.graphql(buildJsonObject {
+            put("query", query)
+            put("variables", buildJsonObject { put("id", nodeId) })
+        })
+        val message = (res["errors"] as? JsonArray)?.firstNotNullOfOrNull {
+            (it as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull
+        }
+        val state = ((res["data"] as? JsonObject)?.get(field) as? JsonObject)
+            ?.get("pullRequest")?.let { it as? JsonObject }
+            ?.get("isDraft")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+        when {
+            state != null -> state
+            // Someone else already did it from another device: the state is what the person wanted.
+            message?.contains("not a draft", ignoreCase = true) == true -> false
+            message?.contains("already a draft", ignoreCase = true) == true || message?.contains("is a draft", ignoreCase = true) == true -> true
+            message?.contains("not accessible", ignoreCase = true) == true ||
+                message?.contains("permission", ignoreCase = true) == true ||
+                message?.contains("forbidden", ignoreCase = true) == true ->
+                throw AuthException("Only the author or someone with write access can change this. Your sign-in may also be missing the permission.")
+            else -> throw AuthException(message ?: "GitHub didn’t change the pull request.")
+        }
+    }
+
     suspend fun reviews(owner: String, name: String, number: Int): List<GhReview> = api.getReviews(owner, name, number)
 
     /** [event] is APPROVE, REQUEST_CHANGES or COMMENT. */

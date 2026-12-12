@@ -48,6 +48,7 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
     var sheet by remember { mutableStateOf<ThreadSheet?>(null) }
     var editingComment by remember { mutableStateOf<GhComment?>(null) }
     var deletingComment by remember { mutableStateOf<GhComment?>(null) }
+    var confirmDraft by remember { mutableStateOf(false) }
     val rawBase = "https://raw.githubusercontent.com/$owner/$name/HEAD/"
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -105,6 +106,7 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
                             onNotPlanned = vm::closeAsNotPlanned,
                             onMerge = { sheet = ThreadSheet.MERGE }, onReview = { sheet = ThreadSheet.REVIEW },
                             onUpdate = vm::updateBranch, onUser = actions.user,
+                            onReady = { vm.setDraft(false) }, onConvertToDraft = { confirmDraft = true },
                         )
                     }
                     if (i.isPull) {
@@ -182,6 +184,15 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
         ThreadSheet.REVIEW -> ReviewSheet(vm, onDismiss = { sheet = null })
         null -> Unit
     }
+    if (confirmDraft) {
+        AlertDialog(
+            onDismissRequest = { confirmDraft = false },
+            title = { Text("Convert to draft?") },
+            text = { Text("It can’t be merged while it is a draft. You can mark it ready for review again at any time.") },
+            confirmButton = { TextButton(onClick = { confirmDraft = false; vm.setDraft(true) }) { Text("Convert") } },
+            dismissButton = { TextButton(onClick = { confirmDraft = false }) { Text("Cancel") } },
+        )
+    }
     editingComment?.let { c ->
         var text by remember(c.id) { mutableStateOf(c.body) }
         AlertDialog(
@@ -223,6 +234,7 @@ private fun ThreadHeader(
     canManage: Boolean, canWrite: Boolean, isAuthor: Boolean,
     onEdit: () -> Unit, onToggle: () -> Unit, onNotPlanned: () -> Unit,
     onMerge: () -> Unit, onReview: () -> Unit, onUpdate: () -> Unit, onUser: (String) -> Unit,
+    onReady: () -> Unit, onConvertToDraft: () -> Unit,
 ) {
     val status = issue.status()
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -294,6 +306,13 @@ private fun ThreadHeader(
                 if (issue.isPull && issue.isOpen && canWrite && pull?.mergeableState == "behind") {
                     OutlinedButton(onClick = onUpdate, enabled = !busy) { Text("Update branch") }
                 }
+                if (issue.isPull && issue.isOpen && !issue.draft && canManage) {
+                    OutlinedButton(onClick = onConvertToDraft, enabled = !busy) {
+                        Icon(painterResource(Ic.PullDraft), null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Convert to draft")
+                    }
+                }
                 if (canManage) {
                     if (issue.isOpen && !issue.isPull) {
                         Box {
@@ -310,8 +329,43 @@ private fun ThreadHeader(
                     }
                 }
             }
-            if (issue.isPull && issue.draft) {
-                Text("This is a draft. Mark it ready for review on GitHub to merge it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (issue.isPull && issue.draft && issue.isOpen) {
+                DraftCard(canMark = canManage, busy = busy, onReady = onReady)
+            }
+        }
+    }
+}
+
+/** Shown on a draft pull request: says why Merge is missing and offers the one step that fixes it. */
+@Composable
+private fun DraftCard(canMark: Boolean, busy: Boolean, onReady: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(painterResource(Ic.PullDraft), null, Modifier.size(22.dp), tint = StatusColors.Draft)
+                Column(Modifier.weight(1f)) {
+                    Text("Draft pull request", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (canMark) "It can’t be merged yet. Reviewers are notified when you mark it ready."
+                        else "It can’t be merged until the author marks it ready for review.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (canMark) {
+                Button(onClick = onReady, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else {
+                        Icon(painterResource(Ic.PullReady), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ready for review")
+                    }
+                }
             }
         }
     }

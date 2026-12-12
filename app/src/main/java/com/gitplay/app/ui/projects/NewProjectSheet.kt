@@ -22,6 +22,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +65,9 @@ fun NewProjectSheet(vm: ProjectsViewModel, onDismiss: () -> Unit, onCreated: (pr
         loadingOwners = false
     }
 
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
+    // Open fully, so the Create button is never hidden below the fold of a half-open sheet.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding)
                 .padding(bottom = 24.dp).navigationBarsPadding().imePadding(),
