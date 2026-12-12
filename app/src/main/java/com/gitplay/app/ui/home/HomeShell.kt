@@ -139,6 +139,7 @@ fun HomeShell(
     // The hamburger lives on the start screen only, so it follows the "Start screen" setting live.
     val startIndex = prefs.startTab.collectAsStateWithLifecycle().value.ordinal
     var tabIndex by rememberSaveable { mutableIntStateOf(prefs.startTab.value.ordinal) }
+    val rail = useSideRail()
     val navItems = remember { Tab.entries.map { NavBarItem(it.label, it.icon) } }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -278,7 +279,6 @@ fun HomeShell(
                         surface = androidx.compose.ui.graphics.Color.Transparent,
                     ),
                 ) {
-                val rail = useSideRail()
                 TabHost(
                     selected = tabIndex,
                     count = Tab.entries.size,
