@@ -1,7 +1,7 @@
 <!--
   WEBSITE RELEASE NOTES: the only place to write them. UPDATE THIS with every change users can notice.
   Website changes only; app changes go in app.md.
-  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] — YYYY-MM-DD   (date is required: the day it shipped; newest first)
+  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] — YYYY-MM-DD   (newest first; the date is the day it was released, always include it)
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
