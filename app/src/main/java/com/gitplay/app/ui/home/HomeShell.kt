@@ -250,6 +250,7 @@ fun HomeShell(
 
                         DrawerLabel("App")
                         DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
+                        DrawerItem("Feedback", painterResource(Ic.Megaphone)) { fromMenu(actions.feedback) }
                         DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }
                         Text(
                             "GitPlay ${BuildConfig.VERSION_NAME}",

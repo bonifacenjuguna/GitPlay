@@ -1092,7 +1092,7 @@ class AuthRepository(
 internal fun requestedScopes(): String =
     (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project").distinct().joinToString(" ")
 
-private const val WEB_BASE_URL = "https://gitplay-mobile.vercel.app"
+internal const val WEB_BASE_URL = "https://gitplay-mobile.vercel.app"
 private const val KEY_PENDING = "k"
 private const val KEY_PENDING_AT = "t"
 private const val LOGIN_TTL_MS = 10 * 60 * 1000L

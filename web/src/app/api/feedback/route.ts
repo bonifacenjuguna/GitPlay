@@ -1,0 +1,59 @@
+import { CATEGORIES, isCategory, isVoterId, parseSubmission } from "@/lib/feedback";
+import { allow, createFeedback, hashAddress, listFeedback, type Sort } from "@/lib/feedback-db";
+import { clientAddress, fail, json, readJson } from "@/lib/http";
+import { StoreError } from "@/lib/store";
+
+export const runtime = "nodejs";
+
+const PAGE = 20;
+
+function unavailable(e: unknown) {
+  if (e instanceof StoreError) {
+    console.error("[feedback]", e.message);
+    return fail(503, "unavailable");
+  }
+  console.error("[feedback] unexpected failure");
+  return fail(500, "server_error");
+}
+
+/** GET /api/feedback?category=bug&sort=top&offset=20  (optional header x-gp-voter marks the caller's likes) */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const cat = url.searchParams.get("category") ?? "all";
+  if (cat !== "all" && !isCategory(cat)) return fail(400, "bad_category", { known: CATEGORIES.map((c) => c.id) });
+  const sort: Sort = url.searchParams.get("sort") === "top" ? "top" : "new";
+  const offset = Math.min(5000, Math.max(0, Math.trunc(Number(url.searchParams.get("offset"))) || 0));
+  const voterHeader = req.headers.get("x-gp-voter");
+  try {
+    const page = await listFeedback({
+      category: cat,
+      sort,
+      offset,
+      limit: PAGE,
+      voter: isVoterId(voterHeader) ? voterHeader : undefined,
+    });
+    return json(page);
+  } catch (e) {
+    return unavailable(e);
+  }
+}
+
+/** POST /api/feedback  (from the Android app) */
+export async function POST(req: Request) {
+  const body = await readJson(req);
+  if (body === undefined) return fail(400, "invalid_json", { message: "That request could not be read." });
+
+  const parsed = parseSubmission(body);
+  if (!parsed.ok) return fail(400, "invalid", { message: parsed.error, field: parsed.field });
+
+  try {
+    // Five posts an hour per address is plenty for a beta tester and not enough to flood the page.
+    if (!(await allow(`post:${hashAddress(clientAddress(req))}`, 5, 3600))) {
+      return fail(429, "rate_limited", { message: "You’ve posted a lot in a short time. Please try again in a while." }, { "Retry-After": "3600" });
+    }
+    const item = await createFeedback(parsed.value);
+    return json({ item }, 201);
+  } catch (e) {
+    return unavailable(e);
+  }
+}

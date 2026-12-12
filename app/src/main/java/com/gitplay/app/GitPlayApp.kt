@@ -84,6 +84,9 @@ class AppContainer(context: Context) {
         .build()
         .create(GitHubOAuthApi::class.java)
 
+    /** Public feedback board on the website. */
+    val feedback = com.gitplay.app.data.FeedbackClient(plainClient)
+
     val gitHub = GitHubRepository(api).also { repo ->
         // After any write, drop cached reads (GitHub allows caching for 60 s) so edits show up immediately.
         repo.onWrite = { runCatching { httpCache.evictAll() } }

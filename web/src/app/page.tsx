@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
 import Phone from "@/components/Phone";
+import Link from "next/link";
 import Logo from "@/components/Logo";
-import ThemeToggle from "@/components/ThemeToggle";
+import SiteHeader from "@/components/SiteHeader";
 import { ANDROID_APP_URL } from "@/lib/config";
 
 const features = [
@@ -16,10 +17,7 @@ const features = [
 export default function Home() {
   return (
     <div className="wrap" id="top">
-      <header className="bar">
-        <span className="brand"><Logo className="size-9" />GitPlay</span>
-        <ThemeToggle />
-      </header>
+      <SiteHeader />
 
       <main>
         <section className="hero">
@@ -47,11 +45,20 @@ export default function Home() {
             </article>
           ))}
         </section>
+
+        <section className="shape" aria-labelledby="shape-title">
+          <div>
+            <h2 id="shape-title">Help shape the beta</h2>
+            <p>Found a bug or have an idea? Testers post feedback from the app, in the open, and the most-liked posts get looked at first.</p>
+          </div>
+          <Link href="/feedback" className="cta">Read the feedback</Link>
+        </section>
       </main>
 
       <footer className="foot">
         <div className="foot-row">
           <span className="brand"><Logo className="size-7" />GitPlay<em className="beta">Beta</em></span>
+          <Link href="/feedback" className="navlink">Feedback</Link>
         </div>
         <p className="foot-legal">
           © {new Date().getFullYear()} GitPlay. Independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.

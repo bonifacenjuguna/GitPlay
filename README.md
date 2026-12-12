@@ -54,6 +54,10 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 - **Settings** — theme (system / light / dark), Material You colors, pure-black mode, code font size, wrapping, line numbers, start screen, API rate-limit meter, cache and history controls, sign out.
 - Blue "Azure" design system; responses are cached with ETags so refreshes cost no rate limit.
 
+## Feedback (beta)
+
+Menu → **Feedback** (right after Settings) opens a form: pick a category (Bug, Crash, Error, Idea, Design, Speed, Praise, Other), add a title and details, and for technical reports steps, impact and device details. The post appears on the website's public **/feedback** page with a category tag and a like button. People can post anonymously, and the private email option is still in About and on the form. Setup (storage, moderation) is in `web/README.md`.
+
 ## New in 1.1 (beta): read and write
 
 - **Files** — create, edit (with Markdown preview), rename/move, delete, and upload files from your phone. Commit straight to a branch, or to a new branch and continue to a pull request.

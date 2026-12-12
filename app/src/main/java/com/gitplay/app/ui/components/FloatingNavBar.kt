@@ -12,11 +12,8 @@ import kotlin.math.abs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -131,10 +128,8 @@ fun FloatingNavBar(
     val haptics = LocalHapticFeedback.current
     val dark = LocalBase.current.luminance() < 0.5f
     val pillColor = scheme.primary.copy(alpha = if (dark) 0.20f else 0.10f)
-    // A frosted body: dense enough that text and icons passing underneath dissolve into soft colour instead of
-    // fighting the labels, but still glass (the blur below is what carries the see-through feel).
-    val barColor = (if (dark) Color(0xFF1C1C20) else Color.White).copy(alpha = if (dark) 0.58f else 0.62f)
-    val shadowTint = if (dark) Color.Black else Color(0xFF1B2540)
+    // Mostly see-through: content passing underneath shows through. Nothing is captured or blurred, so it costs nothing.
+    val barColor = (if (dark) Color(0xFF1C1C20) else Color.White).copy(alpha = if (dark) 0.50f else 0.46f)
 
     // A light frost behind the bar: the live page, blurred, inside a layer only as big as the bar. It is recorded once
     // (it points at the page's layer, so it stays current by itself) and only blurred, never refracted.
@@ -195,27 +190,14 @@ fun FloatingNavBar(
                         frostStamp++
                     }
                 }
-                .shadow(
-                    elevation = 16.dp,
-                    shape = BarShape,
-                    clip = false,
-                    ambientColor = shadowTint.copy(alpha = if (dark) 0.55f else 0.16f),
-                    spotColor = shadowTint.copy(alpha = if (dark) 0.70f else 0.30f),
-                )
                 .clip(BarShape)
                 .drawBehind {
                     @Suppress("UNUSED_VARIABLE") val subscribe = frostStamp
                     if (backdrop != null && Build.VERSION.SDK_INT >= 31 && !frostAt[0].isNaN()) {
                         if (!frostBuilt[0]) {
                             frostBuilt[0] = true
-                            val b = 22.dp.toPx()
-                            // Blur first, then lift saturation: the colour behind glows through like real glass
-                            // while the shapes of text and avatars are gone. One small layer, so it stays cheap.
-                            val blur = RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP)
-                            val vivid = RenderEffect.createColorFilterEffect(
-                                ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(if (dark) 1.35f else 1.6f) }),
-                            )
-                            frost.renderEffect = RenderEffect.createChainEffect(vivid, blur).asComposeRenderEffect()
+                            val b = 12.dp.toPx()
+                            frost.renderEffect = BlurEffect(b, b, TileMode.Clamp)
                         }
                         val ox = frostAt[0]
                         val oy = frostAt[1]
@@ -224,31 +206,7 @@ fun FloatingNavBar(
                     }
                     drawRect(barColor)
                 }
-                .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.12f else 0.50f), 0.55f to Color.Transparent))
-                .drawBehind {
-                    // Glass thickness: the lower edge turns slightly darker (light is absorbed on the way through)
-                    // and a second, fainter ring sits just inside the rim, so the bar reads as a slab with depth.
-                    val r = CornerRadius(size.height / 2)
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            0.55f to Color.Transparent,
-                            1f to (if (dark) Color.Black.copy(alpha = 0.28f) else Color(0xFF1B2540).copy(alpha = 0.10f)),
-                        ),
-                        cornerRadius = r,
-                    )
-                    val ring = 2.5.dp.toPx()
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
-                            0.5f to Color.Transparent,
-                            1f to Color.White.copy(alpha = if (dark) 0.07f else 0.28f),
-                        ),
-                        topLeft = Offset(ring, ring),
-                        size = Size(size.width - ring * 2, size.height - ring * 2),
-                        cornerRadius = CornerRadius(size.height / 2 - ring),
-                        style = Stroke(1.dp.toPx()),
-                    )
-                }
+                .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.10f else 0.40f), 0.6f to Color.Transparent))
                 .drawBehind {
                     val r = CornerRadius(size.height / 2)
                     val w = 1.dp.toPx()
@@ -317,15 +275,8 @@ fun FloatingNavBar(
                         translationY = -lift * liftPx
                         scaleX = stretch + lift * 0.06f
                         scaleY = 1f + lift * 0.05f
-                        // The lens floats above the bar: a small shadow that grows while it is held.
-                        shadowElevation = (3f + lift * 7f) * this.density
-                        shape = pillShape
-                        clip = false
-                        ambientShadowColor = shadowTint.copy(alpha = if (dark) 0.6f else 0.20f)
-                        spotShadowColor = shadowTint.copy(alpha = if (dark) 0.75f else 0.32f)
                     }
                     .clip(pillShape)
-                    .background(Color.White.copy(alpha = if (dark) 0.10f else 0.42f))
                     .background(pillColor)
                     .drawBehind {
                         val r = CornerRadius(size.height / 2)

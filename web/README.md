@@ -7,7 +7,9 @@ Official homepage and serverless endpoints for [GitPlay](#), an independent nati
 - `/api/auth/start` — begins browser sign-in for the Android app (sets short-lived cookies, redirects to GitHub)
 - `/api/auth/callback` — GitHub App authorization / setup callback; for app sign-ins it returns the token to the app **encrypted** (AES-256-GCM with a one-time key the app generated) via `gitplay://auth?d=...`
 - `/api/github/webhook` — GitHub App webhook receiver
-- No database, no accounts, no analytics.
+- `/feedback` — public feedback board: posts from the app, category tags, likes, optional developer replies
+- `/api/feedback` — list and post feedback; `/api/feedback/:id/like` toggles a like
+- No accounts, no analytics. The only stored data is feedback posts and likes (see *Feedback board*).
 
 ## Environment variables
 
@@ -21,8 +23,35 @@ Copy `.env.example` to `.env.local` for local development. **Never commit real s
 | `GITHUB_WEBHOOK_SECRET` | webhook | Random string, same value as in the App's webhook settings |
 | `GITHUB_CALLBACK_URL` | callback | Exactly equals a registered Callback URL, e.g. `https://your-domain.com/api/auth/callback` |
 | `NEXT_PUBLIC_SITE_URL` | site | e.g. `https://your-domain.com` |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | feedback | Redis REST storage (also read as `UPSTASH_REDIS_REST_URL` / `_TOKEN`) |
+| `FEEDBACK_ADMIN_TOKEN` | feedback | Optional. Enables reply / status / delete |
+| `FEEDBACK_SALT` | feedback | Optional. Extra secret for the like and rate-limit hashes |
 
 Generate a webhook secret: `openssl rand -hex 32`
+
+## Feedback board
+
+The Android app posts feedback to `POST /api/feedback`; `/feedback` shows it publicly, with a category tag on every post and a like button.
+
+**Storage.** Anything Redis-compatible over the Upstash REST API. On Vercel: *Storage → Marketplace → Upstash Redis → Connect Project*; it adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Without them the page says the board is being set up and the app falls back to email.
+
+**What is public.** Category, title, details, optional steps/impact/area, app version, Android version, the GitHub username (only if the person didn't choose anonymous) and, for technical reports only, the device model. Likes are stored as salted hashes of a random id the browser or app keeps; addresses are only used, hashed, for rate limits.
+
+**Limits.** 5 posts per hour per address; 60 likes per 10 minutes per visitor; at most 2 links per post; text is stored as plain text and never rendered as HTML.
+
+**Moderating.** Set `FEEDBACK_ADMIN_TOKEN` (otherwise these endpoints answer 404), then:
+
+```bash
+# mark as planned / progress / done / declined (null clears) and add a public reply
+curl -X PATCH https://your-domain.com/api/feedback/12 \
+  -H "Authorization: Bearer $FEEDBACK_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"status":"planned","reply":"Thanks, this is on the list for 1.2."}'
+
+# remove a post
+curl -X DELETE https://your-domain.com/api/feedback/12 -H "Authorization: Bearer $FEEDBACK_ADMIN_TOKEN"
+```
+
+Note: a post names the GitHub login the app reports. It is not verified, so treat names as a convenience, not proof.
 
 ## Create the GitHub App
 

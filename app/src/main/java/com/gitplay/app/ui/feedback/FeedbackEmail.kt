@@ -1,0 +1,36 @@
+package com.gitplay.app.ui.feedback
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import com.gitplay.app.BuildConfig
+
+/**
+ * The private way to reach the developer, kept for people who would rather not post in public.
+ * Leave [FEEDBACK_EMAIL] empty to let the person pick any app from the share sheet,
+ * or put your address here to open their mail app addressed to you.
+ */
+private const val FEEDBACK_EMAIL = ""
+
+fun emailDeveloper(context: Context) {
+    val subject = "GitPlay feedback (${BuildConfig.VERSION_NAME})"
+    val body = "\n\n—\nGitPlay ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n${Build.MANUFACTURER} ${Build.MODEL}"
+    val intent = if (FEEDBACK_EMAIL.isNotBlank()) {
+        Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(FEEDBACK_EMAIL))
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+    } else {
+        Intent.createChooser(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, body)
+            },
+            "Email the developer",
+        )
+    }
+    runCatching { context.startActivity(intent) }
+}

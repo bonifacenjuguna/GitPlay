@@ -2,9 +2,6 @@
 
 package com.gitplay.app.ui.about
 
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,12 +57,7 @@ import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.Tag
 import com.gitplay.app.ui.components.installUrl
-
-/**
- * Where feedback goes. Leave empty to let the user pick any app from the share sheet,
- * or put your address here to open their mail app addressed to you.
- */
-private const val FEEDBACK_EMAIL = ""
+import com.gitplay.app.ui.feedback.emailDeveloper
 
 /** How many notes of a release show before "Show all". */
 private const val PREVIEW_NOTES = 3
@@ -89,7 +83,7 @@ private fun parseChangelog(text: String): List<ChangelogSection> {
 }
 
 @Composable
-fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: () -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val changelog = remember {
@@ -107,7 +101,7 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             AppHeader()
-            FeedbackCard { sendFeedback(context) }
+            FeedbackCard(onPost = onFeedback, onEmail = { emailDeveloper(context) })
 
             Column {
                 SectionTitle("What’s new")
@@ -192,7 +186,7 @@ private fun AppHeader() {
 
 /** The one loud thing on the page: it is a beta, and feedback is the most useful thing a tester can give. */
 @Composable
-private fun FeedbackCard(onSend: () -> Unit) {
+private fun FeedbackCard(onPost: () -> Unit, onEmail: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
@@ -205,17 +199,26 @@ private fun FeedbackCard(onSend: () -> Unit) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).background(scheme.onPrimaryContainer.copy(alpha = .12f)),
                     contentAlignment = Alignment.Center,
-                ) { Icon(painterResource(Ic.Chat), null, Modifier.size(22.dp)) }
+                ) { Icon(painterResource(Ic.Megaphone), null, Modifier.size(22.dp)) }
                 Text("We’re still in beta", style = MaterialTheme.typography.titleMedium)
             }
             Text(
-                "Something broken, or an idea? Your device and app version are added for you.",
+                "Something broken, or an idea? Post it on our public feedback page, where others can back it. You can stay anonymous.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Button(onClick = onSend, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onPost, modifier = Modifier.fillMaxWidth()) {
                 Icon(painterResource(Ic.Send), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Send feedback")
+            }
+            TextButton(
+                onClick = onEmail,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(contentColor = scheme.onPrimaryContainer),
+            ) {
+                Icon(painterResource(Ic.Mail), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Email the developer instead")
             }
         }
     }
@@ -381,26 +384,4 @@ private fun noteText(line: String): androidx.compose.ui.text.AnnotatedString {
             append(line)
         }
     }
-}
-
-private fun sendFeedback(context: android.content.Context) {
-    val subject = "GitPlay feedback (${BuildConfig.VERSION_NAME})"
-    val body = "\n\n—\nGitPlay ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n${Build.MANUFACTURER} ${Build.MODEL}"
-    val intent = if (FEEDBACK_EMAIL.isNotBlank()) {
-        Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
-            putExtra(Intent.EXTRA_EMAIL, arrayOf(FEEDBACK_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, subject)
-            putExtra(Intent.EXTRA_TEXT, body)
-        }
-    } else {
-        Intent.createChooser(
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, body)
-            },
-            "Send feedback",
-        )
-    }
-    runCatching { context.startActivity(intent) }
 }

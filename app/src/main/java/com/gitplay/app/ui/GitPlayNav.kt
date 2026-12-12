@@ -57,6 +57,9 @@ import com.gitplay.app.ui.gists.GistScreen
 import com.gitplay.app.ui.gists.GistsScreen
 import com.gitplay.app.ui.settings.SettingsScreen
 import com.gitplay.app.ui.about.AboutScreen
+import com.gitplay.app.ui.feedback.FeedbackScreen
+import com.gitplay.app.ui.feedback.FeedbackViewModel
+import com.gitplay.app.ui.feedback.emailDeveloper
 import com.gitplay.app.ui.projects.ProjectScreen
 import com.gitplay.app.ui.projects.ProjectsScreen
 import com.gitplay.app.ui.stats.StatisticsScreen
@@ -78,6 +81,7 @@ private const val ORGS = "orgs"
 private const val SETTINGS = "settings"
 private const val STATS = "statistics"
 private const val ABOUT = "about"
+private const val FEEDBACK = "feedback"
 private const val DOWNLOADS = "downloads"
 private const val THREAD = "thread/{owner}/{name}/{number}"
 private const val COMMIT = "commit/{owner}/{name}/{sha}"
@@ -117,6 +121,7 @@ class Actions(
     val settings: () -> Unit,
     val stats: () -> Unit,
     val about: () -> Unit,
+    val feedback: () -> Unit,
     val downloads: () -> Unit,
     val run: (owner: String, name: String, runId: Long) -> Unit,
     val notifications: () -> Unit,
@@ -180,6 +185,7 @@ private fun actionsFor(nav: NavHostController): Actions {
     settings = { go(SETTINGS) },
     stats = { go(STATS) },
     about = { go(ABOUT) },
+    feedback = { go(FEEDBACK) },
     downloads = { go(DOWNLOADS) },
     run = { o, n, id -> go("run/${e(o)}/${e(n)}/$id") },
     notifications = { go(NOTIFICATIONS) },
@@ -388,7 +394,13 @@ fun GitPlayRoot(container: AppContainer) {
         }
 
         page(ABOUT) {
-            AboutScreen(onBack = actions.back, onRepositoryAccess = { mainVm.markInstallOpened() })
+            AboutScreen(onBack = actions.back, onRepositoryAccess = { mainVm.markInstallOpened() }, onFeedback = actions.feedback)
+        }
+
+        page(FEEDBACK) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val vm: FeedbackViewModel = viewModel(factory = viewModelFactory { initializer { FeedbackViewModel(container) } })
+            FeedbackScreen(vm = vm, onBack = actions.back, onEmail = { emailDeveloper(context) })
         }
 
         page(STATS) {

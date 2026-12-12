@@ -72,6 +72,17 @@ object Ic {
     val Shield = R.drawable.ic_shield_check
     val Sparkles = R.drawable.ic_sparkles
     val Chat = R.drawable.ic_chat
+    val Bug = R.drawable.ic_bug
+    val Crash = R.drawable.ic_crash
+    val ErrorCircle = R.drawable.ic_error
+    val Idea = R.drawable.ic_idea
+    val Design = R.drawable.ic_design
+    val Speed = R.drawable.ic_speed
+    val Heart = R.drawable.ic_heart
+    val EyeOff = R.drawable.ic_eye_off
+    val Megaphone = R.drawable.ic_megaphone
+    val Mail = R.drawable.ic_mail
+    val CheckCircle = R.drawable.ic_check_circle
 }
 
 fun relativeTime(iso: String?): String {
