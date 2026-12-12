@@ -39,7 +39,7 @@ class GitPlayApp : Application() {
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
     val tokenStore = TokenStore(context)
-    val prefs = UserPrefs(context)
+    val prefs = UserPrefs(context).also { it.bindAccount(tokenStore.activeLogin.value) }
 
     /** Local, on-device usage statistics for the Statistics screen. */
     val stats = UsageStats(context)

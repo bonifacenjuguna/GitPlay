@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -44,25 +46,77 @@ private val Teal = Color(0xFF14B8A6)
 private fun Modifier.card(radius: Int = 28) =
     liquidGlass(RoundedCornerShape(radius.dp), radius.dp, rememberAmbient())
 
+/**
+ * The greeting. Beyond "good evening" it says what needs you right now ([summary]) and how fresh that is ([synced]),
+ * so a glance at Home answers "do I have anything to do?".
+ */
 @Composable
-fun HeroCard(avatar: String?, greeting: String, name: String) {
+fun HeroCard(avatar: String?, greeting: String, name: String, summary: String?, attention: Boolean, synced: String?) {
     val today = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) }
+    val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth().card(22)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+        Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth().card(24)
+            .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(greeting, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(greeting, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             Text(
                 name.substringBefore(' '),
                 style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(today, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (summary != null) {
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(7.dp).background(if (attention) Violet else Teal, CircleShape))
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurface,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Text(
+                if (synced != null) "$today · $synced" else today,
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
-        if (avatar != null) Avatar(avatar, 48.dp)
+        if (avatar != null) {
+            Box(
+                Modifier.size(60.dp).border(
+                    2.dp, Brush.sweepGradient(listOf(scheme.primary, scheme.primary.copy(alpha = 0.2f), scheme.primary)), CircleShape,
+                ).padding(5.dp),
+                contentAlignment = Alignment.Center,
+            ) { Avatar(avatar, 50.dp) }
+        }
+    }
+}
+
+/** One shortcut on Home. [icon] is a drawable id from [Ic]. */
+class QuickAction(val label: String, val icon: Int, val onClick: () -> Unit)
+
+/** A row of glass pills that jump straight to the things you open most. */
+@Composable
+fun QuickActions(actions: List<QuickAction>) {
+    val ambient = rememberAmbient()
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(actions, key = { it.label }) { action ->
+            Row(
+                Modifier.liquidGlass(CircleShape, 22.dp, ambient).clip(CircleShape).clickable(onClick = action.onClick)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(painterResource(action.icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Text(action.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -142,7 +196,7 @@ fun CodeCard(languages: List<Pair<String, Long>>, repos: Int, stars: Int, forks:
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Stars" to stars, "Forks" to forks, "Followers" to followers).forEach { (label, n) ->
+            listOf((if (stars == 1) "Star" else "Stars") to stars, (if (forks == 1) "Fork" else "Forks") to forks, (if (followers == 1) "Follower" else "Followers") to followers).forEach { (label, n) ->
                 Column(
                     Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,

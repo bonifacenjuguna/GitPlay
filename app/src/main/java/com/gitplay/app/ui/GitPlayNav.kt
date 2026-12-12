@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -33,6 +35,8 @@ import com.gitplay.app.ui.auth.WelcomeScreen
 import com.gitplay.app.ui.components.decodePathArg
 import com.gitplay.app.ui.components.encodePathArg
 import com.gitplay.app.ui.home.HomeShell
+import com.gitplay.app.ui.library.BookmarksScreen
+import com.gitplay.app.ui.library.RecentScreen
 import com.gitplay.app.ui.repo.CommitScreen
 import com.gitplay.app.ui.repo.FileViewerScreen
 import com.gitplay.app.ui.repo.RepoDetailScreen
@@ -66,6 +70,8 @@ private const val REPO = "repo/{owner}/{name}"
 private const val FILE = "file/{owner}/{name}?path={path}&ref={ref}"
 private const val USER = "user/{login}"
 private const val STARRED = "starred"
+private const val BOOKMARKS = "bookmarks"
+private const val RECENT = "recent"
 private const val ORGS = "orgs"
 private const val SETTINGS = "settings"
 private const val STATS = "statistics"
@@ -99,6 +105,8 @@ class Actions(
     val file: (owner: String, name: String, path: String, ref: String?) -> Unit,
     val find: (owner: String, name: String, ref: String?) -> Unit,
     val starred: () -> Unit,
+    val bookmarks: () -> Unit,
+    val recent: () -> Unit,
     val orgs: () -> Unit,
     val settings: () -> Unit,
     val stats: () -> Unit,
@@ -152,6 +160,8 @@ private fun actionsFor(nav: NavHostController): Actions {
     },
     find = { o, n, ref -> go("find/${e(o)}/${e(n)}?ref=${encodePathArg(ref.orEmpty())}") },
     starred = { go(STARRED) },
+    bookmarks = { go(BOOKMARKS) },
+    recent = { go(RECENT) },
     orgs = { go(ORGS) },
     settings = { go(SETTINGS) },
     stats = { go(STATS) },
@@ -220,6 +230,17 @@ fun GitPlayRoot(container: AppContainer) {
         }
     }
 
+    // Switching account (from the menu or from a profile) always lands on Home, showing the new account.
+    val activeLogin by container.tokenStore.activeLogin.collectAsStateWithLifecycle()
+    var lastActive by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeLogin) {
+        val before = lastActive
+        if (activeLogin != null) lastActive = activeLogin
+        if (loggedIn && before != null && activeLogin != null && !before.equals(activeLogin, ignoreCase = true)) {
+            nav.popBackStack(HOME, inclusive = false)
+        }
+    }
+
     // A github.com link opened with GitPlay.
     LaunchedEffect(pending, loggedIn) {
         val link = pending ?: return@LaunchedEffect
@@ -266,7 +287,7 @@ fun GitPlayRoot(container: AppContainer) {
             )
         }
 
-        page(LOGIN) { LoginScreen(authVm) }
+        page(LOGIN) { LoginScreen(authVm, accounts = mainVm.accounts, onUseAccount = mainVm::switchAccount) }
 
         page(HOME) {
             HomeShell(main = mainVm, explore = exploreVm, work = workVm, prefs = container.prefs, actions = actions)
@@ -308,12 +329,28 @@ fun GitPlayRoot(container: AppContainer) {
                 }
             )
             val mainRepos by mainVm.repos.collectAsStateWithLifecycle()
-            UserScreen(vm = vm, actions = actions, myRepos = mainRepos.repos.takeIf { !mainRepos.loading }, onSignOut = mainVm::signOut)
+            val saved by mainVm.accounts.collectAsStateWithLifecycle()
+            UserScreen(
+                vm = vm, actions = actions, myRepos = mainRepos.repos.takeIf { !mainRepos.loading },
+                onSignOut = mainVm::signOut,
+                accounts = saved, activeLogin = me,
+                onSwitchAccount = mainVm::switchAccount, onAddAccount = mainVm::addAccount,
+            )
         }
 
         page(STARRED) {
             val vm: StarredViewModel = viewModel(factory = viewModelFactory { initializer { StarredViewModel(container.gitHub) } })
             StarredScreen(vm = vm, actions = actions)
+        }
+
+        page(BOOKMARKS) {
+            val vm: SavedReposViewModel = viewModel(factory = viewModelFactory { initializer { SavedReposViewModel(container.gitHub) } })
+            BookmarksScreen(vm = vm, prefs = container.prefs, actions = actions)
+        }
+
+        page(RECENT) {
+            val vm: SavedReposViewModel = viewModel(factory = viewModelFactory { initializer { SavedReposViewModel(container.gitHub) } })
+            RecentScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
 
         page(ORGS) {

@@ -85,7 +85,16 @@ import com.gitplay.app.ui.components.shareText
 
 /** Profile of a user or organization: header, stats, repositories and (for people) followers / following. */
 @Composable
-fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = null, onSignOut: (() -> Unit)? = null) {
+fun UserScreen(
+    vm: UserViewModel,
+    actions: Actions,
+    myRepos: List<GhRepo>? = null,
+    onSignOut: (() -> Unit)? = null,
+    accounts: List<com.gitplay.app.data.Account> = emptyList(),
+    activeLogin: String? = null,
+    onSwitchAccount: ((String) -> Unit)? = null,
+    onAddAccount: (() -> Unit)? = null,
+) {
     val userState by vm.user.collectAsStateWithLifecycle()
     val following by vm.following.collectAsStateWithLifecycle()
     val repos by vm.repos.state.collectAsStateWithLifecycle()
@@ -119,7 +128,7 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text("Log out?") },
-            text = { Text("Recent repositories and search history on this device will be cleared too.") },
+            text = { Text(if (accounts.size > 1) "Other accounts stay signed in. Recent repositories and search history on this device will be cleared." else "Recent repositories and search history on this device will be cleared too.") },
             confirmButton = {
                 TextButton(onClick = { confirmLogout = false; onSignOut?.invoke() }) { Text("Log out") }
             },
@@ -155,16 +164,22 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
                                         }
                                     }
                                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                    accounts.filterNot { it.login.equals(activeLogin, ignoreCase = true) }.forEach { other ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(other.name ?: other.login, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                                    Text("@${other.login}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            },
+                                            leadingIcon = { Avatar(other.avatarUrl, 28.dp, openable = false) },
+                                            onClick = { accountMenu = false; onSwitchAccount?.invoke(other.login) },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Add account") },
                                         leadingIcon = { Icon(Icons.Default.Add, null) },
-                                        trailingIcon = {
-                                            Text("Soon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        },
-                                        onClick = {
-                                            accountMenu = false
-                                            scope.launch { snackbar.showSnackbar("Adding another account is coming soon") }
-                                        },
+                                        onClick = { accountMenu = false; onAddAccount?.invoke() },
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Log out", color = MaterialTheme.colorScheme.error) },

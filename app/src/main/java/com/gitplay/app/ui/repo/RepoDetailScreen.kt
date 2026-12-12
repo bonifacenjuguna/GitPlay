@@ -69,6 +69,8 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     val branchNames = (branchesState as? UiState.Success)?.data?.map { it.name }.orEmpty()
     val tab = RepoTab.entries[tabIndex]
     val repo = (info as? UiState.Success)?.data
+    val bookmarks by prefs.bookmarks.collectAsStateWithLifecycle()
+    val fullName = repo?.fullName ?: "${vm.owner}/${vm.name}"
     val webUrl = repo?.htmlUrl?.ifBlank { null } ?: "https://github.com/${vm.owner}/${vm.name}"
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -95,6 +97,18 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                     IconButton(onClick = { actions.find(vm.owner, vm.name, ref) }) { Icon(Icons.Default.Search, "Find in repository") }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        val saved = bookmarks.any { it.equals(fullName, ignoreCase = true) }
+                        DropdownMenuItem(
+                            text = { Text(if (saved) "Remove bookmark" else "Bookmark") },
+                            leadingIcon = {
+                                Icon(androidx.compose.ui.res.painterResource(if (saved) com.gitplay.app.ui.components.Ic.Bookmark else com.gitplay.app.ui.components.Ic.BookmarkOutline), null)
+                            },
+                            onClick = {
+                                menu = false
+                                val on = prefs.toggleBookmark(fullName)
+                                android.widget.Toast.makeText(context, if (on) "Bookmarked ${vm.name}" else "Removed ${vm.name} from bookmarks", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                        )
                         DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(webUrl) })
                         DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, webUrl) })
                         DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "Repository link", webUrl) })

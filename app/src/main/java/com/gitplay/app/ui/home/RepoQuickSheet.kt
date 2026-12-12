@@ -79,6 +79,8 @@ fun RepoQuickSheet(
     var starBusy by remember { mutableStateOf(false) }
     LaunchedEffect(key) { vm.loadStarred(owner, name) { starred = it } }
 
+    val bookmarks by vm.prefs.bookmarks.collectAsStateWithLifecycle()
+    val isBookmarked = bookmarks.any { it.equals(repo.fullName, ignoreCase = true) }
     val isPinned = key in pinned
     val notify = key in notifyRepos
 
@@ -105,6 +107,16 @@ fun RepoQuickSheet(
                 if (isPinned) "Unpin" else "Pin to top",
                 if (isPinned) "Back to its normal place in the list" else "Keep it above everything else on this list",
             ) { vm.prefs.togglePin(repo.fullName); close() }
+
+            SheetRow(
+                painterResource(if (isBookmarked) Ic.Bookmark else Ic.BookmarkOutline),
+                if (isBookmarked) "Remove bookmark" else "Bookmark",
+                if (isBookmarked) "It is in your menu under Bookmarks" else "Save it for later, under Bookmarks in the menu",
+            ) {
+                val on = vm.prefs.toggleBookmark(repo.fullName)
+                Toast.makeText(context, if (on) "Bookmarked $name" else "Removed $name from bookmarks", Toast.LENGTH_SHORT).show()
+                close()
+            }
 
             SheetRow(
                 if (starred == true) rememberVectorPainter(Icons.Default.Star) else painterResource(Ic.StarOutline),

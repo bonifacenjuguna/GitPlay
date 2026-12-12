@@ -57,6 +57,9 @@ object Ic {
     val Stats = R.drawable.ic_stats
     val SwitchAccount = R.drawable.ic_switch_account
     val Share = R.drawable.ic_share
+    val Bookmark = R.drawable.ic_bookmark
+    val BookmarkOutline = R.drawable.ic_bookmark_outline
+    val Logout = R.drawable.ic_logout
 }
 
 fun relativeTime(iso: String?): String {
@@ -115,6 +118,9 @@ fun languageColor(language: String): Color = when (language) {
     "Dockerfile" -> Color(0xFF384D54)
     else -> Color(0xFF8B8B9A)
 }
+
+/** "1 follower", "3 followers". */
+fun plural(n: Int, one: String, many: String = one + "s"): String = if (n == 1) "$n $one" else "$n $many"
 
 fun compactCount(n: Int): String {
     if (n < 1000) return n.toString()

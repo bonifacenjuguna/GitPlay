@@ -7,47 +7,160 @@ import android.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Stores the GitHub access token encrypted with an Android Keystore AES-256-GCM key. */
+/** A GitHub account that is signed in on this device. The token itself never leaves [TokenStore]. */
+data class Account(val login: String, val name: String?, val avatarUrl: String)
+
+/**
+ * Stores GitHub access tokens encrypted with an Android Keystore AES-256-GCM key.
+ *
+ * One token is *active* (the one every request uses). Any number of accounts can be remembered; each keeps its own
+ * encrypted copy of its token, so switching accounts is instant and needs no new sign-in.
+ */
 class TokenStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("gitplay_auth", Context.MODE_PRIVATE)
+    private val lock = Any()
     private val _token = MutableStateFlow(read())
     val tokenFlow: StateFlow<String?> = _token.asStateFlow()
 
+    private val _active = MutableStateFlow(prefs.getString(KEY_ACTIVE, null))
+    /** Login of the account in use. Null while a brand-new sign-in is in progress or before the profile has loaded. */
+    val activeLogin: StateFlow<String?> = _active.asStateFlow()
+
+    private val _accounts = MutableStateFlow(readEntries().map { it.account })
+    /** Every account remembered on this device, in the order they were added. */
+    val accounts: StateFlow<List<Account>> = _accounts.asStateFlow()
+
     fun get(): String? = _token.value
 
-    fun save(token: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
-        val data = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        prefs.edit()
-            .putString(KEY_IV, encode(cipher.iv))
-            .putString(KEY_DATA, encode(data))
-            .apply()
+    /** A new sign-in just produced [token]. Which account it belongs to is learned when the profile loads ([register]). */
+    fun save(token: String) = synchronized(lock) {
+        val (iv, data) = encrypt(token)
+        prefs.edit().putString(KEY_IV, iv).putString(KEY_DATA, data).remove(KEY_ACTIVE).apply()
+        _active.value = null
         _token.value = token
     }
 
-    fun clear() {
-        prefs.edit().clear().apply()
+    /** Attaches the active token to the account it belongs to, and keeps its name and picture fresh. */
+    fun register(login: String, name: String?, avatarUrl: String) = synchronized(lock) {
+        val token = _token.value ?: return@synchronized
+        val (iv, data) = encrypt(token)
+        val entry = Entry(Account(login, name, avatarUrl), iv, data)
+        val all = readEntries()
+        val at = all.indexOfFirst { it.account.login.equals(login, ignoreCase = true) }
+        writeEntries(if (at >= 0) all.toMutableList().also { it[at] = entry } else all + entry)
+        prefs.edit().putString(KEY_ACTIVE, login).apply()
+        _active.value = login
+    }
+
+    /** Makes a remembered account the active one. False if it is unknown or its token can no longer be read. */
+    fun switchTo(login: String): Boolean = synchronized(lock) {
+        val entry = readEntries().firstOrNull { it.account.login.equals(login, ignoreCase = true) } ?: return false
+        val token = decrypt(entry.iv, entry.data) ?: return false
+        prefs.edit().putString(KEY_IV, entry.iv).putString(KEY_DATA, entry.data).putString(KEY_ACTIVE, entry.account.login).apply()
+        _active.value = entry.account.login
+        _token.value = token
+        true
+    }
+
+    /** Leaves the current account signed in (but inactive) so another one can sign in. Shows the sign-in screen. */
+    fun beginAdd() = synchronized(lock) {
+        prefs.edit().remove(KEY_IV).remove(KEY_DATA).remove(KEY_ACTIVE).apply()
+        _active.value = null
         _token.value = null
     }
 
-    private fun read(): String? = try {
-        val iv = prefs.getString(KEY_IV, null)?.let(::decode)
-        val data = prefs.getString(KEY_DATA, null)?.let(::decode)
-        if (iv == null || data == null) null else {
-            val cipher = Cipher.getInstance(TRANSFORMATION).apply {
-                init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-            }
-            String(cipher.doFinal(data), Charsets.UTF_8)
+    /** Signs the active account out. If another account is remembered, it takes over. Returns true in that case. */
+    fun signOutActive(): Boolean = synchronized(lock) {
+        val gone = _active.value
+        val rest = readEntries().filterNot { gone != null && it.account.login.equals(gone, ignoreCase = true) }
+        writeEntries(rest)
+        clearActive()
+        rest.firstOrNull()?.let { return switchTo(it.account.login) }
+        false
+    }
+
+    /** Forgets one remembered account. Removing the active one signs it out. */
+    fun remove(login: String) = synchronized(lock) {
+        if (login.equals(_active.value, ignoreCase = true)) signOutActive()
+        else writeEntries(readEntries().filterNot { it.account.login.equals(login, ignoreCase = true) })
+    }
+
+    /** The token was rejected (revoked or expired): drop that account. Other accounts stay available on the sign-in screen. */
+    fun clear() = synchronized(lock) {
+        val gone = _active.value
+        if (gone != null) writeEntries(readEntries().filterNot { it.account.login.equals(gone, ignoreCase = true) })
+        clearActive()
+    }
+
+    private fun clearActive() {
+        prefs.edit().remove(KEY_IV).remove(KEY_DATA).remove(KEY_ACTIVE).apply()
+        _active.value = null
+        _token.value = null
+    }
+
+    // ----- storage -----
+
+    private class Entry(val account: Account, val iv: String, val data: String)
+
+    private fun readEntries(): List<Entry> = runCatching {
+        val array = JSONArray(prefs.getString(KEY_ACCOUNTS, "[]"))
+        (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            Entry(
+                Account(o.getString("login"), if (o.isNull("name")) null else o.getString("name"), o.optString("avatar")),
+                o.getString("iv"),
+                o.getString("data"),
+            )
         }
+    }.getOrDefault(emptyList())
+
+    private fun writeEntries(list: List<Entry>) {
+        val array = JSONArray()
+        list.forEach { e ->
+            array.put(
+                JSONObject()
+                    .put("login", e.account.login)
+                    .put("name", e.account.name ?: JSONObject.NULL)
+                    .put("avatar", e.account.avatarUrl)
+                    .put("iv", e.iv)
+                    .put("data", e.data),
+            )
+        }
+        prefs.edit().putString(KEY_ACCOUNTS, array.toString()).apply()
+        _accounts.value = list.map { it.account }
+    }
+
+    private fun encrypt(token: String): Pair<String, String> {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
+        val data = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        return encode(cipher.iv) to encode(data)
+    }
+
+    private fun decrypt(iv: String, data: String): String? = try {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply {
+            init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, decode(iv)))
+        }
+        String(cipher.doFinal(decode(data)), Charsets.UTF_8)
     } catch (_: Exception) {
-        prefs.edit().clear().apply()
         null
+    }
+
+    private fun read(): String? {
+        val iv = prefs.getString(KEY_IV, null)
+        val data = prefs.getString(KEY_DATA, null)
+        if (iv == null || data == null) return null
+        return decrypt(iv, data) ?: run {
+            prefs.edit().remove(KEY_IV).remove(KEY_DATA).remove(KEY_ACTIVE).apply()
+            null
+        }
     }
 
     private fun secretKey(): SecretKey {
@@ -73,5 +186,7 @@ class TokenStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_IV = "iv"
         const val KEY_DATA = "data"
+        const val KEY_ACTIVE = "active_login"
+        const val KEY_ACCOUNTS = "accounts"
     }
 }

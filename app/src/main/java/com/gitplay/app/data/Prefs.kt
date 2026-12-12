@@ -371,6 +371,9 @@ class UserPrefs(context: Context) {
         }
     }
 
+    /** The account in use changed: run watching, repository switches and notification history belonged to the old one. */
+    fun clearAccountState() = clearWatching()
+
     /** Drops everything tied to the signed-in account. Appearance-style notification settings stay. */
     private fun clearWatching() = synchronized(notifyLock) {
         commitWatched(emptyList())
@@ -410,22 +413,55 @@ class UserPrefs(context: Context) {
 
     // ----- History -----
 
-    private val _recents = MutableStateFlow(readList(KEY_RECENTS))
+    // Recents, pins and bookmarks belong to the signed-in account: each account keeps its own lists on this device.
+    private var boundTo: String? = null
+    private var ns: String = GUEST
+
+    private fun nsKey(key: String) = "$key@$ns"
+
+    /**
+     * Points the per-account lists (recents, pins, bookmarks) at [login]'s own copy. Call when the account changes.
+     * The first account to sign in after accounts were introduced inherits what was saved before.
+     */
+    fun bindAccount(login: String?) = synchronized(notifyLock) {
+        val id = login?.lowercase() ?: GUEST
+        if (boundTo == id) return@synchronized
+        if (login != null && !sp.getBoolean(KEY_NS_MIGRATED, false)) {
+            val edit = sp.edit()
+            listOf(KEY_RECENTS, KEY_PINNED).forEach { key ->
+                sp.getString(key, null)?.let { edit.putString("$key@$id", it).remove(key) }
+            }
+            edit.putBoolean(KEY_NS_MIGRATED, true).apply()
+        }
+        boundTo = id
+        ns = id
+        _recents.value = readList(nsKey(KEY_RECENTS))
+        _pinned.value = readList(nsKey(KEY_PINNED))
+        _bookmarks.value = readList(nsKey(KEY_BOOKMARKS))
+    }
+
+    private val _recents = MutableStateFlow(emptyList<String>())
     /** Recently opened repositories ("owner/name"), newest first. */
     val recents: StateFlow<List<String>> = _recents.asStateFlow()
 
     fun markViewed(fullName: String) {
         val next = (listOf(fullName) + _recents.value.filterNot { it.equals(fullName, true) }).take(MAX_RECENTS)
         _recents.value = next
-        writeList(KEY_RECENTS, next)
+        writeList(nsKey(KEY_RECENTS), next)
+    }
+
+    fun forgetRecent(fullName: String) {
+        val next = _recents.value.filterNot { it.equals(fullName, true) }
+        _recents.value = next
+        writeList(nsKey(KEY_RECENTS), next)
     }
 
     fun clearRecents() {
         _recents.value = emptyList()
-        sp.edit().remove(KEY_RECENTS).apply()
+        sp.edit().remove(nsKey(KEY_RECENTS)).apply()
     }
 
-    private val _pinned = MutableStateFlow(readList(KEY_PINNED))
+    private val _pinned = MutableStateFlow(emptyList<String>())
     /** Repositories pinned to the top of the list (lower-case "owner/name"), in the order they were pinned. */
     val pinned: StateFlow<List<String>> = _pinned.asStateFlow()
 
@@ -433,7 +469,28 @@ class UserPrefs(context: Context) {
         val key = fullName.lowercase()
         val next = if (key in _pinned.value) _pinned.value - key else _pinned.value + key
         _pinned.value = next
-        writeList(KEY_PINNED, next)
+        writeList(nsKey(KEY_PINNED), next)
+    }
+
+    private val _bookmarks = MutableStateFlow(emptyList<String>())
+    /** Repositories saved for later ("owner/name"), newest first. Local to this device and this account. */
+    val bookmarks: StateFlow<List<String>> = _bookmarks.asStateFlow()
+
+    fun isBookmarked(fullName: String): Boolean = _bookmarks.value.any { it.equals(fullName, ignoreCase = true) }
+
+    /** Adds or removes a bookmark. Returns true if the repository is bookmarked afterwards. */
+    fun toggleBookmark(fullName: String): Boolean {
+        val had = isBookmarked(fullName)
+        val next = if (had) _bookmarks.value.filterNot { it.equals(fullName, true) }
+        else (listOf(fullName) + _bookmarks.value).take(MAX_BOOKMARKS)
+        _bookmarks.value = next
+        writeList(nsKey(KEY_BOOKMARKS), next)
+        return !had
+    }
+
+    fun clearBookmarks() {
+        _bookmarks.value = emptyList()
+        sp.edit().remove(nsKey(KEY_BOOKMARKS)).apply()
     }
 
     private val _searches = MutableStateFlow(readList(KEY_SEARCHES))
@@ -462,8 +519,6 @@ class UserPrefs(context: Context) {
     fun clearPersonal() {
         clearRecents()
         clearSearches()
-        _pinned.value = emptyList()
-        sp.edit().remove(KEY_PINNED).apply()
         clearWatching()
         sp.edit().remove(KEY_INSTALL_PROMPTED).apply() // the next sign-in asks for repository access again
     }
@@ -505,6 +560,9 @@ class UserPrefs(context: Context) {
         private const val KEY_RECENTS = "recents"
         private const val KEY_SEARCHES = "searches"
         private const val KEY_PINNED = "pinned_repos"
+        private const val KEY_BOOKMARKS = "bookmarks"
+        private const val KEY_NS_MIGRATED = "per_account_lists"
+        private const val GUEST = "~"
         private const val KEY_NOTIFY = "notify"
         private const val KEY_WATCHED = "watched_runs"
         private const val KEY_NOTIFY_REPOS = "notify_repos"
@@ -530,7 +588,8 @@ class UserPrefs(context: Context) {
         private const val MAX_NOTIFIED = 300
         private const val MAX_FINISHED = 30
         private const val MAX_REQUEST_LOG = 600
-        private const val MAX_RECENTS = 10
+        private const val MAX_RECENTS = 20
+        private const val MAX_BOOKMARKS = 200
         private const val MAX_SEARCHES = 8
     }
 }

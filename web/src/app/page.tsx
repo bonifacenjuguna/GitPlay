@@ -17,7 +17,7 @@ export default function Home() {
   return (
     <div className="wrap" id="top">
       <header className="bar">
-        <span className="brand"><Logo className="size-8" />GitPlay</span>
+        <span className="brand"><Logo className="size-9" />GitPlay</span>
         <ThemeToggle />
       </header>
 
@@ -52,10 +52,6 @@ export default function Home() {
       <footer className="foot">
         <div className="foot-row">
           <span className="brand"><Logo className="size-7" />GitPlay<em className="beta">Beta</em></span>
-          <nav aria-label="Footer">
-            <a href="#top">Overview</a>
-            <a href="#features">Features</a>
-          </nav>
         </div>
         <p className="foot-legal">
           © {new Date().getFullYear()} GitPlay. Independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.

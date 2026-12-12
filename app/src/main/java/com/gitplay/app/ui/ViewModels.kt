@@ -3,6 +3,7 @@ package com.gitplay.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gitplay.app.AppContainer
+import com.gitplay.app.data.Account
 import com.gitplay.app.data.AuthRepository
 import com.gitplay.app.data.GitHubRepository
 import com.gitplay.app.data.UiState
@@ -139,10 +140,21 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     /** When Home last heard back from GitHub (wall-clock millis), so the screen can show that it is live. */
     val lastUpdated: StateFlow<Long> = _lastUpdated.asStateFlow()
 
+    /** Every account remembered on this device, and the one in use. */
+    val accounts: StateFlow<List<Account>> = container.tokenStore.accounts
+    val activeLogin: StateFlow<String?> = container.tokenStore.activeLogin
+
     init {
         viewModelScope.launch {
+            var last: String? = null
             container.tokenStore.tokenFlow.collect { token ->
-                if (token == null) reset() else load(refresh = false)
+                if (token == null) reset()
+                else {
+                    // Another account's token: nothing of the previous account may stay on screen or in the cache.
+                    if (last != null && last != token) reset()
+                    load(refresh = false)
+                }
+                last = token
             }
         }
     }
@@ -224,7 +236,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             val orgsCall = async { safeCall { gitHub.orgs() } }
 
             userCall.await().fold(
-                onSuccess = { _user.value = UiState.Success(it) },
+                onSuccess = {
+                    _user.value = UiState.Success(it)
+                    // Remember who this token belongs to, so the account can be switched to later.
+                    container.tokenStore.register(it.login, it.name, it.avatarUrl)
+                    prefs.bindAccount(it.login)
+                },
                 onFailure = { if (_user.value !is UiState.Success) _user.value = UiState.Error(it.toUserMessage()) },
             )
             reposCall.await().fold(
@@ -256,10 +273,35 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun setLanguage(language: String?) = _library.update { it.copy(language = language) }
     fun clearFilters() = _library.update { LibraryFilters(sort = it.sort) }
 
+    /** Signs the active account out. If another account is remembered it takes over, otherwise the sign-in screen shows. */
     fun signOut() {
         prefs.clearPersonal()
-        container.tokenStore.clear()
+        container.tokenStore.signOutActive()
+        prefs.bindAccount(container.tokenStore.activeLogin.value)
         com.gitplay.app.notify.RunWatcher.sync(container.appContext) // cancels polling and clears the tray
+    }
+
+    /** Instant switch to an account that is already signed in on this device. */
+    fun switchAccount(login: String) {
+        if (login.equals(activeLogin.value, ignoreCase = true)) return
+        prefs.clearAccountState() // run watching belonged to the account we are leaving
+        if (container.tokenStore.switchTo(login)) {
+            prefs.bindAccount(login)
+            com.gitplay.app.notify.RunWatcher.sync(container.appContext)
+        }
+    }
+
+    /** Opens the sign-in screen for another GitHub account. The current one stays signed in. */
+    fun addAccount() {
+        prefs.clearAccountState()
+        container.tokenStore.beginAdd()
+        prefs.bindAccount(null)
+        com.gitplay.app.notify.RunWatcher.sync(container.appContext)
+    }
+
+    /** Forgets one remembered account. */
+    fun removeAccount(login: String) {
+        if (login.equals(activeLogin.value, ignoreCase = true)) signOut() else container.tokenStore.remove(login)
     }
 }
 
@@ -400,11 +442,13 @@ class WorkViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
+            var last: String? = null
             container.tokenStore.tokenFlow.collect { token ->
-                if (token == null) {
+                if (token == null || (last != null && last != token)) {
                     items.reset()
                     _filters.value = WorkFilters()
                 }
+                last = token
             }
         }
     }

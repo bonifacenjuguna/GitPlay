@@ -74,6 +74,31 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.BuildConfig
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.gitplay.app.data.Account
+import com.gitplay.app.ui.components.plural
 import com.gitplay.app.data.UiState
 import com.gitplay.app.data.UserPrefs
 import com.gitplay.app.data.model.GhUser
@@ -115,6 +140,13 @@ fun HomeShell(
     val uriHandler = LocalUriHandler.current
     val userState by main.user.collectAsStateWithLifecycle()
     val me = (userState as? UiState.Success)?.data
+    val accounts by main.accounts.collectAsStateWithLifecycle()
+    val activeLogin by main.activeLogin.collectAsStateWithLifecycle()
+    val bookmarks by prefs.bookmarks.collectAsStateWithLifecycle()
+    val finishedRuns by prefs.recentRuns.collectAsStateWithLifecycle()
+    val seenAt by prefs.inboxSeenAt.collectAsStateWithLifecycle()
+    val unread = remember(finishedRuns, seenAt) { finishedRuns.count { it.at > seenAt } }
+    var accountSheet by remember { mutableStateOf(false) }
 
 
     // Repository access lives on GitHub. Remember that we sent the user there so we reload when they come back.
@@ -162,24 +194,47 @@ fun HomeShell(
                 ),
                 drawerContainerColor = androidx.compose.ui.graphics.Color.Transparent,
             ) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    DrawerHeader(me, onClick = { me?.let { u -> fromMenu { actions.user(u.login) } } })
-                    Spacer(Modifier.height(4.dp))
-                    DrawerItem("Starred", rememberVectorPainter(Icons.Default.Star)) { fromMenu(actions.starred) }
-                    DrawerItem("Organizations", painterResource(Ic.Org)) { fromMenu(actions.orgs) }
-                    DrawerItem("Gists", painterResource(Ic.Code)) { fromMenu(actions.gists) }
-                    DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
-                    DrawerItem("Notifications", painterResource(Ic.BellOutline)) { fromMenu(actions.notifications) }
-                    DrawerItem("Downloads", painterResource(Ic.Download)) { fromMenu(actions.downloads) }
-                    DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
+                Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        DrawerHeader(
+                            user = me,
+                            others = accounts.filterNot { it.login.equals(activeLogin ?: me?.login, ignoreCase = true) },
+                            onProfile = { me?.let { u -> fromMenu { actions.user(u.login) } } },
+                            onSwitch = { accountSheet = true },
+                        )
+
+                        DrawerLabel("Library")
+                        DrawerItem("Starred", rememberVectorPainter(Icons.Default.Star)) { fromMenu(actions.starred) }
+                        DrawerItem("Bookmarks", painterResource(Ic.BookmarkOutline), badge = bookmarks.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.bookmarks) }
+                        DrawerItem("Recent", painterResource(Ic.History)) { fromMenu(actions.recent) }
+                        DrawerItem("Gists", painterResource(Ic.Code)) { fromMenu(actions.gists) }
+                        DrawerItem("Organizations", painterResource(Ic.Org)) { fromMenu(actions.orgs) }
+
+                        DrawerLabel("Create")
+                        DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
+                        DrawerItem("New gist", painterResource(Ic.Add)) { fromMenu(actions.newGist) }
+
+                        DrawerLabel("Activity")
+                        DrawerItem(
+                            "Notifications", painterResource(Ic.BellOutline),
+                            badge = unread.takeIf { it > 0 }?.let { if (it > 9) "9+" else it.toString() }, highlight = true,
+                        ) { fromMenu(actions.notifications) }
+                        DrawerItem("Downloads", painterResource(Ic.Download)) { fromMenu(actions.downloads) }
+                        DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    HorizontalDivider(
+                        Modifier.padding(horizontal = 24.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    )
+                    Spacer(Modifier.height(6.dp))
                     DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
                     DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }
-                    Spacer(Modifier.weight(1f))
                     Text(
                         "GitPlay ${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.padding(28.dp),
+                        modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 6.dp, bottom = 22.dp),
                     )
                 }
             }
@@ -217,6 +272,7 @@ fun HomeShell(
                                 explore.requestSearchFocus()
                                 tabIndex = Tab.EXPLORE.ordinal
                             },
+                            onOpenRepos = { tabIndex = Tab.REPOS.ordinal },
                         )
                         Tab.REPOS -> ReposScreen(vm = main, actions = actions, onMenu = menuFor(Tab.REPOS.ordinal), onManageAccess = openAccess)
                         Tab.WORK -> WorkScreen(vm = work, actions = actions, onMenu = menuFor(Tab.WORK.ordinal))
@@ -235,38 +291,239 @@ fun HomeShell(
             }
         }
     }
+
+    if (accountSheet) {
+        AccountSheet(
+            accounts = accounts,
+            activeLogin = activeLogin ?: me?.login,
+            onDismiss = { accountSheet = false },
+            onSwitch = { login ->
+                accountSheet = false
+                scope.launch { drawer.close() }
+                main.switchAccount(login)
+            },
+            onAdd = {
+                accountSheet = false
+                scope.launch { drawer.close() }
+                main.addAccount()
+            },
+            onRemove = main::removeAccount,
+            onSignOut = {
+                accountSheet = false
+                scope.launch { drawer.close() }
+                main.signOut()
+            },
+        )
+    }
 }
 
 @Composable
-private fun DrawerHeader(user: GhUser?, onClick: () -> Unit) {
+private fun DrawerHeader(user: GhUser?, others: List<Account>, onProfile: () -> Unit, onSwitch: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().clickable(enabled = user != null, onClick = onClick).padding(horizontal = 28.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 26.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (user != null) {
-            Avatar(user.avatarUrl, 64.dp, openable = false) // the whole header opens the profile
-            Column {
-                Text(user.name ?: user.login, style = MaterialTheme.typography.titleLarge)
-                Text("@${user.login}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
+            // A soft ring around the picture; the whole block opens the profile.
+            Box(
+                Modifier.size(82.dp).clip(CircleShape).clickable(enabled = user != null, onClick = onProfile)
+                    .border(2.dp, Brush.sweepGradient(listOf(scheme.primary, scheme.primary.copy(alpha = 0.25f), scheme.primary)), CircleShape)
+                    .padding(5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (user != null) Avatar(user.avatarUrl, 72.dp, openable = false)
+                else Box(Modifier.size(72.dp).clip(CircleShape).background(scheme.surfaceContainerHighest))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${user.followers} followers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text("${user.following} following", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SwitchPill(others, onSwitch)
+        }
+        if (user != null) {
+            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onProfile)) {
+                Text(
+                    user.name ?: user.login,
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text("@${user.login}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(plural(user.followers, "follower"), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                Box(Modifier.size(3.dp).clip(CircleShape).background(scheme.outline))
+                Text("${user.following} following", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
             }
         } else {
             Text("GitPlay", style = MaterialTheme.typography.headlineSmall)
-            Text("Signing you in…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Signing you in…", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** "Switch" pill: the other accounts' pictures overlap, then a chevron. Always opens the account sheet. */
+@Composable
+private fun SwitchPill(others: List<Account>, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.07f)).clickable(onClick = onClick)
+            .padding(start = if (others.isEmpty()) 12.dp else 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (others.isEmpty()) {
+            Icon(painterResource(Ic.SwitchAccount), null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            Text("Accounts", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
+        } else {
+            others.take(2).forEachIndexed { i, account ->
+                Box(Modifier.offset(x = (-8 * i).dp).size(26.dp).clip(CircleShape).border(2.dp, scheme.surface, CircleShape)) {
+                    Avatar(account.avatarUrl, 26.dp, openable = false)
+                }
+            }
+            Spacer(Modifier.width(if (others.size > 1) 0.dp else 6.dp))
+            Text("Switch", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
+        }
+        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DrawerLabel(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.outline,
+        modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun DrawerItem(
+    label: String,
+    icon: Painter,
+    badge: String? = null,
+    /** A badge that asks for attention (unread) is filled; a plain count is quiet. */
+    highlight: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = scheme.onSurfaceVariant)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 1)
+        if (badge != null) {
+            Text(
+                badge,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (highlight) scheme.onPrimary else scheme.onSurfaceVariant,
+                modifier = Modifier.clip(CircleShape)
+                    .background(if (highlight) scheme.primary else scheme.onSurface.copy(alpha = 0.08f))
+                    .padding(horizontal = 9.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** Everyone signed in on this device. Tap to switch, add another, or log out. */
+@Composable
+private fun AccountSheet(
+    accounts: List<Account>,
+    activeLogin: String?,
+    onDismiss: () -> Unit,
+    onSwitch: (String) -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (String) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState()
+    var confirmRemove by remember { mutableStateOf<Account?>(null) }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    val ordered = remember(accounts, activeLogin) {
+        accounts.sortedByDescending { it.login.equals(activeLogin, ignoreCase = true) }
+    }
+
+    confirmRemove?.let { account ->
+        AlertDialog(
+            onDismissRequest = { confirmRemove = null },
+            title = { Text("Remove @${account.login}?") },
+            text = { Text("It is signed out on this device. You will need to sign in again to use it.") },
+            confirmButton = { TextButton(onClick = { confirmRemove = null; onRemove(account.login) }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+        )
+    }
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Log out of @$activeLogin?") },
+            text = {
+                Text(
+                    if (accounts.size > 1) "Your other accounts stay signed in and one of them opens next."
+                    else "Recent repositories and search history on this device will be cleared too.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("Log out") } },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+        )
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text(
+                "Accounts", style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+            Text(
+                "Switch without signing in again. Each account keeps its own bookmarks, pins and history.",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
+            )
+            ordered.forEach { account ->
+                val active = account.login.equals(activeLogin, ignoreCase = true)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = !active) { onSwitch(account.login) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Avatar(account.avatarUrl, 44.dp, openable = false)
+                    Column(Modifier.weight(1f)) {
+                        Text(account.name ?: account.login, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (active) "@${account.login} · in use" else "@${account.login}",
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
+                        )
+                    }
+                    if (active) {
+                        Icon(Icons.Default.Check, "In use", tint = scheme.primary)
+                    } else {
+                        IconButton(onClick = { confirmRemove = account }) {
+                            Icon(Icons.Default.Close, "Remove @${account.login}", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            SheetAction("Add another account", painterResource(Ic.Add), scheme.onSurface, onAdd)
+            HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = scheme.onSurface.copy(alpha = 0.08f))
+            SheetAction(
+                if (activeLogin != null) "Log out of @$activeLogin" else "Log out",
+                painterResource(Ic.Logout), scheme.error,
+            ) { confirmSignOut = true }
         }
     }
 }
 
 @Composable
-private fun DrawerItem(label: String, icon: Painter, onClick: () -> Unit) {
-    NavigationDrawerItem(
-        label = { Text(label) },
-        icon = { Icon(icon, null) },
-        selected = false,
-        onClick = onClick,
-        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-    )
+private fun SheetAction(label: String, icon: Painter, color: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Icon(icon, null, Modifier.size(24.dp), tint = color)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = color)
+    }
 }

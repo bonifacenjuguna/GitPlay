@@ -49,6 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.BuildConfig
+import com.gitplay.app.data.Account
+import com.gitplay.app.ui.components.Avatar
+import kotlinx.coroutines.flow.StateFlow
 import com.gitplay.app.ui.AuthUiState
 import com.gitplay.app.ui.AuthViewModel
 import com.gitplay.app.ui.components.Ic
@@ -64,7 +67,11 @@ import com.gitplay.app.ui.components.rememberAmbient
  * Same neutral light field as the rest of the app.
  */
 @Composable
-fun LoginScreen(vm: AuthViewModel) {
+fun LoginScreen(
+    vm: AuthViewModel,
+    accounts: StateFlow<List<Account>>,
+    onUseAccount: (String) -> Unit,
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -148,19 +155,42 @@ fun LoginScreen(vm: AuthViewModel) {
                 }
 
                 else -> {
-                    Column(
-                        Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, ambient).padding(vertical = 6.dp, horizontal = 18.dp),
-                    ) {
-                        FeatureLine(Ic.Book, "Your repositories", "Browse code, branches and READMEs")
-                        FeatureLine(Ic.Pull, "Issues & pull requests", "Review diffs, comment and follow up")
-                        FeatureLine(Ic.Explore, "Explore GitHub", "Search repositories, people and code")
+                    val saved by accounts.collectAsStateWithLifecycle()
+                    if (saved.isEmpty()) {
+                        Column(
+                            Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, ambient).padding(vertical = 6.dp, horizontal = 18.dp),
+                        ) {
+                            FeatureLine(Ic.Book, "Your repositories", "Browse code, branches and READMEs")
+                            FeatureLine(Ic.Pull, "Issues & pull requests", "Review diffs, comment and follow up")
+                            FeatureLine(Ic.Explore, "Explore GitHub", "Search repositories, people and code")
+                        }
+                    } else {
+                        // Other accounts are already signed in on this device: one tap and you are back.
+                        Column(
+                            Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, ambient).padding(vertical = 10.dp, horizontal = 18.dp),
+                        ) {
+                            Text("Continue as", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                            saved.take(3).forEach { account ->
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onUseAccount(account.login) }.padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    Avatar(account.avatarUrl, 40.dp, openable = false)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(account.name ?: account.login, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                        Text("@${account.login}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(20.dp))
                     if (s is AuthUiState.Error) {
                         Text(s.message, color = colors.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
                     }
-                    PrimaryButton("Sign in with GitHub", Ic.GitHub) { vm.startBrowserLogin()?.let(uriHandler::openUri) }
+                    PrimaryButton(if (saved.isEmpty()) "Sign in with GitHub" else "Add another account", Ic.GitHub) { vm.startBrowserLogin()?.let(uriHandler::openUri) }
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = vm::signIn) { Text("Use a code instead") }
                 }

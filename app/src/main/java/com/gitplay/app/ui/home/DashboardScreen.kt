@@ -36,6 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.ui.components.RepoCard
+import com.gitplay.app.ui.components.plural
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,6 +95,7 @@ fun DashboardScreen(
     onMenu: (() -> Unit)?,
     onOpenWork: (WorkKind, WorkRole) -> Unit,
     onSearch: () -> Unit,
+    onOpenRepos: () -> Unit,
 ) {
     val userState by vm.user.collectAsStateWithLifecycle()
     val repoState by vm.repos.collectAsStateWithLifecycle()
@@ -100,7 +105,39 @@ fun DashboardScreen(
     val finishedRuns by vm.prefs.recentRuns.collectAsStateWithLifecycle()
     val seenAt by vm.prefs.inboxSeenAt.collectAsStateWithLifecycle()
     val unreadRuns = remember(finishedRuns, seenAt) { finishedRuns.count { it.at > seenAt } }
+    val bookmarks by vm.prefs.bookmarks.collectAsStateWithLifecycle()
+    val updatedAt by vm.lastUpdated.collectAsStateWithLifecycle()
     val user = (userState as? UiState.Success)?.data
+
+    // What needs you right now, in one line.
+    val summary = remember(counts) {
+        val a = counts.assigned
+        val p = counts.pulls
+        val r = counts.reviews
+        if (a == null && p == null && r == null) null
+        else buildList {
+            r?.takeIf { it > 0 }?.let { add("${plural(it, "review")} waiting") }
+            a?.takeIf { it > 0 }?.let { add("${plural(it, "issue")} assigned") }
+            p?.takeIf { it > 0 }?.let { add(plural(it, "open PR")) }
+        }.joinToString(" · ").ifEmpty { "You’re all caught up" }
+    }
+    val needsYou = (counts.reviews ?: 0) + (counts.assigned ?: 0) > 0
+    val synced = if (updatedAt == 0L) null else remember(updatedAt) {
+        if (System.currentTimeMillis() - updatedAt < 10_000) "synced just now"
+        else "synced " + android.text.format.DateUtils.getRelativeTimeSpanString(
+            updatedAt, System.currentTimeMillis(), android.text.format.DateUtils.SECOND_IN_MILLIS,
+            android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE,
+        ).toString().lowercase()
+    }
+    val shortcuts = remember(actions) {
+        listOf(
+            QuickAction("New repo", Ic.Add) { actions.newRepo() },
+            QuickAction("Bookmarks", Ic.BookmarkOutline) { actions.bookmarks() },
+            QuickAction("Starred", Ic.StarOutline) { actions.starred() },
+            QuickAction("Recent", Ic.History) { actions.recent() },
+            QuickAction("Gists", Ic.Code) { actions.gists() },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(
@@ -131,8 +168,10 @@ fun DashboardScreen(
                     item { SearchPill(onClick = onSearch) }
 
                     item {
-                        HeroCard(user?.avatarUrl, greeting(), user?.name ?: user?.login ?: "Welcome")
+                        HeroCard(user?.avatarUrl, greeting(), user?.name ?: user?.login ?: "Welcome", summary, needsYou, synced)
                     }
+
+                    item { QuickActions(shortcuts) }
 
                     // Runs the user is watching right now
                     if (watching.isNotEmpty()) {
@@ -175,31 +214,37 @@ fun DashboardScreen(
                         }
                     }
 
-                    // Continue
+                    // Continue where you left off
+                    val byName = repoState.repos.associateBy { it.fullName.lowercase() }
                     if (recents.isNotEmpty()) {
-                        item { Spacer(Modifier.height(14.dp)) }
                         item {
-                            val byName = remember(repoState.repos) { repoState.repos.associateBy { it.fullName.lowercase() } }
-                            if (recents.size == 1) {
-                                val repo = byName[recents[0].lowercase()] ?: stubRepo(recents[0])
-                                Box(Modifier.padding(horizontal = ScreenPadding)) {
-                                    RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) }, modifier = Modifier.fillMaxWidth())
-                                }
-                            } else LazyRow(
-                                contentPadding = PaddingValues(horizontal = ScreenPadding),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(recents, key = { it }) { full ->
-                                    val repo = byName[full.lowercase()] ?: stubRepo(full)
-                                    RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
-                                }
+                            SectionHeader("Continue where you left off", action = { SeeAll(actions.recent) })
+                        }
+                        item { RepoCarousel(recents.take(CAROUSEL_MAX), byName, actions) }
+                    }
+
+                    // Saved for later
+                    if (bookmarks.isNotEmpty()) {
+                        item {
+                            SectionHeader("Bookmarks", action = { SeeAll(actions.bookmarks) })
+                        }
+                        item { RepoCarousel(bookmarks.take(CAROUSEL_MAX), byName, actions) }
+                    }
+
+                    // Your repositories, most recently active first
+                    val active = repoState.repos.sortedByDescending { it.lastActivity ?: "" }.take(3)
+                    if (active.isNotEmpty()) {
+                        item { SectionHeader("Recently active", action = { SeeAll(onOpenRepos, "All repos") }) }
+                        items(active, key = { "active-${it.id}" }) { repo ->
+                            Box(Modifier.padding(horizontal = ScreenPadding)) {
+                                RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
                             }
                         }
                     }
 
                     // Insights
                     if (repoState.repos.isNotEmpty()) {
-                        item { Spacer(Modifier.height(14.dp)) }
+                        item { SectionHeader("Your code") }
                         item {
                             val repos = repoState.repos
                             val languages = remember(repos) {
@@ -240,6 +285,32 @@ private fun SearchPill(onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+private const val CAROUSEL_MAX = 8
+
+@Composable
+private fun SeeAll(onClick: () -> Unit, label: String = "See all") {
+    TextButton(onClick = onClick) { Text(label, style = MaterialTheme.typography.labelLarge) }
+}
+
+/** Horizontal cards for repositories known by name. One card is shown full width, several scroll sideways. */
+@Composable
+private fun RepoCarousel(names: List<String>, known: Map<String, GhRepo>, actions: Actions) {
+    if (names.size == 1) {
+        val repo = known[names[0].lowercase()] ?: stubRepo(names[0])
+        Box(Modifier.padding(horizontal = ScreenPadding)) {
+            RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) }, modifier = Modifier.fillMaxWidth())
+        }
+    } else LazyRow(
+        contentPadding = PaddingValues(horizontal = ScreenPadding),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(names, key = { it.lowercase() }) { full ->
+            val repo = known[full.lowercase()] ?: stubRepo(full)
+            RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
         }
     }
 }
