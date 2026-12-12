@@ -1,7 +1,11 @@
 /**
- * Minimal Redis-over-HTTP client (Upstash REST protocol, also what Vercel's Upstash / KV integration provides).
- * No dependency: one POST to /pipeline runs several commands in order.
+ * Neon Postgres access. One small seam for the whole site: `query` for a single statement,
+ * `batch` for several statements that must succeed or fail together (one HTTP round trip).
+ *
+ * Uses Neon's serverless HTTP driver, so it works on Vercel without connection pools.
+ * Tables are created on first use, so connecting the database is the only setup step.
  */
+import { neon } from "@neondatabase/serverless";
 
 export class StoreError extends Error {
   constructor(message: string, readonly unconfigured = false) {
@@ -9,37 +13,117 @@ export class StoreError extends Error {
   }
 }
 
-type Command = ReadonlyArray<string | number>;
+export type Row = Record<string, unknown>;
+export type Statement = readonly [text: string, params?: readonly unknown[]];
 
-function config(): { url: string; token: string } | null {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  return { url: url.replace(/\/+$/, ""), token };
+export type Executor = {
+  query(text: string, params?: readonly unknown[]): Promise<Row[]>;
+  batch(statements: readonly Statement[]): Promise<Row[][]>;
+};
+
+/** Vercel's Neon integration sets DATABASE_URL (pooled) and POSTGRES_URL; either works. */
+function connectionString(): string | null {
+  const url = process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim();
+  return url || null;
 }
 
-export const storeConfigured = (): boolean => config() !== null;
+export const storeConfigured = (): boolean => override !== null || connectionString() !== null;
 
-/** Runs commands in order and returns each result. Throws StoreError if the store is missing or any command fails. */
-export async function run(commands: Command[]): Promise<unknown[]> {
-  const c = config();
-  if (!c) throw new StoreError("feedback storage is not configured", true);
-  let res: Response;
-  try {
-    res = await fetch(`${c.url}/pipeline`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(commands.map((cmd) => cmd.map(String))),
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch {
-    throw new StoreError("feedback storage is unreachable");
+// ---------- executors ----------
+
+let override: Executor | null = null;
+/** Tests only: run the same SQL against another Postgres client. */
+export function setExecutor(e: Executor | null): void {
+  override = e;
+  schemaReady = null;
+}
+
+let neonExecutor: { url: string; exec: Executor } | null = null;
+
+function defaultExecutor(): Executor {
+  const url = connectionString();
+  if (!url) throw new StoreError("database is not configured", true);
+  if (neonExecutor?.url === url) return neonExecutor.exec;
+  const sql = neon(url);
+  const exec: Executor = {
+    query: (text, params) => sql.query(text, params ? [...params] : []) as Promise<Row[]>,
+    batch: (statements) =>
+      sql.transaction((txn) => statements.map(([text, params]) => txn.query(text, params ? [...params] : []))) as Promise<Row[][]>,
+  };
+  neonExecutor = { url, exec };
+  return exec;
+}
+
+const executor = (): Executor => override ?? defaultExecutor();
+
+function wrap(e: unknown): never {
+  if (e instanceof StoreError) throw e;
+  // Keep the real reason in the server log (never the connection string); callers only see "unavailable".
+  const msg = e instanceof Error ? e.message : String(e);
+  console.error("[db]", msg.slice(0, 300));
+  throw new StoreError("database error");
+}
+
+// ---------- schema ----------
+
+const SCHEMA: string[] = [
+  `CREATE TABLE IF NOT EXISTS feedback (
+     id BIGSERIAL PRIMARY KEY,
+     category TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+     steps TEXT, area TEXT, impact TEXT, author TEXT, version TEXT, android TEXT, device TEXT,
+     status TEXT, reply TEXT,
+     likes INTEGER NOT NULL DEFAULT 0,
+     created_at BIGINT NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS feedback_new_idx ON feedback (created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS feedback_cat_new_idx ON feedback (category, created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS feedback_top_idx ON feedback (likes DESC, created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS feedback_cat_top_idx ON feedback (category, likes DESC, created_at DESC, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS feedback_likes (
+     feedback_id BIGINT NOT NULL REFERENCES feedback(id) ON DELETE CASCADE,
+     voter TEXT NOT NULL,
+     PRIMARY KEY (feedback_id, voter)
+   )`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+     key TEXT PRIMARY KEY,
+     count INTEGER NOT NULL,
+     reset_at TIMESTAMPTZ NOT NULL
+   )`,
+];
+
+let schemaReady: Promise<void> | null = null;
+
+function ensureSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = executor()
+      .batch(SCHEMA.map((s) => [s] as const))
+      .then(() => undefined)
+      .catch((e) => {
+        schemaReady = null; // try again on the next request
+        throw e;
+      });
   }
-  if (!res.ok) throw new StoreError(`feedback storage answered ${res.status}`);
-  const replies = (await res.json()) as { result?: unknown; error?: string }[];
-  return replies.map((r) => {
-    if (r.error) throw new StoreError(r.error);
-    return r.result;
-  });
+  return schemaReady;
+}
+
+// ---------- public API ----------
+
+/** Runs one statement. Throws StoreError if the database is missing or the statement fails. */
+export async function query(text: string, params?: readonly unknown[]): Promise<Row[]> {
+  try {
+    await ensureSchema();
+    return await executor().query(text, params);
+  } catch (e) {
+    return wrap(e);
+  }
+}
+
+/** Runs several statements as one transaction and returns each statement's rows. */
+export async function batch(statements: readonly Statement[]): Promise<Row[][]> {
+  try {
+    await ensureSchema();
+    return await executor().batch(statements);
+  } catch (e) {
+    return wrap(e);
+  }
 }

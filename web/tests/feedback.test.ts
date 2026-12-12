@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cleanText, countLinks, parseSubmission, recordFromHash, recordToHashArgs, toPublic, topScore,
+  cleanText, countLinks, parseSubmission, recordFromRow, toPublic,
 } from "../src/lib/feedback.ts";
 
 const base = { category: "bug", title: "Diff view jumps", body: "Opening a diff scrolls to the top every time.", anonymous: true };
@@ -67,25 +67,25 @@ test("cleanText removes invisible and control characters", () => {
   assert.equal(cleanText("  many   spaces\there ", false), "many spaces here");
 });
 
-test("top score ranks by likes, then by recency, and never lets recency beat a like", () => {
-  const older = topScore(3, 1_700_000_000_000);
-  const newer = topScore(3, 1_800_000_000_000);
-  assert.ok(newer > older);
-  assert.ok(topScore(4, 1_000_000_000_000) > topScore(3, 9_999_999_999_999));
-});
-
-test("records survive a round trip through a hash and hide device info on non-technical posts", () => {
-  const parsed = parseSubmission({ ...base, category: "bug", device: "Pixel 8", version: "1.1.0-beta" });
-  assert.ok(parsed.ok);
-  if (!parsed.ok) return;
-  const rec = { ...parsed.value, id: "7", createdAt: 1_790_000_000_000, likes: 2, status: "planned" as const };
-  const back = recordFromHash(recordToHashArgs(rec));
-  assert.ok(back);
-  assert.equal(back?.title, rec.title);
-  assert.equal(back?.likes, 2);
-  assert.equal(back?.status, "planned");
-  assert.equal(toPublic(back!, true).liked, true);
-  assert.equal(toPublic({ ...back!, category: "idea" }, false).device, undefined);
-  assert.equal(recordFromHash([]), null);
-  assert.equal(recordFromHash(["id", "x"]), null);
+test("rows from Postgres become records and hide device info on non-technical posts", () => {
+  const row = {
+    id: "7", category: "bug", title: "Diff view jumps", body: "Opening a diff scrolls to the top.",
+    steps: null, area: "Files & editor", impact: null, author: null, version: "1.1.0-beta", android: "14",
+    device: "Pixel 8", status: "planned", reply: null, likes: 2, created_at: "1790000000000",
+  };
+  const rec = recordFromRow(row);
+  assert.ok(rec);
+  assert.equal(rec?.id, "7");
+  assert.equal(rec?.createdAt, 1_790_000_000_000);
+  assert.equal(rec?.likes, 2);
+  assert.equal(rec?.status, "planned");
+  assert.equal(rec?.author, null);
+  assert.equal(rec?.steps, undefined);
+  assert.equal(toPublic(rec!, true).liked, true);
+  assert.equal(toPublic(rec!, false).device, "Pixel 8");
+  assert.equal(toPublic({ ...rec!, category: "idea" }, false).device, undefined);
+  assert.equal(recordFromRow({ ...row, status: "bogus" })?.status, undefined);
+  assert.equal(recordFromRow({ ...row, category: "nope" }), null);
+  assert.equal(recordFromRow({ ...row, id: "abc" }), null);
+  assert.equal(recordFromRow(null), null);
 });

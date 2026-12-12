@@ -175,54 +175,33 @@ export function parseSubmission(input: unknown): Parsed {
   };
 }
 
-// ---------- ranking ----------
-
-/** Likes first, newest breaks ties. createdAt/1e14 stays below 1, so it never outweighs a like. */
-export function topScore(likes: number, createdAt: number): number {
-  return likes + createdAt / 1e14;
-}
-
 // ---------- storage shape ----------
 
-const FIELDS = [
-  "id", "category", "title", "body", "steps", "area", "impact", "author",
-  "version", "android", "device", "createdAt", "likes", "status", "reply",
-] as const;
-
-/** Flattens a record into HSET arguments, skipping empty values. */
-export function recordToHashArgs(rec: FeedbackRecord): string[] {
-  const out: string[] = [];
-  for (const key of FIELDS) {
-    const value = rec[key as keyof FeedbackRecord];
-    if (value === undefined || value === null || value === "") continue;
-    out.push(key, String(value));
-  }
-  return out;
-}
-
-/** Rebuilds a record from an HGETALL reply (a flat [key, value, ...] list). */
-export function recordFromHash(flat: unknown): FeedbackRecord | null {
-  if (!Array.isArray(flat) || flat.length < 2) return null;
-  const m: Record<string, string> = {};
-  for (let i = 0; i + 1 < flat.length; i += 2) m[String(flat[i])] = String(flat[i + 1]);
-  if (!isFeedbackId(m.id) || !isCategory(m.category) || !m.title || !m.body) return null;
-  const createdAt = Number(m.createdAt);
+/** Rebuilds a record from a Postgres row (column names as in db/schema.sql). Returns null for a malformed row. */
+export function recordFromRow(row: Record<string, unknown> | null | undefined): FeedbackRecord | null {
+  if (!row) return null;
+  const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+  const id = String(row.id ?? "");
+  const title = text(row.title);
+  const body = text(row.body);
+  if (!isFeedbackId(id) || !isCategory(row.category) || !title || !body) return null;
+  const createdAt = Number(row.created_at);
   return {
-    id: m.id,
-    category: m.category,
-    title: m.title,
-    body: m.body,
-    steps: m.steps,
-    area: m.area,
-    impact: m.impact,
-    author: m.author ? m.author : null,
-    version: m.version,
-    android: m.android,
-    device: m.device,
+    id,
+    category: row.category,
+    title,
+    body,
+    steps: text(row.steps),
+    area: text(row.area),
+    impact: text(row.impact),
+    author: text(row.author) ?? null,
+    version: text(row.version),
+    android: text(row.android),
+    device: text(row.device),
     createdAt: Number.isFinite(createdAt) ? createdAt : 0,
-    likes: Math.max(0, Math.trunc(Number(m.likes) || 0)),
-    status: isStatus(m.status) ? m.status : undefined,
-    reply: m.reply,
+    likes: Math.max(0, Math.trunc(Number(row.likes) || 0)),
+    status: isStatus(row.status) ? row.status : undefined,
+    reply: text(row.reply),
   };
 }
 

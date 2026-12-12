@@ -97,15 +97,23 @@ export default function FeedbackBoard({
     }
   };
 
-  const shown = filter === "all" ? counts.all : counts[filter];
+  const shown = counts[filter];
   const more = items.length < total;
 
   return (
-    <>
-      <div className="fb-tools">
+    <div className="fb-layout">
+      <aside className="fb-tools" aria-label="Filter feedback">
+        <p className="fb-side-label">Categories</p>
         <div className="fb-chips" role="group" aria-label="Filter by category">
-          <button type="button" className="fb-chip" aria-pressed={filter === "all"} onClick={() => choose("all", sort)}>
-            All <span>{counts.all}</span>
+          <button
+            type="button"
+            className="fb-chip"
+            aria-pressed={filter === "all"}
+            onClick={(e) => { choose("all", sort); keepInView(e.currentTarget); }}
+          >
+            <FeedbackIcon name="all" size={15} />
+            <em>All</em>
+            <span>{counts.all}</span>
           </button>
           {CATEGORIES.map((c) => (
             <button
@@ -114,45 +122,60 @@ export default function FeedbackBoard({
               className="fb-chip"
               style={{ "--c": c.color } as React.CSSProperties}
               aria-pressed={filter === c.id}
-              onClick={() => choose(c.id, sort)}
+              onClick={(e) => { choose(c.id, sort); keepInView(e.currentTarget); }}
             >
-              <FeedbackIcon name={c.id} size={14} />
-              {c.label} <span>{counts[c.id]}</span>
+              <FeedbackIcon name={c.id} size={15} />
+              <em>{c.label}</em>
+              <span>{counts[c.id]}</span>
             </button>
           ))}
         </div>
-        <div className="fb-seg" role="group" aria-label="Sort">
-          <button type="button" aria-pressed={sort === "new"} onClick={() => choose(filter, "new")}>Newest</button>
-          <button type="button" aria-pressed={sort === "top"} onClick={() => choose(filter, "top")}>Most liked</button>
+      </aside>
+
+      <section className="fb-feed" aria-label="Feedback posts">
+        <div className="fb-feedhead">
+          <p aria-live="polite">
+            {available ? `${shown} ${shown === 1 ? "post" : "posts"}` : "Feedback"}
+            {filter !== "all" && <> in <b>{catById(filter).label}</b></>}
+          </p>
+          <div className="fb-seg" role="group" aria-label="Sort">
+            <button type="button" aria-pressed={sort === "new"} onClick={() => choose(filter, "new")}>Newest</button>
+            <button type="button" aria-pressed={sort === "top"} onClick={() => choose(filter, "top")}>Most liked</button>
+          </div>
         </div>
-      </div>
 
-      {error && <p className="fb-error" role="alert">{error}</p>}
+        {error && <p className="fb-error" role="alert">{error}</p>}
 
-      {!available ? (
-        <div className="fb-empty"><b>The board is being set up</b>Feedback will appear here very soon.</div>
-      ) : items.length === 0 && !busy ? (
-        <div className="fb-empty">
-          <b>{shown === 0 && filter === "all" ? "Nothing here yet" : "No posts in this category"}</b>
-          {filter === "all"
-            ? "Be the first: open the GitPlay app, then Menu → Feedback."
-            : "Try another category, or post one from the app."}
-        </div>
-      ) : (
-        <ol className="fb-list" aria-busy={busy}>
-          {items.map((item) => (
-            <Post key={item.id} item={item} onLike={() => like(item)} />
-          ))}
-        </ol>
-      )}
+        {!available ? (
+          <div className="fb-empty"><b>The board is being set up</b>Feedback will appear here very soon.</div>
+        ) : items.length === 0 && !busy ? (
+          <div className="fb-empty">
+            <b>{shown === 0 && filter === "all" ? "Nothing here yet" : "No posts in this category"}</b>
+            {filter === "all"
+              ? "Be the first: open the GitPlay app, then Menu → Feedback."
+              : "Try another category, or post one from the app."}
+          </div>
+        ) : (
+          <ol className="fb-list" aria-busy={busy}>
+            {items.map((item) => (
+              <Post key={item.id} item={item} onLike={() => like(item)} />
+            ))}
+          </ol>
+        )}
 
-      {available && more && (
-        <button type="button" className="fb-more" disabled={busy} onClick={() => load(filter, sort, items.length, true)}>
-          {busy ? "Loading…" : "Show more"}
-        </button>
-      )}
-    </>
+        {available && more && (
+          <button type="button" className="fb-more" disabled={busy} onClick={() => load(filter, sort, items.length, true)}>
+            {busy ? "Loading…" : "Show more"}
+          </button>
+        )}
+      </section>
+    </div>
   );
+}
+
+/** On a phone the chips scroll sideways; keep the one just tapped in view. */
+function keepInView(el: HTMLElement) {
+  el.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
 }
 
 function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
@@ -187,12 +210,12 @@ function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
 
         <h2>{item.title}</h2>
         <p className={`fb-body${long && !open ? " clamp" : ""}`}>{item.body}</p>
-        {item.steps && (open || !long) && (
+        {item.steps && open && (
           <div className="fb-steps"><b>Steps to reproduce</b><p>{item.steps}</p></div>
         )}
         {(long || item.steps) && (
           <button type="button" className="fb-link" onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? "Show less" : item.steps && !long ? "Show steps" : "Read more"}
+            {open ? "Show less" : long ? "Read more" : "Show steps"}
           </button>
         )}
 

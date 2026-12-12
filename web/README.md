@@ -7,7 +7,7 @@ Official homepage and serverless endpoints for [GitPlay](#), an independent nati
 - `/api/auth/start` — begins browser sign-in for the Android app (sets short-lived cookies, redirects to GitHub)
 - `/api/auth/callback` — GitHub App authorization / setup callback; for app sign-ins it returns the token to the app **encrypted** (AES-256-GCM with a one-time key the app generated) via `gitplay://auth?d=...`
 - `/api/github/webhook` — GitHub App webhook receiver
-- `/feedback` — public feedback board: posts from the app, category tags, likes, optional developer replies
+- `/feedback` — public feedback board: posts from the app, category tags, likes, optional developer replies. Responsive: sticky category sidebar on desktop, wrapped chips on tablet, scrolling chip bar on phones
 - `/api/feedback` — list and post feedback; `/api/feedback/:id/like` toggles a like
 - No accounts, no analytics. The only stored data is feedback posts and likes (see *Feedback board*).
 
@@ -23,7 +23,7 @@ Copy `.env.example` to `.env.local` for local development. **Never commit real s
 | `GITHUB_WEBHOOK_SECRET` | webhook | Random string, same value as in the App's webhook settings |
 | `GITHUB_CALLBACK_URL` | callback | Exactly equals a registered Callback URL, e.g. `https://your-domain.com/api/auth/callback` |
 | `NEXT_PUBLIC_SITE_URL` | site | e.g. `https://your-domain.com` |
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | feedback | Redis REST storage (also read as `UPSTASH_REDIS_REST_URL` / `_TOKEN`) |
+| `DATABASE_URL` | feedback | Neon Postgres connection string (also read as `POSTGRES_URL`). Added automatically by Vercel's Neon integration |
 | `FEEDBACK_ADMIN_TOKEN` | feedback | Optional. Enables reply / status / delete |
 | `FEEDBACK_SALT` | feedback | Optional. Extra secret for the like and rate-limit hashes |
 
@@ -33,7 +33,7 @@ Generate a webhook secret: `openssl rand -hex 32`
 
 The Android app posts feedback to `POST /api/feedback`; `/feedback` shows it publicly, with a category tag on every post and a like button.
 
-**Storage.** Anything Redis-compatible over the Upstash REST API. On Vercel: *Storage → Marketplace → Upstash Redis → Connect Project*; it adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Without them the page says the board is being set up and the app falls back to email.
+**Storage.** Neon Postgres, through Neon's serverless HTTP driver (no connection pool to manage). On Vercel: *Storage → Marketplace → Neon → Connect Project*; it adds `DATABASE_URL`. Then redeploy. The tables (`feedback`, `feedback_likes`, `rate_limits`) are created automatically on the first request; `db/schema.sql` documents them and can be run by hand. Without `DATABASE_URL` the page says the board is being set up and the app falls back to email. The same database can serve the future `/admin`.
 
 **What is public.** Category, title, details, optional steps/impact/area, app version, Android version, the GitHub username (only if the person didn't choose anonymous) and, for technical reports only, the device model. Likes are stored as salted hashes of a random id the browser or app keeps; addresses are only used, hashed, for rate limits.
 

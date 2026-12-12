@@ -44,11 +44,13 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
       <SiteHeader current="feedback" />
       <main className="fb">
         <section className="fb-head">
-          <p className="fb-eyebrow"><FeedbackIcon name="chat" size={14} /> Public beta feedback</p>
-          <h1>What testers are telling us</h1>
-          <p>
-            Every report from the GitPlay app lands here, in the open. Like the ones that matter to you; they decide what gets looked at first.
-          </p>
+          <div>
+            <p className="fb-eyebrow"><FeedbackIcon name="chat" size={14} /> Public beta feedback</p>
+            <h1>What testers are telling us</h1>
+            <p className="fb-lede">
+              Every report from the GitPlay app lands here, in the open. Like the ones that matter to you; they decide what gets looked at first.
+            </p>
+          </div>
           <ol className="fb-how" aria-label="How to send feedback">
             <li><b>1</b> Open GitPlay</li>
             <li><b>2</b> Menu → Feedback</li>
