@@ -1,8 +1,13 @@
-@file:OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 
 package com.gitplay.app.ui.feedback
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -76,6 +81,7 @@ import com.gitplay.app.ui.edit.DiscardDialog
 import com.gitplay.app.ui.edit.ErrorNote
 import com.gitplay.app.ui.settings.SettingsGroup
 import com.gitplay.app.ui.settings.SwitchSetting
+import kotlinx.coroutines.launch
 
 private fun FeedbackCategory.icon(): Int = when (this) {
     FeedbackCategory.BUG -> Ic.Bug
@@ -147,6 +153,28 @@ private fun Form(
 ) {
     val category = draft.category
     val scheme = MaterialTheme.colorScheme
+    // Set once Post is tapped too early; from then on whatever is missing turns red.
+    var tried by remember { mutableStateOf(false) }
+    val categoryView = remember { BringIntoViewRequester() }
+    val titleFocus = remember { FocusRequester() }
+    val bodyFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val titleLeft = FeedbackRules.TITLE_MIN - draft.title.trim().length
+    val bodyLeft = FeedbackRules.BODY_MIN - draft.body.trim().length
+    fun need(left: Int, typed: String) = when {
+        left <= 0 || (typed.isEmpty() && !tried) -> null
+        else -> "$left more character${if (left == 1) "" else "s"} needed"
+    }
+    val titleNeed = need(titleLeft, draft.title)
+    val bodyNeed = need(bodyLeft, draft.body)
+    val goToMissing: () -> Unit = {
+        when {
+            category == null -> scope.launch { categoryView.bringIntoView() }
+            titleLeft > 0 -> titleFocus.requestFocus()
+            bodyLeft > 0 -> bodyFocus.requestFocus()
+        }
+    }
 
     Text(
         "Tell us what works and what doesn’t. Your post appears on our public feedback page, where others can like it.",
@@ -155,7 +183,7 @@ private fun Form(
     )
 
     Block("What kind of feedback?") {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(modifier = Modifier.bringIntoViewRequester(categoryView), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FeedbackCategory.entries.forEach { c ->
                 CategoryChip(c, selected = c == category) { vm.setCategory(c) }
             }
@@ -175,13 +203,13 @@ private fun Form(
         placeholder = { Text(category?.titleExample ?: "A short summary") },
         supportingText = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(draft.titleProblem() ?: draft.linksProblem() ?: " ")
+                Text(draft.titleProblem() ?: draft.linksProblem() ?: titleNeed ?: " ")
                 Text("${draft.title.trim().length}/${FeedbackRules.TITLE_MAX}")
             }
         },
-        isError = draft.titleProblem() != null,
+        isError = draft.titleProblem() != null || (tried && titleLeft > 0),
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().focusRequester(titleFocus),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
     )
 
@@ -192,12 +220,12 @@ private fun Form(
         placeholder = { Text(category?.detailsHint ?: "What happened, or what would you like?") },
         supportingText = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(draft.bodyProblem() ?: " ")
+                Text(draft.bodyProblem() ?: bodyNeed ?: " ")
                 Text("${draft.body.trim().length}/${FeedbackRules.BODY_MAX}")
             }
         },
-        isError = draft.bodyProblem() != null,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp),
+        isError = draft.bodyProblem() != null || (tried && bodyLeft > 0),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp).focusRequester(bodyFocus),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
     )
 
@@ -277,9 +305,35 @@ private fun Form(
     }
 
     val blocker = draft.blocker()
+    // A live checklist above the button: what is done, what is left, tap to jump there.
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        listOf("Category" to (category != null), "Title" to (titleLeft <= 0), "Details" to (bodyLeft <= 0)).forEach { (label, done) ->
+            FilterChip(
+                selected = done,
+                onClick = { if (!done) { tried = true; goToMissing() } },
+                label = { Text(if (done) "✓ $label" else "○ $label", color = if (tried && !done) scheme.error else scheme.onSurface) },
+            )
+        }
+    }
+    if (blocker != null && (tried || !draft.isEmpty)) {
+        Text(
+            "Before posting: $blocker",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (tried) scheme.error else scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
     Button(
-        onClick = vm::submit,
-        enabled = blocker == null && !ui.sending,
+        onClick = {
+            if (blocker == null) vm.submit() else {
+                tried = true
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                goToMissing()
+            }
+        },
+        enabled = !ui.sending,
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
     ) {
         if (ui.sending) {
@@ -292,16 +346,6 @@ private fun Form(
             Text("Post feedback")
         }
     }
-    if (blocker != null && !draft.isEmpty) {
-        Text(
-            blocker,
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onEmail) {
             Icon(painterResource(Ic.Mail), null, Modifier.size(18.dp))

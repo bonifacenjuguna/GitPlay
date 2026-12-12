@@ -178,6 +178,8 @@ fun DashboardScreen(
                         )
                     }
 
+                    item { AppNotices() }
+
                     item { QuickActions(shortcuts) }
 
                     // Runs the user is watching right now
@@ -220,6 +222,8 @@ fun DashboardScreen(
                             AttentionTiles(counts.assigned, counts.pulls, counts.reviews, onOpenWork)
                         }
                     }
+
+                    item { FeedbackCard(actions.feedback) }
 
                     // Continue where you left off
                     val byName = repoState.repos.associateBy { it.fullName.lowercase() }

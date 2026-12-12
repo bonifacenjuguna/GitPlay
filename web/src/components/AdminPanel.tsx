@@ -2,17 +2,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { STATUSES, type FeedbackRecord } from "@/lib/feedback";
 import type { Settings } from "@/lib/settings";
+import Announcements from "@/components/admin/Announcements";
+import type { Notice } from "@/lib/notices";
+
+// Add a future tool here and give it a panel below.
+const SECTIONS = ["Overview", "Feedback", "Announce", "Site"] as const;
 
 const VIEWS = ["Inbox", "Open", "Pinned", "Hidden", "All"] as const;
 const FIELDS: [keyof Settings, string][] = [
-  ["banner", "Announcement banner (empty hides it)"], ["hero_title", "Home headline"], ["hero_text", "Home intro"],
+  ["hero_title", "Home headline"], ["hero_text", "Home intro"],
   ["app_url", "Android app download link (https)"], ["blocked_words", "Words to mask in new posts (comma separated)"],
 ];
 
 export default function AdminPanel({ login }: { login: string }) {
   const [items, setItems] = useState<FeedbackRecord[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [view, setView] = useState<(typeof VIEWS)[number] | "Site">("Inbox");
+  const [view, setView] = useState<(typeof VIEWS)[number]>("Inbox");
+  const [section, setSection] = useState<(typeof SECTIONS)[number]>("Overview");
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [note, setNote] = useState("Loading…");
@@ -22,14 +29,14 @@ export default function AdminPanel({ login }: { login: string }) {
     if (res.status === 401) return location.reload();
     if (!res.ok) return setNote("Couldn’t load. Check the database connection and refresh.");
     const data = await res.json();
-    setItems(data.items); setSettings(data.settings); setNote("");
+    setItems(data.items); setSettings(data.settings); setNotices(data.notices); setNote("");
   }, []);
   useEffect(() => { void load(); }, [load]);
 
   const send = async (body: object, done = "Saved") => {
     const res = await fetch("/api/admin", { method: "POST", body: JSON.stringify(body) });
-    if (!res.ok) return setNote((await res.json()).error);
-    await load(); setNote(done);
+    if (!res.ok) { setNote((await res.json()).error); return false; }
+    await load(); setNote(done); return true;
   };
   const patch = (ids: string[], p: object) => send({ action: "update", ids, patch: p });
   const remove = (ids: string[]) => {
@@ -45,22 +52,45 @@ export default function AdminPanel({ login }: { login: string }) {
   const ids = picked.filter((id) => shown.some((i) => i.id === id));
 
   return (
-    <main className="adm">
+    <main className="shell">
+      <nav className="side" aria-label="Admin sections">
+        {SECTIONS.map((x) => (
+          <button key={x} aria-current={section === x ? "page" : undefined} onClick={() => { setSection(x); setPicked([]); }}>{x}</button>
+        ))}
+      </nav>
+      <div className="adm">
       <div className="adm-row">
-        <h1>Admin</h1>
+        <h1>{section === "Announce" ? "Announcements" : section}</h1>
         <span>{login}</span>
         <button onClick={() => fetch("/api/admin", { method: "DELETE" }).then(() => location.reload())}>Sign out</button>
       </div>
-      <nav className="adm-row">
-        {[...VIEWS, "Site" as const].map((v) => (
-          <button key={v} aria-pressed={view === v} onClick={() => { setView(v); setPicked([]); }}>
-            {v}{v !== "Site" && ` ${items.filter((i) => inView(i, v)).length}`}
-          </button>
-        ))}
-      </nav>
       <p role="status">{note}</p>
 
-      {view === "Site" ? settings && (
+      {section === "Overview" && (
+        <>
+          <div className="stats">
+            {([["Needs triage", items.filter((i) => inView(i, "Inbox")).length, "Inbox"],
+              ["Planned or in work", items.filter((i) => inView(i, "Open")).length, "Open"],
+              ["Fixed", items.filter((i) => i.status === "done").length, "All"],
+              ["Hidden", items.filter((i) => i.hidden).length, "Hidden"]] as const).map(([label, n, v]) => (
+              <button key={label} className="glass" onClick={() => { setSection("Feedback"); setView(v); }}><strong>{n}</strong>{label}</button>
+            ))}
+          </div>
+          <section className="glass adm-card">
+            <h2>Most liked, still open</h2>
+            {items.filter((i) => !i.hidden && i.status !== "done" && i.status !== "declined").sort((x, y) => y.likes - x.likes).slice(0, 5)
+              .map((i) => <div key={i.id} className="adm-row"><span>{i.title}</span><small>{i.likes} likes</small></div>)}
+          </section>
+          <div className="adm-row">
+            <span>{notices.filter((n) => n.active).length} live announcements</span>
+            <button onClick={() => setSection("Announce")}>Write one</button>
+          </div>
+        </>
+      )}
+
+      {section === "Announce" && <Announcements items={notices} send={send} />}
+
+      {section === "Site" && settings && (
         <section className="glass adm-card">
           {FIELDS.map(([key, label]) => (
             <label key={key}>{label}
@@ -74,8 +104,15 @@ export default function AdminPanel({ login }: { login: string }) {
           </label>
           <button onClick={() => send({ action: "settings", settings }, "Site updated")}>Save changes</button>
         </section>
-      ) : (
+      )}
+
+      {section === "Feedback" && (
         <>
+          <div className="adm-row">
+            {VIEWS.map((v) => (
+              <button key={v} aria-pressed={view === v} onClick={() => { setView(v); setPicked([]); }}>{v} {items.filter((i) => inView(i, v)).length}</button>
+            ))}
+          </div>
           <input type="search" placeholder="Search title, details or author" value={q} onChange={(e) => setQ(e.target.value)} />
           {ids.length > 0 && (
             <div className="adm-row">
@@ -115,6 +152,7 @@ export default function AdminPanel({ login }: { login: string }) {
           ))}
         </>
       )}
+      </div>
     </main>
   );
 }

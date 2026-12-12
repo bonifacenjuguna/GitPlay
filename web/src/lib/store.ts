@@ -87,6 +87,13 @@ const SCHEMA: string[] = [
   `ALTER TABLE feedback ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE feedback ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS announcements (
+     id BIGSERIAL PRIMARY KEY, message TEXT NOT NULL, link TEXT, places TEXT NOT NULL,
+     pinned BOOLEAN NOT NULL DEFAULT false, active BOOLEAN NOT NULL DEFAULT true
+   )`,
+  // Carries the old single banner over, once.
+  `WITH old AS (DELETE FROM settings WHERE key = 'banner' AND value <> '' RETURNING value)
+   INSERT INTO announcements (message, places) SELECT value, 'home' FROM old`,
   `CREATE TABLE IF NOT EXISTS rate_limits (
      key TEXT PRIMARY KEY,
      count INTEGER NOT NULL,

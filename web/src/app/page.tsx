@@ -3,6 +3,8 @@ import Phone from "@/components/Phone";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import SiteHeader from "@/components/SiteHeader";
+import Notices from "@/components/Notices";
+import { liveNotices } from "@/lib/notices-db";
 import { getSettings } from "@/lib/settings";
 
 const features = [
@@ -21,7 +23,7 @@ export default async function Home() {
   return (
     <div className="wrap" id="top">
       <SiteHeader />
-      {site.banner && <p className="glass banner">{site.banner}</p>}
+      <Notices items={(await liveNotices()).filter((n) => n.places.includes("home"))} />
 
       <main>
         <section className="hero">

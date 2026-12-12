@@ -1,4 +1,6 @@
 "use client";
+import Notices from "@/components/Notices";
+import type { Notice } from "@/lib/notices";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import FeedbackIcon from "@/components/FeedbackIcons";
@@ -32,8 +34,8 @@ function voterId(): string {
 }
 
 export default function FeedbackBoard({
-  initial, initialFilter, initialSort, available,
-}: { initial: BoardData; initialFilter: Filter; initialSort: Sort; available: boolean }) {
+  initial, initialFilter, initialSort, available, notices,
+}: { notices: Notice[]; initial: BoardData; initialFilter: Filter; initialSort: Sort; available: boolean }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [sort, setSort] = useState<Sort>(initialSort);
   const [items, setItems] = useState<PublicItem[]>(initial.items);
@@ -133,6 +135,7 @@ export default function FeedbackBoard({
       </aside>
 
       <section className="fb-feed" aria-label="Feedback posts">
+        <Notices items={notices.filter((n) => n.places.includes("feedback") || n.places.includes(`cat:${filter}`))} />
         <div className="fb-feedhead">
           <p aria-live="polite">
             {available ? `${shown} ${shown === 1 ? "post" : "posts"}` : "Feedback"}

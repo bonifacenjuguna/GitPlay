@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, readSession } from "@/lib/admin";
 import { LIMITS, cleanText, isFeedbackId, isStatus, recordFromRow } from "@/lib/feedback";
 import { fail, json, readJson } from "@/lib/http";
+import { PLACES } from "@/lib/notices";
+import { allNotices } from "@/lib/notices-db";
 import { DEFAULTS, getSettings } from "@/lib/settings";
 import { query } from "@/lib/store";
 
@@ -17,7 +19,7 @@ export async function GET() {
   if (!(await signedIn())) return fail(401, "unauthorized");
   try {
     const rows = await query(`SELECT * FROM feedback ORDER BY pinned DESC, created_at DESC LIMIT 1000`);
-    return json({ items: rows.map(recordFromRow).filter(Boolean), settings: await getSettings() });
+    return json({ items: rows.map(recordFromRow).filter(Boolean), settings: await getSettings(), notices: await allNotices() });
   } catch {
     return fail(503, "unavailable");
   }
@@ -35,6 +37,23 @@ export async function POST(req: Request) {
         if (key === "app_url" && value && !value.startsWith("https://")) return fail(400, "App link must start with https://");
         await query(`INSERT INTO settings VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2`, [key, value]);
       }
+      return json({ ok: true });
+    }
+    if (b.action === "notice") {
+      const n = b.notice ?? {};
+      const id = isFeedbackId(n.id) ? n.id : null;
+      if (b.remove && id) {
+        await query(`DELETE FROM announcements WHERE id = $1::bigint`, [id]);
+        return json({ ok: true });
+      }
+      const message = cleanText(String(n.message ?? "").slice(0, 500), true);
+      const link = String(n.link ?? "").trim().slice(0, 300);
+      const places = PLACES.map((p) => p.id).filter((p) => Array.isArray(n.places) && n.places.includes(p));
+      if (!message || !places.length) return fail(400, "Write a message and pick at least one place");
+      if (link && !link.startsWith("https://")) return fail(400, "Link must start with https://");
+      const v = [message, link || null, places.join(","), n.pinned === true, n.active !== false];
+      if (id) await query(`UPDATE announcements SET message=$1, link=$2, places=$3, pinned=$4, active=$5 WHERE id=$6::bigint`, [...v, id]);
+      else await query(`INSERT INTO announcements (message, link, places, pinned, active) VALUES ($1,$2,$3,$4,$5)`, v);
       return json({ ok: true });
     }
     const ids = Array.isArray(b.ids) ? b.ids.filter(isFeedbackId).slice(0, 200) : [];

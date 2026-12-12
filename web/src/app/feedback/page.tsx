@@ -3,6 +3,7 @@ import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
 import FeedbackBoard, { type BoardData } from "@/components/FeedbackBoard";
 import FeedbackIcon from "@/components/FeedbackIcons";
+import { liveNotices } from "@/lib/notices-db";
 import { isCategory, type CategoryId } from "@/lib/feedback";
 import { listFeedback, type Counts } from "@/lib/feedback-db";
 import { storeConfigured } from "@/lib/store";
@@ -62,6 +63,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
 
         <FeedbackBoard
           initial={data}
+          notices={await liveNotices()}
           initialFilter={filter}
           initialSort={sort}
           available={available && !failed}

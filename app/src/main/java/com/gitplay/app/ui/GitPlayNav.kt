@@ -400,6 +400,10 @@ fun GitPlayRoot(container: AppContainer) {
         page(FEEDBACK) {
             val context = androidx.compose.ui.platform.LocalContext.current
             val vm: FeedbackViewModel = viewModel(factory = viewModelFactory { initializer { FeedbackViewModel(container) } })
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                com.gitplay.app.ui.home.FeedbackShortcut.category?.let(vm::setCategory)
+                com.gitplay.app.ui.home.FeedbackShortcut.category = null
+            }
             FeedbackScreen(vm = vm, onBack = actions.back, onEmail = { emailDeveloper(context) })
         }
 
