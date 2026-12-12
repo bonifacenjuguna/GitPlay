@@ -6,6 +6,7 @@
 -->
 
 ## v1.2.0-beta.1 — 2026-12-13
+- Sign-in: links to the Terms of Use and Privacy Policy, and no decorative GitHub logo on the welcome and sign-in screens.
 - Legal and safety: Terms acceptance before posting feedback, a Block user option that hides their comments, legal links and open-source notices in About.
 - Release dates: What's new in About now shows when each release came out.
 - New Statistics icon: a rising chart line.

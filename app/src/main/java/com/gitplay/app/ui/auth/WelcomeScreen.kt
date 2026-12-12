@@ -194,7 +194,7 @@ private fun HeroArt() {
         ) {
             Icon(painterResource(Ic.Logo), null, Modifier.size(56.dp), tint = scheme.onSurface)
         }
-        val chips = listOf(Ic.GitHub to 0f, Ic.Fork to 90f, Ic.StarOutline to 180f, Ic.Pull to 270f)
+        val chips = listOf(Ic.Fork to 0f, Ic.StarOutline to 120f, Ic.Pull to 240f)
         chips.forEach { (icon, start) ->
             val radians = Math.toRadians((angle + start).toDouble())
             Box(

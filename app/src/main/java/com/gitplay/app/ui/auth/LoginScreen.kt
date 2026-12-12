@@ -2,6 +2,12 @@
 
 package com.gitplay.app.ui.auth
 
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
+import com.gitplay.app.data.WEB_BASE_URL
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -93,19 +99,9 @@ fun LoginScreen(
             Spacer(Modifier.height(24.dp))
             Text("GitPlay", style = MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(8.dp))
-            // The GitHub mark sits inline, right before the word it belongs to.
-            val tagline = buildAnnotatedString {
-                appendInlineContent("github", "GitHub")
-                append(" GitHub in your pocket.\nBrowse code, review work, stay in flow.")
-            }
-            val inline = mapOf(
-                "github" to InlineTextContent(Placeholder(20.sp, 20.sp, PlaceholderVerticalAlign.TextCenter)) {
-                    Icon(painterResource(Ic.GitHub), null, Modifier.size(20.dp), tint = colors.onSurface)
-                },
-            )
+            val tagline = "GitHub in your pocket.\nBrowse code, review work, stay in flow."
             Text(
                 tagline,
-                inlineContent = inline,
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -196,6 +192,20 @@ fun LoginScreen(
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+            val link = TextLinkStyles(SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline))
+            Text(
+                buildAnnotatedString {
+                    append("By signing in, you agree to the ")
+                    withLink(LinkAnnotation.Url("$WEB_BASE_URL/terms", link)) { append("Terms of Use") }
+                    append(" and acknowledge the ")
+                    withLink(LinkAnnotation.Url("$WEB_BASE_URL/privacy", link)) { append("Privacy Policy") }
+                    append(".")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
             Spacer(Modifier.height(12.dp))
             Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium, color = colors.outline)
             Spacer(Modifier.height(12.dp))
