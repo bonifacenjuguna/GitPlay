@@ -128,8 +128,9 @@ fun FloatingNavBar(
     val haptics = LocalHapticFeedback.current
     val dark = LocalBase.current.luminance() < 0.5f
     val pillColor = scheme.primary.copy(alpha = if (dark) 0.20f else 0.10f)
-    // Mostly see-through: content passing underneath shows through. Nothing is captured or blurred, so it costs nothing.
-    val barColor = (if (dark) Color(0xFF1C1C20) else Color.White).copy(alpha = if (dark) 0.50f else 0.46f)
+    // Dense enough that a repo title or badge scrolling underneath can never compete with the tab labels. The frost
+    // below adds depth when it is available, but legibility must not depend on it, so the fill does the real work.
+    val barColor = (if (dark) Color(0xFF1C1C20) else Color.White).copy(alpha = if (dark) 0.88f else 0.92f)
 
     // A light frost behind the bar: the live page, blurred, inside a layer only as big as the bar. It is recorded once
     // (it points at the page's layer, so it stays current by itself) and only blurred, never refracted.
@@ -196,7 +197,7 @@ fun FloatingNavBar(
                     if (backdrop != null && Build.VERSION.SDK_INT >= 31 && !frostAt[0].isNaN()) {
                         if (!frostBuilt[0]) {
                             frostBuilt[0] = true
-                            val b = 12.dp.toPx()
+                            val b = 20.dp.toPx()
                             frost.renderEffect = BlurEffect(b, b, TileMode.Clamp)
                         }
                         val ox = frostAt[0]
