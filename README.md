@@ -1,4 +1,6 @@
-# GitPlay — v1.1.0 (beta)
+# GitPlay
+
+> **Changed something users can notice?** Add it to `web/releases/app.md` or `web/releases/web.md` ([VERSIONING.md](VERSIONING.md)).
 
 Native Android client for browsing **and editing** GitHub repositories. Kotlin · Jetpack Compose · Material 3 Expressive.
 
@@ -51,10 +53,12 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 - **Files** — syntax highlighting, find in file, go to line, rendered Markdown (tables, images, task lists), image preview with zoom, per-file history.
 - **Find in repository** — jump to any file by name or search code (GitHub code search).
 - **People** — profiles for users and organizations, followers, following, follow / unfollow.
-- **Settings** — theme (system / light / dark), Material You colors, pure-black mode, code font size, wrapping, line numbers, start screen, API rate-limit meter, cache and history controls, sign out.
+- **Settings** — theme (system / light / dark), Material You colors, pure-black mode, code font size, wrapping, line numbers, start screen, haptic feedback on/off, **app lock** (fingerprint / face / screen lock, with a timeout and a blank app-switcher card), cache and history controls, and **per-area reset** (appearance, code & reading, general, notifications, security, bookmarks & history, statistics, all settings, or erase everything), sign out.
 - Blue "Azure" design system; responses are cached with ETags so refreshes cost no rate limit.
 
 ## Feedback (beta)
+
+Content reporting: repositories, issues, pull requests, comments, gists and profiles have a **Report** entry in their ⋮ menu, and About has **Report & safety**. Reports open GitHub's own report form pre-filled with the link, because only GitHub can remove content; GitPlay can also notify the developer. About states plainly that GitPlay is an unofficial app.
 
 Menu → **Feedback** (right after Settings) opens a form: pick a category (Bug, Crash, Error, Idea, Design, Speed, Praise, Other), add a title and details, and for technical reports steps, impact and device details. The post appears on the website's public **/feedback** page with a category tag and a like button. People can post anonymously, and the private email option is still in About and on the form. Setup (storage, moderation) is in `web/README.md`.
 

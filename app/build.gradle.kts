@@ -15,6 +15,35 @@ val localProps = Properties().apply {
 fun config(name: String): String =
     (localProps.getProperty(name) ?: (findProperty(name) as String?) ?: "").trim().trim('"', '\'')
 
+// Version and "What's new" come from web/releases/*.md. Do not hardcode them here (see VERSIONING.md).
+val releaseDir = rootProject.layout.projectDirectory.dir("web/releases")
+val heading = releaseDir.file("app.md").asFile.readLines().first { it.startsWith("## ") }
+val (major, minor, patch, stage, n) = requireNotNull(
+    Regex("""^## v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?(?: — \S+)?$""").find(heading),
+) { "Bad version heading in web/releases/app.md: $heading" }.destructured
+// Always increases: alpha < beta < rc < stable.
+val stageCode = when (stage) { "alpha" -> n.toInt(); "beta" -> 30 + n.toInt(); "rc" -> 60 + n.toInt(); else -> 99 }
+
+/** Packs only the newest release of the app and of the website into the APK. */
+abstract class ReleaseAssets : DefaultTask() {
+    @get:InputDirectory abstract val source: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun generate() = listOf("app", "web").forEach { name ->
+        val lines = source.file("$name.md").get().asFile.readLines().dropWhile { !it.startsWith("## ") }
+        val latest = listOf(lines.first()) + lines.drop(1).takeWhile { !it.startsWith("## ") }
+        output.file("release-$name.md").get().asFile.writeText(latest.joinToString("\n"))
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<ReleaseAssets>("releaseAssets${variant.name}") { source.set(releaseDir) }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, ReleaseAssets::output)
+    }
+}
+
 android {
     namespace = "com.gitplay.app"
     compileSdk = 36
@@ -23,8 +52,8 @@ android {
         applicationId = "com.gitplay.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1.0-beta"
+        versionCode = major.toInt() * 1_000_000 + minor.toInt() * 10_000 + patch.toInt() * 100 + stageCode
+        versionName = heading.removePrefix("## v").substringBefore(" ")
 
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${config("GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${config("GITHUB_APP_SLUG")}\"")
@@ -82,6 +111,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.work.runtime)
+    // App lock: BiometricPrompt (fingerprint, face, or the phone's PIN / pattern / password as the fallback).
+    implementation(libs.androidx.biometric)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit)

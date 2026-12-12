@@ -61,6 +61,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     val snackbar = remember { SnackbarHostState() }
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
+    var reportTarget by remember { mutableStateOf<com.gitplay.app.ui.report.ReportTarget?>(null) }
     var newIssue by remember { mutableStateOf(false) }
     var newBranch by remember { mutableStateOf(false) }
     var newRelease by remember { mutableStateOf(false) }
@@ -90,6 +91,8 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
             else -> Unit
         }
     }
+
+    reportTarget?.let { com.gitplay.app.ui.report.ReportSheet(it) { reportTarget = null } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -124,6 +127,12 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                             onClick = { menu = false; copyText(context, "Clone URL", "$webUrl.git") },
                         )
                         DropdownMenuItem(text = { Text("View ${vm.owner}") }, onClick = { menu = false; actions.user(vm.owner) })
+                        if (repo?.canAdmin != true) {
+                            DropdownMenuItem(
+                                text = { Text("Report repository") },
+                                onClick = { menu = false; reportTarget = com.gitplay.app.ui.report.ReportTarget("repository", webUrl, vm.owner) },
+                            )
+                        }
                         if (repo != null) {
                             HorizontalDivider()
                             if (repo.canAdmin) {

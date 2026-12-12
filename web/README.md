@@ -117,6 +117,10 @@ curl -i -X POST http://localhost:3000/api/github/webhook \
   -H "X-Hub-Signature-256: $SIG" -d "$BODY"
 ```
 
+## Releases
+
+**Don’t forget:** website changes go in `releases/web.md`, app changes in `releases/app.md`. Both appear on `/versions`. See `../VERSIONING.md`. The app build reads these files too, so keep them here.
+
 ## Scripts
 
 `npm run dev` · `npm run build` · `npm run typecheck` · `npm test` (signature tests, Node 22.6+)

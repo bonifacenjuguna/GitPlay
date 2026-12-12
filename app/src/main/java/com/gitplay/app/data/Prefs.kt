@@ -17,6 +17,14 @@ enum class StartTab(val label: String) {
     HOME("Home"), REPOS("Repositories"), WORK("Work"), EXPLORE("Explore")
 }
 
+/** How long GitPlay may sit in the background before it asks you to unlock again. */
+enum class AppLockTimeout(val label: String, val millis: Long) {
+    IMMEDIATELY("Immediately", 0L),
+    SECONDS_30("After 30 seconds", 30_000L),
+    MINUTE_1("After 1 minute", 60_000L),
+    MINUTES_5("After 5 minutes", 300_000L),
+}
+
 /** A GitHub link opened from outside the app. */
 sealed interface DeepLink {
     data class Repo(val owner: String, val name: String) : DeepLink
@@ -123,6 +131,85 @@ class UserPrefs(context: Context) {
         sp.edit().putInt(KEY_AUTO_REFRESH, v).apply()
         _autoRefreshSeconds.value = v
     }
+
+    // ----- Haptics -----
+
+    private val _haptics = MutableStateFlow(sp.getBoolean(KEY_HAPTICS, true))
+    /** Vibration feedback across the app (navigation bar, long-presses, confirmations). Off silences all of it at once. */
+    val hapticsEnabled: StateFlow<Boolean> = _haptics.asStateFlow()
+    fun setHapticsEnabled(on: Boolean) {
+        sp.edit().putBoolean(KEY_HAPTICS, on).apply()
+        _haptics.value = on
+    }
+
+    // ----- App lock -----
+
+    private val _appLock = MutableStateFlow(sp.getBoolean(KEY_APP_LOCK, false))
+    /** Ask for fingerprint, face or the screen lock before GitPlay shows anything. */
+    val appLockEnabled: StateFlow<Boolean> = _appLock.asStateFlow()
+    fun setAppLockEnabled(on: Boolean) {
+        sp.edit().putBoolean(KEY_APP_LOCK, on).apply()
+        _appLock.value = on
+    }
+
+    private val _lockTimeout = MutableStateFlow(
+        runCatching { AppLockTimeout.valueOf(sp.getString(KEY_LOCK_TIMEOUT, null) ?: "SECONDS_30") }.getOrDefault(AppLockTimeout.SECONDS_30)
+    )
+    val lockTimeout: StateFlow<AppLockTimeout> = _lockTimeout.asStateFlow()
+    fun setLockTimeout(timeout: AppLockTimeout) {
+        sp.edit().putString(KEY_LOCK_TIMEOUT, timeout.name).apply()
+        _lockTimeout.value = timeout
+    }
+
+    private val _hideInRecents = MutableStateFlow(sp.getBoolean(KEY_HIDE_RECENTS, true))
+    /** While the lock is on, the app switcher shows a blank card instead of a preview of your repositories. */
+    val hideInRecents: StateFlow<Boolean> = _hideInRecents.asStateFlow()
+    fun setHideInRecents(on: Boolean) {
+        sp.edit().putBoolean(KEY_HIDE_RECENTS, on).apply()
+        _hideInRecents.value = on
+    }
+
+    // ----- Resets: each one touches only the area it names -----
+
+    fun resetAppearance() {
+        setThemeMode(ThemeMode.SYSTEM); setFileIconStyle(FileIconStyle.VIVID); setDynamicColor(false); setPureBlack(false)
+    }
+
+    fun resetReading() {
+        setWrapLines(false); setLineNumbers(true); setCodeFontSize(DEFAULT_FONT_SIZE); setRenderMarkdown(true)
+    }
+
+    fun resetGeneral() {
+        setStartTab(StartTab.HOME); setAutoRefreshSeconds(DEFAULT_AUTO_REFRESH); setHapticsEnabled(true)
+    }
+
+    /** Filters, quiet hours, live progress, check speed, scope, muted and per-repository switches, and every watched run. */
+    fun resetNotificationSettings() {
+        stopAllWatching()
+        setNotificationsEnabled(true)
+        setNotifyFilter(NotifyFilter(succeeded = true, failed = true, cancelled = false, onlyMine = false))
+        setQuietHours(QuietHours(enabled = false, startMinute = 22 * 60, endMinute = 7 * 60))
+        setLiveProgress(true)
+        setCheckFrequency(CheckFrequency.FAST)
+    }
+
+    /** Turns the lock off and restores its options. */
+    fun resetSecurity() {
+        setAppLockEnabled(false); setLockTimeout(AppLockTimeout.SECONDS_30); setHideInRecents(true)
+    }
+
+    /** Bookmarks, pins, recent repositories and search history of the signed-in account. */
+    fun clearLibraryData() {
+        clearBookmarks(); clearPins(); clearRecents(); clearSearches()
+    }
+
+    fun clearPins() {
+        _pinned.value = emptyList()
+        sp.edit().remove(nsKey(KEY_PINNED)).apply()
+    }
+
+    /** Erase everything: the file is emptied on disk at once. The app restarts straight afterwards, so no in-memory state matters. */
+    fun wipeEverything() = synchronized(notifyLock) { sp.edit().clear().commit() }
 
     // ----- Workflow notifications -----
 
@@ -545,6 +632,10 @@ class UserPrefs(context: Context) {
         const val MAX_AUTO_REFRESH = 600
         const val DEFAULT_AUTO_REFRESH = 30
 
+        private const val KEY_HAPTICS = "haptics"
+        private const val KEY_APP_LOCK = "app_lock"
+        private const val KEY_LOCK_TIMEOUT = "app_lock_timeout"
+        private const val KEY_HIDE_RECENTS = "hide_in_recents"
         private const val KEY_THEME = "theme"
         private const val KEY_FILE_ICONS = "file_icons"
         private const val KEY_DYNAMIC = "dynamic"

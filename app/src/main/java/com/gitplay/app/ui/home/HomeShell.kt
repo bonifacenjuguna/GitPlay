@@ -226,7 +226,6 @@ fun HomeShell(
 
                         DrawerLabel("Create")
                         DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
-                        DrawerItem("New gist", painterResource(Ic.Add)) { fromMenu(actions.newGist) }
                         DrawerItem("New issue", painterResource(Ic.Issue)) { createKind = CreateKind.ISSUE }
                         DrawerItem("New pull request", painterResource(Ic.Pull)) { createKind = CreateKind.PULL }
                         DrawerItem("New branch", painterResource(Ic.Branch)) { createKind = CreateKind.BRANCH }
@@ -253,7 +252,7 @@ fun HomeShell(
                         DrawerItem("Feedback", painterResource(Ic.Feedback)) { fromMenu(actions.feedback) }
                         DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }
                         Text(
-                            "GitPlay ${BuildConfig.VERSION_NAME}",
+                            "GitPlay v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 10.dp, bottom = 22.dp),

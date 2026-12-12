@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -139,8 +140,11 @@ fun GistScreen(vm: GistViewModel, actions: Actions) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var confirmDelete by remember { mutableStateOf(false) }
+    var reportMenu by remember { mutableStateOf(false) }
+    var reportTarget by remember { mutableStateOf<com.gitplay.app.ui.report.ReportTarget?>(null) }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val gist = (state as? UiState.Success)?.data
+    reportTarget?.let { com.gitplay.app.ui.report.ReportSheet(it) { reportTarget = null } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -151,6 +155,15 @@ fun GistScreen(vm: GistViewModel, actions: Actions) {
                     IconButton(onClick = { shareText(context, gist.htmlUrl) }) { Icon(painterResource(Ic.Link), "Share") }
                     IconButton(onClick = { actions.editGist(gist.id) }) { Icon(Icons.Default.Edit, "Edit") }
                     IconButton(onClick = { confirmDelete = true }, enabled = !busy) { Icon(Icons.Default.Delete, "Delete") }
+                    androidx.compose.foundation.layout.Box {
+                        IconButton(onClick = { reportMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        androidx.compose.material3.DropdownMenu(expanded = reportMenu, onDismissRequest = { reportMenu = false }) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Report gist") },
+                                onClick = { reportMenu = false; reportTarget = com.gitplay.app.ui.report.ReportTarget("gist", gist.htmlUrl.ifBlank { null }) },
+                            )
+                        }
+                    }
                 }
             })
         },

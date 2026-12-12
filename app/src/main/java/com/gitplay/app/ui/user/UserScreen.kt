@@ -107,6 +107,8 @@ fun UserScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var accountMenu by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var reportMenu by remember { mutableStateOf(false) }
+    var reportTarget by remember { mutableStateOf<com.gitplay.app.ui.report.ReportTarget?>(null) }
 
     var socials by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { socials = vm.socials() }
@@ -125,6 +127,7 @@ fun UserScreen(
         if (vm.isMe) myRepos?.filter { it.owner.login.equals(vm.login, ignoreCase = true) }?.sortedByDescending { it.lastActivity ?: "" } else null
     }
     val user = (userState as? UiState.Success)?.data
+    reportTarget?.let { com.gitplay.app.ui.report.ReportSheet(it) { reportTarget = null } }
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
@@ -145,6 +148,17 @@ fun UserScreen(
                 subtitle = if (user?.name != null) "@${vm.login}" else null,
                 onBack = actions.back,
                 actions = {
+                    if (user != null && !vm.isMe) {
+                        Box {
+                            IconButton(onClick = { reportMenu = true }) { Icon(androidx.compose.material.icons.Icons.Default.MoreVert, "More") }
+                            DropdownMenu(expanded = reportMenu, onDismissRequest = { reportMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Report user") },
+                                    onClick = { reportMenu = false; reportTarget = com.gitplay.app.ui.report.ReportTarget("user", user.htmlUrl.ifBlank { "https://github.com/${vm.login}" }, vm.login) },
+                                )
+                            }
+                        }
+                    }
                     if (user != null && vm.isMe) {
                         IconButton(onClick = actions.editProfile) {
                             Icon(androidx.compose.material.icons.Icons.Default.Edit, "Edit profile")

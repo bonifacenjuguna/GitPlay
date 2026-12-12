@@ -42,6 +42,9 @@ class AppContainer(context: Context) {
     val tokenStore = TokenStore(context)
     val prefs = UserPrefs(context).also { it.bindAccount(tokenStore.activeLogin.value) }
 
+    /** The biometric / screen-lock gate in front of the whole app (Settings > Security). */
+    val lock = com.gitplay.app.ui.lock.AppLock(prefs)
+
     /** Local, on-device usage statistics for the Statistics screen. */
     val stats = UsageStats(context)
 
@@ -98,6 +101,24 @@ class AppContainer(context: Context) {
 
     /** Disk size of cached responses, in bytes. */
     fun cacheSize(): Long = runCatching { httpCache.size() }.getOrDefault(0L)
+
+    /**
+     * Settings > Reset > Erase everything. Signs out every account, forgets every setting and statistic, empties the
+     * cache and stops all notifications. Files you downloaded stay where they are. The caller restarts the app afterwards.
+     * Call off the main thread.
+     */
+    fun eraseEverything() {
+        prefs.stopAllWatching()
+        tokenStore.removeAll()
+        RunWatcher.sync(appContext) // cancels polling while the watch list is already empty
+        androidx.core.app.NotificationManagerCompat.from(appContext).cancelAll()
+        stats.reset()
+        clearCache()
+        prefs.wipeEverything()
+        listOf("gitplay_stats", "gitplay_login", "feedback_card").forEach {
+            appContext.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
 
     /** Wipes cached API responses (used on sign-out and from Settings). Call off the main thread. */
     fun clearCache() {

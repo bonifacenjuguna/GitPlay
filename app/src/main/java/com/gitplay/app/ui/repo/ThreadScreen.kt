@@ -48,6 +48,7 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
     var sheet by remember { mutableStateOf<ThreadSheet?>(null) }
     var editingComment by remember { mutableStateOf<GhComment?>(null) }
     var deletingComment by remember { mutableStateOf<GhComment?>(null) }
+    var reportTarget by remember { mutableStateOf<com.gitplay.app.ui.report.ReportTarget?>(null) }
     var confirmDraft by remember { mutableStateOf(false) }
     val rawBase = "https://raw.githubusercontent.com/$owner/$name/HEAD/"
 
@@ -61,6 +62,7 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
     val canWrite = repo?.canWrite == true
     val isAuthor = me != null && issue?.user?.login.equals(me, ignoreCase = true)
     val canManage = canWrite || isAuthor
+    reportTarget?.let { com.gitplay.app.ui.report.ReportSheet(it) { reportTarget = null } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -125,7 +127,13 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
                         item {
                             Bubble(
                                 i.user?.login, i.user?.avatarUrl.orEmpty(), i.createdAt, "Author", onUser = actions.user,
-                                menu = if (canManage) ({ BubbleMenu(onEdit = { sheet = ThreadSheet.EDIT }, onDelete = null) }) else null,
+                                menu = if (canManage || !isAuthor) ({
+                                    BubbleMenu(
+                                        onEdit = if (canManage) ({ sheet = ThreadSheet.EDIT }) else null,
+                                        onDelete = null,
+                                        onReport = if (!isAuthor) ({ reportTarget = com.gitplay.app.ui.report.ReportTarget(if (isPull) "pull request" else "issue", i.htmlUrl.ifBlank { null }, i.user?.login) }) else null,
+                                    )
+                                }) else null,
                             ) {
                                 if (i.body.isNullOrBlank()) {
                                     Text("No description provided.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -150,12 +158,13 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
                             val mine = me != null && c.user?.login.equals(me, ignoreCase = true)
                             CommentBubble(
                                 c, rawBase, actions.user,
-                                menu = if (mine || canWrite) ({
+                                menu = {
                                     BubbleMenu(
                                         onEdit = if (mine) ({ editingComment = c }) else null,
-                                        onDelete = { deletingComment = c },
+                                        onDelete = if (mine || canWrite) ({ deletingComment = c }) else null,
+                                        onReport = if (!mine) ({ reportTarget = com.gitplay.app.ui.report.ReportTarget("comment", c.htmlUrl.ifBlank { null }, c.user?.login) }) else null,
                                     )
-                                }) else null,
+                                },
                                 reactions = if (me != null) ({ ReactionBar(c.reactions, onReact = { vm.react(c.id, it, me) }) }) else null,
                             )
                         }
@@ -217,13 +226,14 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
 private enum class ThreadSheet { EDIT, MERGE, REVIEW }
 
 @Composable
-private fun BubbleMenu(onEdit: (() -> Unit)?, onDelete: (() -> Unit)?) {
+private fun BubbleMenu(onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onReport: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onEdit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { open = false; onEdit() })
             if (onDelete != null) DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
+            if (onReport != null) DropdownMenuItem(text = { Text("Report") }, onClick = { open = false; onReport() })
         }
     }
 }

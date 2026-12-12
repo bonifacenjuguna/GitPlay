@@ -4,12 +4,23 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.fragment.app.FragmentActivity
+import com.gitplay.app.ui.components.GatedHaptics
+import com.gitplay.app.ui.lock.LockScreen
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.data.DeepLink
@@ -18,7 +29,8 @@ import com.gitplay.app.ui.GitPlayRoot
 import com.gitplay.app.ui.theme.GitPlayTheme
 import com.gitplay.app.ui.theme.isDarkFor
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (a ComponentActivity underneath) is what BiometricPrompt needs to show its sheet.
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -40,6 +52,15 @@ class MainActivity : ComponentActivity() {
             val dynamic by container.prefs.dynamicColor.collectAsStateWithLifecycle()
             val pureBlack by container.prefs.pureBlack.collectAsStateWithLifecycle()
             val fileIcons by container.prefs.fileIconStyle.collectAsStateWithLifecycle()
+            val locked by container.lock.locked.collectAsStateWithLifecycle()
+            val lockOn by container.prefs.appLockEnabled.collectAsStateWithLifecycle()
+            val hideInRecents by container.prefs.hideInRecents.collectAsStateWithLifecycle()
+            // One gate for every buzz in the app: the pref is read on each call, so the Settings switch works at once.
+            val systemHaptics = LocalHapticFeedback.current
+            val haptics = remember(systemHaptics) { GatedHaptics(systemHaptics) { container.prefs.hapticsEnabled.value } }
+            // With the lock on, the app switcher shows a blank card. Android 13+ hides only that preview; older versions
+            // can only do it with FLAG_SECURE, which also blocks screenshots, so it applies only while the lock is on.
+            LaunchedEffect(lockOn, hideInRecents) { applyRecentsPrivacy(lockOn && hideInRecents) }
             // AMOLED black wins over the theme choice: turning it on always means a dark, true-black app.
             val dark = isDarkFor(mode) || pureBlack
             // Keep status / navigation bar icons readable when the in-app theme differs from the system theme.
@@ -50,8 +71,15 @@ class MainActivity : ComponentActivity() {
                 )
             }
             GitPlayTheme(darkTheme = dark, dynamicColor = dynamic, pureBlack = pureBlack) {
-                androidx.compose.runtime.CompositionLocalProvider(com.gitplay.app.ui.components.LocalFileIconStyle provides fileIcons) {
-                    GitPlayRoot(container)
+                CompositionLocalProvider(
+                    com.gitplay.app.ui.components.LocalFileIconStyle provides fileIcons,
+                    LocalHapticFeedback provides haptics,
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        // While locked the app underneath stays alive but is hidden from touch and from TalkBack.
+                        Box(Modifier.fillMaxSize().then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)) { GitPlayRoot(container) }
+                        if (locked) LockScreen(container.prefs, container.lock)
+                    }
                 }
             }
         }
@@ -61,12 +89,27 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // The user may have allowed notifications (or signed in) while we were away.
         RunWatcher.sync(applicationContext)
-        (application as GitPlayApp).container.stats.sessionStart()
+        val container = (application as GitPlayApp).container
+        container.stats.sessionStart()
+        container.lock.onReturned()
     }
 
     override fun onStop() {
         super.onStop()
-        (application as GitPlayApp).container.stats.sessionEnd()
+        val container = (application as GitPlayApp).container
+        container.stats.sessionEnd()
+        // A rotation stops and restarts the activity too; that is not "leaving the app".
+        if (!isChangingConfigurations) container.lock.onLeft()
+    }
+
+    private fun applyRecentsPrivacy(hide: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!hide)
+        } else if (hide) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

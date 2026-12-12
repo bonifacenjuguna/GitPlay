@@ -87,6 +87,12 @@ class TokenStore(context: Context) {
         false
     }
 
+    /** Forgets every remembered account and signs out. Used by Settings > Reset > Erase everything. */
+    fun removeAll() = synchronized(lock) {
+        writeEntries(emptyList())
+        clearActive()
+    }
+
     /** Forgets one remembered account. Removing the active one signs it out. */
     fun remove(login: String) = synchronized(lock) {
         if (login.equals(_active.value, ignoreCase = true)) signOutActive()

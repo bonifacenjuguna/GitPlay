@@ -18,7 +18,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.widget.Toast
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.gitplay.app.data.AppLockTimeout
+import com.gitplay.app.ui.lock.Biometrics
+import com.gitplay.app.ui.lock.findFragmentActivity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,12 +73,53 @@ fun SettingsScreen(
     val searches by prefs.searches.collectAsStateWithLifecycle()
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
     val notifyOn by prefs.notificationsEnabled.collectAsStateWithLifecycle()
+    val haptics by prefs.hapticsEnabled.collectAsStateWithLifecycle()
+    val lockOn by prefs.appLockEnabled.collectAsStateWithLifecycle()
+    val lockTimeout by prefs.lockTimeout.collectAsStateWithLifecycle()
+    val hideRecents by prefs.hideInRecents.collectAsStateWithLifecycle()
+    val hapticFeedback = LocalHapticFeedback.current
     val gate = rememberNotificationGate(prefs)
     var blocked by remember { mutableStateOf(!RunNotifier.canPost(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { blocked = !RunNotifier.canPost(context) }
     gate.Dialogs()
     var pickStart by remember { mutableStateOf(false) }
     var pickRefresh by remember { mutableStateOf(false) }
+    var pickTimeout by remember { mutableStateOf(false) }
+    var needsScreenLock by remember { mutableStateOf(false) }
+    var resetTarget by remember { mutableStateOf<ResetTarget?>(null) }
+
+    // Turning the lock on or off first asks for the fingerprint / screen lock, which also proves it works before you rely on it.
+    val toggleLock: (Boolean) -> Unit = toggle@{ want ->
+        val activity = context.findFragmentActivity() ?: return@toggle
+        if (want) {
+            when (Biometrics.availability(context)) {
+                Biometrics.Availability.NOT_SET_UP -> needsScreenLock = true
+                Biometrics.Availability.UNAVAILABLE ->
+                    Toast.makeText(context, "This phone can’t check a fingerprint, face or screen lock right now", Toast.LENGTH_LONG).show()
+                Biometrics.Availability.READY -> Biometrics.prompt(activity, "Turn on app lock", "Confirm it’s you, so you can’t lock yourself out") {
+                    if (it == Biometrics.Result.Success) prefs.setAppLockEnabled(true)
+                }
+            }
+        } else {
+            Biometrics.prompt(activity, "Turn off app lock", "Confirm it’s you") {
+                if (it == Biometrics.Result.Success) prefs.setAppLockEnabled(false)
+            }
+        }
+    }
+
+    // Reset runs here. Erasing everything asks for the lock first, so a borrowed, unlocked phone can’t be wiped by a stranger.
+    val runReset: (ResetTarget) -> Unit = { target ->
+        val finish = {
+            vm.reset(target) {
+                if (target == ResetTarget.EVERYTHING) restartApp(context)
+                else Toast.makeText(context, target.doneMessage, Toast.LENGTH_SHORT).show()
+            }
+        }
+        val activity = context.findFragmentActivity()
+        if (target == ResetTarget.EVERYTHING && lockOn && activity != null) {
+            Biometrics.prompt(activity, "Erase everything", "Confirm it’s you") { if (it == Biometrics.Result.Success) finish() }
+        } else finish()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -177,6 +224,17 @@ fun SettingsScreen(
             SettingsGroup("General") {
                 row { NavSetting("Start screen", value = startTab.label) { pickStart = true } }
                 row {
+                    SwitchSetting(
+                        "Haptic feedback",
+                        "Light vibration on the navigation bar, long-presses and confirmations",
+                        haptics,
+                        onChange = { on ->
+                            prefs.setHapticsEnabled(on)
+                            if (on) hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress) // a taste of what you just turned on
+                        },
+                    )
+                }
+                row {
                     NavSetting(
                         "Auto refresh",
                         subtitle = "Updates issues, pull requests and reviews while the app is open",
@@ -245,6 +303,26 @@ fun SettingsScreen(
                 }
             }
 
+            SettingsGroup(
+                "Security",
+                footer = "Uses your fingerprint or face, with your phone’s PIN, pattern or password as the backup. " +
+                    "GitPlay never sees or stores any of them. If your phone’s screen lock is ever removed, the app lock turns itself off so you are never locked out.",
+            ) {
+                row { SwitchSetting("App lock", "Ask for fingerprint, face or screen lock when you open GitPlay", lockOn, onChange = toggleLock) }
+                if (lockOn) {
+                    row { NavSetting("Lock the app", value = lockTimeout.label) { pickTimeout = true } }
+                    row {
+                        SwitchSetting(
+                            "Hide in recent apps",
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "Show a blank card in the app switcher"
+                            else "Show a blank card in the app switcher. Screenshots are blocked while the lock is on",
+                            hideRecents,
+                            onChange = prefs::setHideInRecents,
+                        )
+                    }
+                }
+            }
+
             DataPrivacyGroup(
                 recents = recents.size,
                 searches = searches.size,
@@ -253,7 +331,59 @@ fun SettingsScreen(
                 onClearSearches = { prefs.clearSearches() },
                 onClearCache = { vm.clearCache() },
             )
+
+            ResetGroups(onPick = { resetTarget = it })
         }
+    }
+
+    resetTarget?.let { target ->
+        ResetDialog(
+            target = target,
+            onDismiss = { resetTarget = null },
+            onConfirm = { resetTarget = null; runReset(target) },
+        )
+    }
+
+    if (needsScreenLock) {
+        AlertDialog(
+            onDismissRequest = { needsScreenLock = false },
+            title = { Text("Set up a screen lock first") },
+            text = { Text("App lock uses your phone’s fingerprint, face or PIN, pattern or password. Add one in Android’s security settings, then come back and turn it on.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    needsScreenLock = false
+                    runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) { Text("Open security settings") }
+            },
+            dismissButton = { TextButton(onClick = { needsScreenLock = false }) { Text("Not now") } },
+        )
+    }
+
+    if (pickTimeout) {
+        AlertDialog(
+            onDismissRequest = { pickTimeout = false },
+            title = { Text("Lock the app") },
+            text = {
+                Column {
+                    AppLockTimeout.entries.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { prefs.setLockTimeout(option); pickTimeout = false }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = lockTimeout == option, onClick = { prefs.setLockTimeout(option); pickTimeout = false })
+                            Text(option.label)
+                        }
+                    }
+                    Text(
+                        "Picking a file or signing in through your browser leaves GitPlay for a moment. A short delay keeps those from asking you to unlock again.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickTimeout = false }) { Text("Close") } },
+        )
     }
 
     if (pickRefresh) {

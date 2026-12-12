@@ -52,19 +52,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.BuildConfig
+import com.gitplay.app.data.WEB_BASE_URL
 import com.gitplay.app.ui.components.BackTopBar
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.Tag
 import com.gitplay.app.ui.components.installUrl
 import com.gitplay.app.ui.feedback.emailDeveloper
+import com.gitplay.app.ui.report.ReportSheet
+import com.gitplay.app.ui.report.ReportTarget
 
 /** How many notes of a release show before "Show all". */
 private const val PREVIEW_NOTES = 3
 
 private class ChangelogSection(val title: String, val lines: List<String>)
 
-/** Reads assets/CHANGELOG.md: "## heading" starts a release, every other non-empty line is one paragraph. */
+/**
+ * Reads the generated release-*.md assets (latest release only). Edit web/releases/app.md or web.md, never the assets.
+ * "## heading" is the version, every other non-empty line is one note.
+ */
 private fun parseChangelog(text: String): List<ChangelogSection> {
     val out = mutableListOf<ChangelogSection>()
     var title: String? = null
@@ -86,10 +92,14 @@ private fun parseChangelog(text: String): List<ChangelogSection> {
 fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: () -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val changelog = remember {
-        runCatching {
-            context.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }
-        }.map(::parseChangelog).getOrDefault(emptyList())
+    var reportOpen by remember { mutableStateOf(false) }
+    if (reportOpen) ReportSheet(ReportTarget("content or abuse")) { reportOpen = false }
+    val releases = remember {
+        listOf("App" to "release-app.md", "Website" to "release-web.md").mapNotNull { (label, file) ->
+            runCatching { context.assets.open(file).bufferedReader().use { it.readText() } }
+                .map(::parseChangelog).getOrNull()?.firstOrNull()
+                ?.let { ChangelogSection("$label ${it.title.substringBefore(" ")}", it.lines) }
+        }
     }
 
     Scaffold(
@@ -100,12 +110,13 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            AppHeader()
+            AppHeader(releases.getOrNull(1)?.title)
+            UnofficialCard()
             FeedbackCard(onPost = onFeedback, onEmail = { emailDeveloper(context) })
 
             Column {
                 SectionTitle("What’s new")
-                WhatsNew(changelog)
+                WhatsNew(releases) { uriHandler.openUri("$WEB_BASE_URL/versions") }
             }
 
             Column {
@@ -129,8 +140,63 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
             }
 
             Column {
+                SectionTitle("Report & safety")
+                Row(
+                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LinkTile(
+                        "Report content", "Spam, abuse, malware or anything illegal", Ic.Shield,
+                        Modifier.weight(1f).fillMaxHeight(),
+                    ) { reportOpen = true }
+                    LinkTile(
+                        "Report a problem", "Something wrong with GitPlay itself", Ic.Bug,
+                        Modifier.weight(1f).fillMaxHeight(),
+                    ) { onFeedback() }
+                }
+                Text(
+                    "You can also report a single repository, comment, issue, gist or profile from its ⋮ menu. " +
+                        "Reports go to GitHub, which can review and remove content; GitPlay only displays what GitHub serves.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = ScreenPadding + 4.dp, vertical = 8.dp),
+                )
+            }
+
+            Column {
                 SectionTitle("Privacy")
                 PrivacyCard()
+            }
+        }
+    }
+}
+
+/** Plain disclosure that this is not GitHub's app. Sits right under the header so nobody has to look for it. */
+@Composable
+private fun UnofficialCard() {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = scheme.surfaceContainerLow,
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(scheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) { Icon(painterResource(Ic.Shield), null, Modifier.size(20.dp), tint = scheme.onSurface) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Unofficial GitHub app", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "GitPlay is made by an independent developer. It isn’t made, endorsed, sponsored or approved by GitHub, Inc. or Microsoft. " +
+                        "“GitHub” and the GitHub logo are trademarks of GitHub, Inc., used here only to say which service GitPlay connects to.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -148,7 +214,7 @@ private fun SectionTitle(text: String) {
 
 /** The app icon, the version, and three promises worth stating up front. */
 @Composable
-private fun AppHeader() {
+private fun AppHeader(website: String?) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp).fillMaxWidth(),
@@ -167,7 +233,8 @@ private fun AppHeader() {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("GitPlay", style = MaterialTheme.typography.headlineMedium)
-                    Tag("Version ${BuildConfig.VERSION_NAME}", accent = scheme.primary)
+                    Tag("App v${BuildConfig.VERSION_NAME}", accent = scheme.primary)
+                    website?.let { Tag(it) }
                 }
             }
             Text(
@@ -224,17 +291,16 @@ private fun FeedbackCard(onPost: () -> Unit, onEmail: () -> Unit) {
     }
 }
 
-/** Releases as a timeline: a dot per release on a rail, newest first. Only the newest is open; older ones sit behind a button. */
+/** Releases as a timeline: the latest app and website release. History lives on the website. */
 @Composable
-private fun WhatsNew(changelog: List<ChangelogSection>) {
+private fun WhatsNew(releases: List<ChangelogSection>, onHistory: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    var showOlder by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = scheme.surfaceContainerLow,
     ) {
-        if (changelog.isEmpty()) {
+        if (releases.isEmpty()) {
             Text(
                 "No release notes yet.",
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
@@ -243,19 +309,16 @@ private fun WhatsNew(changelog: List<ChangelogSection>) {
             return@Surface
         }
         Column(Modifier.fillMaxWidth().animateContentSize().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp)) {
-            val shown = if (showOlder) changelog else changelog.take(1)
-            shown.forEachIndexed { index, section ->
-                Release(section, latest = index == 0, last = index == shown.lastIndex)
+            releases.forEachIndexed { index, section ->
+                Release(section, latest = true, last = index == releases.lastIndex)
             }
-            if (changelog.size > 1) {
-                Text(
-                    if (showOlder) "Hide older versions" else "Show older versions",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.primary,
-                    modifier = Modifier.padding(top = 4.dp).clip(CircleShape).clickable { showOlder = !showOlder }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
+            Text(
+                "All versions on the web",
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.primary,
+                modifier = Modifier.padding(top = 4.dp).clip(CircleShape).clickable(onClick = onHistory)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }

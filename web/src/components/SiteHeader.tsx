@@ -3,7 +3,7 @@ import Logo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
 
 /** Top bar shared by every page: brand on the left, a short nav and the theme switch on the right. */
-export default function SiteHeader({ current }: { current?: "feedback" }) {
+export default function SiteHeader({ current }: { current?: "feedback" | "versions" }) {
   return (
     <header className="bar">
       <Link href="/" className="brand" aria-label="GitPlay home">
@@ -14,6 +14,9 @@ export default function SiteHeader({ current }: { current?: "feedback" }) {
         <nav aria-label="Site">
           <Link href="/feedback" className="navlink" aria-current={current === "feedback" ? "page" : undefined}>
             Feedback
+          </Link>
+          <Link href="/versions" className="navlink" aria-current={current === "versions" ? "page" : undefined}>
+            Versions
           </Link>
         </nav>
         <ThemeToggle />

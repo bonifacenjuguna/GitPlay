@@ -647,4 +647,34 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             _cacheBytes.value = container.cacheSize()
         }
     }
+
+    /** Runs one reset from Settings. [onDone] is called on the main thread when it has finished. */
+    fun reset(target: com.gitplay.app.ui.settings.ResetTarget, onDone: () -> Unit) {
+        val prefs = container.prefs
+        when (target) {
+            com.gitplay.app.ui.settings.ResetTarget.APPEARANCE -> prefs.resetAppearance()
+            com.gitplay.app.ui.settings.ResetTarget.READING -> prefs.resetReading()
+            com.gitplay.app.ui.settings.ResetTarget.GENERAL -> prefs.resetGeneral()
+            com.gitplay.app.ui.settings.ResetTarget.NOTIFICATIONS -> {
+                prefs.resetNotificationSettings()
+                com.gitplay.app.notify.RunWatcher.sync(container.appContext) // stops polling and clears the tray
+            }
+            com.gitplay.app.ui.settings.ResetTarget.SECURITY -> { prefs.resetSecurity(); container.lock.unlock() }
+            com.gitplay.app.ui.settings.ResetTarget.LIBRARY -> prefs.clearLibraryData()
+            com.gitplay.app.ui.settings.ResetTarget.STATISTICS -> container.stats.reset()
+            com.gitplay.app.ui.settings.ResetTarget.ALL_SETTINGS -> {
+                prefs.resetAppearance(); prefs.resetReading(); prefs.resetGeneral()
+                prefs.resetNotificationSettings(); prefs.resetSecurity(); container.lock.unlock()
+                com.gitplay.app.notify.RunWatcher.sync(container.appContext)
+            }
+            com.gitplay.app.ui.settings.ResetTarget.EVERYTHING -> {
+                viewModelScope.launch(Dispatchers.IO) {
+                    container.eraseEverything()
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { onDone() }
+                }
+                return
+            }
+        }
+        onDone()
+    }
 }
