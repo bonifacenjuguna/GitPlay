@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.gitplay.app.ui.about
 
 import android.content.Intent
@@ -5,29 +7,34 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,29 +42,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.BuildConfig
 import com.gitplay.app.ui.components.BackTopBar
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.ScreenPadding
+import com.gitplay.app.ui.components.Tag
 import com.gitplay.app.ui.components.installUrl
-import com.gitplay.app.ui.settings.NavSetting
-import com.gitplay.app.ui.settings.NoteRow
-import com.gitplay.app.ui.settings.SettingRow
-import com.gitplay.app.ui.settings.SettingsGroup
 
 /**
  * Where feedback goes. Leave empty to let the user pick any app from the share sheet,
  * or put your address here to open their mail app addressed to you.
  */
 private const val FEEDBACK_EMAIL = ""
+
+/** How many notes of a release show before "Show all". */
+private const val PREVIEW_NOTES = 3
 
 private class ChangelogSection(val title: String, val lines: List<String>)
 
@@ -88,134 +97,272 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit) {
             context.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }
         }.map(::parseChangelog).getOrDefault(emptyList())
     }
-    var showOlder by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { BackTopBar("About", onBack) },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             AppHeader()
+            FeedbackCard { sendFeedback(context) }
 
-            SettingsGroup("What’s new") {
-                if (changelog.isEmpty()) {
-                    row { NoteRow("No release notes yet.") }
-                } else {
-                    row {
-                        Column(Modifier.fillMaxWidth().animateContentSize()) {
-                            val shown = if (showOlder) changelog else changelog.take(1)
-                            shown.forEachIndexed { index, section ->
-                                if (index > 0) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = ScreenPadding),
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                    )
-                                }
-                                ReleaseBlock(section)
-                            }
-                        }
-                    }
-                    if (changelog.size > 1) {
-                        row {
-                            TextButton(onClick = { showOlder = !showOlder }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (showOlder) "Hide older versions" else "Show older versions")
-                            }
-                        }
-                    }
-                }
+            Column {
+                SectionTitle("What’s new")
+                WhatsNew(changelog)
             }
 
-            SettingsGroup("Beta feedback") {
-                row {
-                    SettingRow(
-                        title = "Send feedback",
-                        subtitle = "Something broken, or an idea? Your device and app version are added for you",
-                        onClick = { sendFeedback(context) },
-                        trailing = {
-                            Icon(painterResource(Ic.Send), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                    )
-                }
-            }
-
-            SettingsGroup("GitHub") {
-                row {
-                    NavSetting("Repository access", "Choose which repositories GitPlay can see", external = true) {
+            Column {
+                SectionTitle("GitHub")
+                Row(
+                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LinkTile(
+                        "Repository access", "Choose which repositories GitPlay can see", Ic.Eye,
+                        Modifier.weight(1f).fillMaxHeight(),
+                    ) {
                         onRepositoryAccess()
                         uriHandler.openUri(installUrl())
                     }
-                }
-                row {
-                    NavSetting("Open GitHub", "github.com in your browser", external = true) {
-                        uriHandler.openUri("https://github.com")
-                    }
+                    LinkTile(
+                        "Open GitHub", "github.com in your browser", Ic.GitHub,
+                        Modifier.weight(1f).fillMaxHeight(),
+                    ) { uriHandler.openUri("https://github.com") }
                 }
             }
 
-            SettingsGroup("Privacy") {
-                row {
-                    SettingRow(
-                        title = "Your data stays yours",
-                        subtitle = "Your GitHub token is stored encrypted with the Android Keystore. GitPlay has no analytics or ads; " +
-                            "it only talks to GitHub. Statistics stay on this device.",
-                        leading = {
-                            Icon(Icons.Default.Lock, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                    )
-                }
+            Column {
+                SectionTitle("Privacy")
+                PrivacyCard()
             }
         }
     }
 }
 
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 8.dp, bottom = 8.dp),
+    )
+}
+
+/** The app icon, the version, and three promises worth stating up front. */
 @Composable
 private fun AppHeader() {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = scheme.surfaceContainerLow,
     ) {
-        Surface(
-            modifier = Modifier.size(88.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(painterResource(Ic.Logo), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // The same look as the launcher icon: a light tile with the dark mark, in both themes.
+                Box(
+                    Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(androidx.compose.ui.graphics.Color.White)
+                        .border(1.dp, scheme.onSurface.copy(alpha = .10f), RoundedCornerShape(22.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(Ic.Logo), null, Modifier.size(42.dp), tint = androidx.compose.ui.graphics.Color(0xFF111113))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("GitPlay", style = MaterialTheme.typography.headlineMedium)
+                    Tag("Version ${BuildConfig.VERSION_NAME}", accent = scheme.primary)
+                }
+            }
+            Text(
+                "GitHub in your pocket: browse, edit and upload, and keep an eye on your workflow runs.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Tag("No ads", icon = Ic.Shield)
+                Tag("No analytics", icon = Ic.Shield)
+                Tag("Encrypted token", icon = Ic.Lock)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("GitPlay", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Version ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
-/** One release: its name, then each note as a bullet with a short lead-in set in bold when it has one. */
+/** The one loud thing on the page: it is a beta, and feedback is the most useful thing a tester can give. */
 @Composable
-private fun ReleaseBlock(section: ChangelogSection) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+private fun FeedbackCard(onSend: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
     ) {
-        Text(section.title, style = MaterialTheme.typography.titleSmall)
-        section.lines.forEach { line ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
-                    Modifier
-                        .padding(top = 8.dp)
-                        .size(5.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+                    Modifier.size(40.dp).clip(CircleShape).background(scheme.onPrimaryContainer.copy(alpha = .12f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(Ic.Chat), null, Modifier.size(22.dp)) }
+                Text("We’re still in beta", style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+                "Something broken, or an idea? Your device and app version are added for you.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = onSend, modifier = Modifier.fillMaxWidth()) {
+                Icon(painterResource(Ic.Send), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Send feedback")
+            }
+        }
+    }
+}
+
+/** Releases as a timeline: a dot per release on a rail, newest first. Only the newest is open; older ones sit behind a button. */
+@Composable
+private fun WhatsNew(changelog: List<ChangelogSection>) {
+    val scheme = MaterialTheme.colorScheme
+    var showOlder by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = scheme.surfaceContainerLow,
+    ) {
+        if (changelog.isEmpty()) {
+            Text(
+                "No release notes yet.",
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(18.dp),
+            )
+            return@Surface
+        }
+        Column(Modifier.fillMaxWidth().animateContentSize().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp)) {
+            val shown = if (showOlder) changelog else changelog.take(1)
+            shown.forEachIndexed { index, section ->
+                Release(section, latest = index == 0, last = index == shown.lastIndex)
+            }
+            if (changelog.size > 1) {
+                Text(
+                    if (showOlder) "Hide older versions" else "Show older versions",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.primary,
+                    modifier = Modifier.padding(top = 4.dp).clip(CircleShape).clickable { showOlder = !showOlder }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Release(section: ChangelogSection, latest: Boolean, last: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    var all by remember(section.title) { mutableStateOf(false) }
+    val collapsible = section.lines.size > PREVIEW_NOTES
+    val lines = if (all || !collapsible) section.lines else section.lines.take(PREVIEW_NOTES)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.width(14.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.padding(top = 4.dp).size(if (latest) 12.dp else 10.dp).clip(CircleShape)
+                    .background(if (latest) scheme.primary else scheme.outline),
+            )
+            if (!last) {
+                Box(
+                    Modifier.padding(vertical = 6.dp).width(2.dp).weight(1f).clip(CircleShape)
+                        .background(scheme.outlineVariant),
+                )
+            }
+        }
+        Column(Modifier.weight(1f).padding(bottom = if (last) 6.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(section.title, style = MaterialTheme.typography.titleMedium)
+                if (latest) Tag("Latest", accent = scheme.primary)
+            }
+            lines.forEach { line ->
                 Text(
                     noteText(line),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = if (all || !collapsible) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (collapsible) {
+                Text(
+                    if (all) "Show less" else "Show all ${section.lines.size} changes",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.primary,
+                    modifier = Modifier.clip(CircleShape).clickable { all = !all }.padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkTile(title: String, subtitle: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(24.dp), color = scheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(scheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(icon), null, Modifier.size(22.dp), tint = scheme.onSurface) }
+                Icon(painterResource(Ic.OpenNew), null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyCard() {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = scheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            PrivacyPoint(Ic.Lock, "Your token stays encrypted", "Your GitHub token is stored with the Android Keystore.")
+            PrivacyDivider()
+            PrivacyPoint(Ic.Shield, "No analytics, no ads", "GitPlay only talks to GitHub.")
+            PrivacyDivider()
+            PrivacyPoint(Ic.Stats, "Statistics stay here", "They’re counted and kept on this device.")
+        }
+    }
+}
+
+@Composable
+private fun PrivacyDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 72.dp, end = ScreenPadding),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+    )
+}
+
+@Composable
+private fun PrivacyPoint(icon: Int, title: String, text: String) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(scheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) { Icon(painterResource(icon), null, Modifier.size(20.dp), tint = scheme.onSurface) }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
     }
 }
@@ -225,14 +372,14 @@ private fun ReleaseBlock(section: ChangelogSection) {
 private fun noteText(line: String): androidx.compose.ui.text.AnnotatedString {
     val ink = MaterialTheme.colorScheme.onSurface
     return buildAnnotatedString {
-    val split = line.indexOf(": ")
-    val lead = if (split in 1..28) line.substring(0, split) else null
-    if (lead != null && lead.none { it in ",.()`" }) {
-        withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = ink)) { append(lead) }
-        append(line.substring(split))
-    } else {
-        append(line)
-    }
+        val split = line.indexOf(": ")
+        val lead = if (split in 1..28) line.substring(0, split) else null
+        if (lead != null && lead.none { it in ",.()`" }) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = ink)) { append(lead) }
+            append(line.substring(split))
+        } else {
+            append(line)
+        }
     }
 }
 

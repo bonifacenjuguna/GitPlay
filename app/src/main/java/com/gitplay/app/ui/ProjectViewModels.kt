@@ -1,0 +1,194 @@
+package com.gitplay.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.gitplay.app.data.ProjectDetail
+import com.gitplay.app.data.ProjectField
+import com.gitplay.app.data.ProjectItem
+import com.gitplay.app.data.ProjectOption
+import com.gitplay.app.data.ProjectsAccessException
+import com.gitplay.app.data.ProjectsClient
+import com.gitplay.app.data.ProjectsOverview
+import com.gitplay.app.data.safeCall
+import com.gitplay.app.data.toUserMessage
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+// ---------- All projects ----------
+
+data class ProjectsUi(
+    val overview: ProjectsOverview? = null,
+    val loading: Boolean = true,
+    val refreshing: Boolean = false,
+    val error: String? = null,
+    /** GitHub refused for lack of permission (as opposed to a network problem). */
+    val denied: Boolean = false,
+    /** GitHub's own words for why it refused, shown under "Details". */
+    val detail: String? = null,
+    /** When [probed]: the permissions GitHub says this token has, or null if it lists none (a GitHub App token). */
+    val scopes: String? = null,
+    val probed: Boolean = false,
+)
+
+class ProjectsViewModel(
+    private val client: ProjectsClient,
+    private val token: () -> String? = { null },
+    private val probe: suspend () -> String? = { null },
+) : ViewModel() {
+    /** Read when the screen opens; the screen words its permission help by it. */
+    val signIn: com.gitplay.app.data.SignInKind = com.gitplay.app.data.signInKind(token())
+    private val _state = MutableStateFlow(ProjectsUi())
+    val state: StateFlow<ProjectsUi> = _state.asStateFlow()
+
+    init { load() }
+
+    fun load() {
+        _state.value = ProjectsUi(loading = true)
+        fetch()
+    }
+
+    /** Pull to refresh: keeps what is on screen until the new answer arrives. */
+    fun refresh() {
+        _state.update { it.copy(refreshing = true, error = null, denied = false) }
+        fetch()
+    }
+
+    private fun fetch() {
+        viewModelScope.launch {
+            val result = safeCall { client.overview() }
+            val refusal = result.exceptionOrNull() as? ProjectsAccessException
+            // Only when GitHub refused: ask it what this token can really do, so the screen can say so instead of guessing.
+            val scopes = if (refusal != null) probe() else null
+            result.fold(
+                onSuccess = { _state.value = ProjectsUi(overview = it, loading = false) },
+                onFailure = { e ->
+                    _state.update {
+                        it.copy(
+                            loading = false, refreshing = false,
+                            error = e.toUserMessage(), denied = refusal != null,
+                            detail = refusal?.message?.takeIf { m -> m.isNotBlank() },
+                            scopes = scopes, probed = refusal != null,
+                        )
+                    }
+                },
+            )
+        }
+    }
+}
+
+// ---------- One project ----------
+
+data class BoardUi(
+    val detail: ProjectDetail? = null,
+    val loading: Boolean = true,
+    val refreshing: Boolean = false,
+    val error: String? = null,
+    val denied: Boolean = false,
+)
+
+class ProjectViewModel(private val client: ProjectsClient, val projectId: String) : ViewModel() {
+    private val _state = MutableStateFlow(BoardUi())
+    val state: StateFlow<BoardUi> = _state.asStateFlow()
+    private val _groupId = MutableStateFlow<String?>(null)
+    /** The single-select field the board is grouped by. Null means "pick Status, or the first one". */
+    val groupId: StateFlow<String?> = _groupId.asStateFlow()
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    init { load() }
+
+    fun load() {
+        _state.value = BoardUi(loading = true)
+        fetch()
+    }
+
+    fun refresh() {
+        _state.update { it.copy(refreshing = true) }
+        fetch()
+    }
+
+    fun groupBy(fieldId: String) { _groupId.value = fieldId }
+
+    private fun fetch() {
+        viewModelScope.launch {
+            safeCall { client.project(projectId) }.fold(
+                onSuccess = { _state.value = BoardUi(detail = it, loading = false) },
+                onFailure = { e ->
+                    val keep = _state.value.detail
+                    if (keep != null) {
+                        // A failed refresh leaves the board you were looking at in place.
+                        _state.update { it.copy(refreshing = false) }
+                        _messages.tryEmit("Couldn’t refresh. ${e.toUserMessage()}")
+                    } else {
+                        _state.value = BoardUi(loading = false, error = e.toUserMessage(), denied = e is ProjectsAccessException)
+                    }
+                },
+            )
+        }
+    }
+
+    /** Moves a card at once, and puts it back if GitHub says no. */
+    fun move(item: ProjectItem, field: ProjectField, option: ProjectOption) {
+        val before = item.values[field.id]
+        if (before == option.id) return
+        setValue(item.id, field.id, option.id)
+        viewModelScope.launch {
+            safeCall { client.setOption(projectId, item.id, field.id, option.id) }.fold(
+                onSuccess = { _messages.tryEmit("Moved to ${option.name}") },
+                onFailure = { e ->
+                    setValue(item.id, field.id, before)
+                    _messages.tryEmit(
+                        if (e is ProjectsAccessException) "Moving cards needs the “project” permission. Sign out and back in to grant it."
+                        else "Couldn’t move the card. ${e.toUserMessage()}",
+                    )
+                },
+            )
+        }
+    }
+
+    private fun setValue(itemId: String, fieldId: String, optionId: String?) {
+        _state.update { ui ->
+            val d = ui.detail ?: return@update ui
+            ui.copy(detail = d.copy(items = d.items.map { i ->
+                if (i.id != itemId) i
+                else i.copy(values = if (optionId == null) i.values - fieldId else i.values + (fieldId to optionId))
+            }))
+        }
+    }
+}
+
+// ---------- Board maths (pure, so the screen only draws) ----------
+
+class BoardColumn(val option: ProjectOption?, val title: String, val items: List<ProjectItem>)
+
+/** The field the board groups by: the chosen one, else "Status", else the first single-select field, else none. */
+fun ProjectDetail.groupField(chosen: String?): ProjectField? =
+    fields.firstOrNull { it.id == chosen }
+        ?: fields.firstOrNull { it.name.equals("status", ignoreCase = true) }
+        ?: fields.firstOrNull()
+
+/** One column per option of [field] (in GitHub's order), plus "No <field>" when some cards have no value. */
+fun boardColumns(detail: ProjectDetail, field: ProjectField?, query: String): List<BoardColumn> {
+    val q = query.trim()
+    val items = if (q.isEmpty()) detail.items else detail.items.filter { it.matches(q) }
+    if (field == null) return listOf(BoardColumn(null, "All items", items))
+    val known = field.options.map { it.id }.toSet()
+    val columns = field.options.map { option ->
+        BoardColumn(option, option.name, items.filter { it.values[field.id] == option.id })
+    }
+    val loose = items.filter { it.values[field.id] !in known }
+    return if (loose.isEmpty()) columns else columns + BoardColumn(null, "No ${field.name}", loose)
+}
+
+private fun ProjectItem.matches(q: String): Boolean =
+    title.contains(q, ignoreCase = true) ||
+        (repo?.contains(q, ignoreCase = true) == true) ||
+        (number != null && "#$number".contains(q, ignoreCase = true)) ||
+        labels.any { it.name.contains(q, ignoreCase = true) } ||
+        assignees.any { it.first.contains(q, ignoreCase = true) }

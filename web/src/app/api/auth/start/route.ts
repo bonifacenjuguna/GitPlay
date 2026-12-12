@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const APP_KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 
 // Space separated. Covers repositories, workflows, gists, organizations, profile and repository deletion.
-const DEFAULT_SCOPES = "repo workflow gist read:org user delete_repo";
+const DEFAULT_SCOPES = "repo workflow gist read:org user delete_repo project";
 
 const STATE_COOKIE = "gitplay_oauth_state";
 const PKCE_COOKIE = "gitplay_pkce_verifier";
@@ -45,7 +45,11 @@ export async function GET(request: NextRequest) {
   url.searchParams.set("code_challenge_method", "S256");
   // GitHub Apps ignore scopes (their permissions are set on the app itself). An OAuth App needs them
   // to read and write; set GITHUB_OAUTH_SCOPES to override the default.
-  url.searchParams.set("scope", process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_SCOPES);
+  // GitPlay's Projects screen cannot work without "project", so it is always requested, even when
+  // GITHUB_OAUTH_SCOPES is set to a shorter list.
+  const requested = (process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_SCOPES).split(/[\s,]+/).filter(Boolean);
+  if (!requested.includes("project")) requested.push("project");
+  url.searchParams.set("scope", requested.join(" "));
 
   const res = NextResponse.redirect(url, 302);
   res.headers.set("Cache-Control", "no-store");

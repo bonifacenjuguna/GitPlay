@@ -62,6 +62,14 @@ object Ic {
     val Logout = R.drawable.ic_logout
     val Branch = R.drawable.ic_branch
     val Upload = R.drawable.ic_upload
+    val Project = R.drawable.ic_project
+    val MoreHoriz = R.drawable.ic_more_horiz
+    val FilePlus = R.drawable.ic_file_plus
+    val Archive = R.drawable.ic_archive
+    val Lock = R.drawable.ic_lock
+    val Shield = R.drawable.ic_shield_check
+    val Sparkles = R.drawable.ic_sparkles
+    val Chat = R.drawable.ic_chat
 }
 
 fun relativeTime(iso: String?): String {

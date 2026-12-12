@@ -997,7 +997,7 @@ class AuthRepository(
             throw AuthException("GitHub client ID is missing. Add GITHUB_CLIENT_ID to local.properties.")
         }
         return try {
-            api.requestDeviceCode(BuildConfig.GITHUB_CLIENT_ID, BuildConfig.GITHUB_SCOPES.ifBlank { null })
+            api.requestDeviceCode(BuildConfig.GITHUB_CLIENT_ID, requestedScopes())
         } catch (e: HttpException) {
             val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull().orEmpty().take(300)
             throw AuthException("GitHub returned ${e.code()}: $body")
@@ -1030,6 +1030,13 @@ class AuthRepository(
         throw AuthException("The code expired. Try again.")
     }
 }
+
+/**
+ * Scopes asked for in the code (device-flow) sign-in. GitPlay's Projects screen cannot work without "project",
+ * so it is always included, even when GITHUB_SCOPES in local.properties is a shorter list.
+ */
+internal fun requestedScopes(): String =
+    (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project").distinct().joinToString(" ")
 
 private const val WEB_BASE_URL = "https://gitplay-mobile.vercel.app"
 private const val KEY_PENDING = "k"

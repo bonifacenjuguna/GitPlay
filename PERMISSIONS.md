@@ -18,6 +18,7 @@ GitPlay now reads **and writes**. Which write features work depends on what the 
 | Follow / unfollow | | Followers: Read and write |
 | Edit profile | | Profile: Read and write |
 | Gists | | Gists: Read and write |
+| Projects (organization boards: view, move cards) | | Organization permission **Projects**: Read and write |
 
 Notes
 - After you raise an app's permissions, GitHub asks **each installation** to approve them, and the sign-in token only
@@ -28,8 +29,17 @@ Notes
 
 ## OAuth App
 
-`/api/auth/start` and the device-flow fallback request `repo workflow gist read:org user delete_repo`.
+`/api/auth/start` and the device-flow fallback request `repo workflow gist read:org user delete_repo project`.
 Override with `GITHUB_OAUTH_SCOPES` (web) and `GITHUB_SCOPES` (`local.properties`, Android).
+
+## Projects
+
+GitHub Projects (the current kind) are GraphQL-only, and who can reach them depends on the sign-in:
+
+- **Personal projects** need an OAuth App sign-in that includes the `project` scope. A GitHub App can never open them (GitHub's rule, not GitPlay's).
+- **Organization projects** work with an OAuth App (`project`) or a GitHub App that has the organization permission *Projects*.
+- Viewing needs `read:project` at least; moving a card between columns needs `project`.
+- After you change scopes or permissions, sign out and back in. The Projects screen explains this when GitHub refuses.
 
 ## Not available to either token type
 

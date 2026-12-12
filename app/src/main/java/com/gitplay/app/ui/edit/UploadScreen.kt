@@ -5,6 +5,9 @@ package com.gitplay.app.ui.edit
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -418,43 +421,25 @@ fun UploadScreen(vm: UploadViewModel, actions: Actions) {
 
 @Composable
 private fun EmptyState(repo: String, onFiles: () -> Unit, onFolder: () -> Unit, onArchive: () -> Unit) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Add to $repo", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Pick anything. You’ll see exactly what changes before a single commit is made.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                "Choose what to upload. Nothing is committed until you’ve seen exactly what changes.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PickTile("Files", "Any type", onFiles, Modifier.weight(1f)) {
-                Icon(painterResource(Ic.Add), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        FilesDropZone(onFiles)
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SourceTile("Folder", "Keeps its subfolders", onFolder, Modifier.weight(1f).fillMaxHeight()) {
+                FileTypeIcon("src", isDir = true, size = 28.dp)
             }
-            PickTile("Folder", "With subfolders", onFolder, Modifier.weight(1f)) {
-                Icon(painterResource(Ic.Folder), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-            PickTile("Archive", "Zip, 7z, rar…", onArchive, Modifier.weight(1f)) {
+            SourceTile("Archive", "Zip, 7z, rar and more", onArchive, Modifier.weight(1f).fillMaxHeight()) {
                 FileTypeIcon("archive.zip", isDir = false, size = 28.dp)
             }
         }
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Archives it can open", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        ArchiveFormat.ZIP, ArchiveFormat.SEVEN_Z, ArchiveFormat.RAR, ArchiveFormat.TAR_GZ,
-                        ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ, ArchiveFormat.TAR, ArchiveFormat.GZ,
-                    ).forEach { Tag(it.label, accent = accentFor(it)) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Lock, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        "Password-protected zip, 7z and rar files work too. You’ll be asked for the password.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        ArchiveSupport()
+        HowItWorks()
         InfoNote(
             "Archives are unpacked for you; switch one to “Upload as file” to keep it as a single file. " +
                 "Android doesn’t let apps pick a storage root or the Downloads folder itself. Choose a folder inside them.",
@@ -462,40 +447,140 @@ private fun EmptyState(repo: String, onFiles: () -> Unit, onFolder: () -> Unit, 
     }
 }
 
+/** The main way in: a big dashed "drop" area (the universal sign for "put things here") with a little stack of pages. */
 @Composable
-private fun PickTile(title: String, subtitle: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+private fun FilesDropZone(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val dash = scheme.primary.copy(alpha = .5f)
+    Surface(onClick = onClick, shape = RoundedCornerShape(28.dp), color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(
-            Modifier.padding(horizontal = 8.dp, vertical = 16.dp).fillMaxWidth(),
+            Modifier.fillMaxWidth()
+                .drawBehind {
+                    val w = 1.5.dp.toPx()
+                    drawRoundRect(
+                        dash,
+                        topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()),
+                        style = Stroke(w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 11f))),
+                    )
+                }
+                .padding(vertical = 24.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            icon()
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PageStack()
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Choose files", style = MaterialTheme.typography.titleMedium)
+                Text("Any type, as many as you like", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
         }
+    }
+}
+
+@Composable
+private fun PageStack() {
+    val scheme = MaterialTheme.colorScheme
+    val paper = RoundedCornerShape(10.dp)
+    Box(Modifier.size(width = 96.dp, height = 74.dp), contentAlignment = Alignment.Center) {
+        listOf(-12f to (-20).dp, 12f to 20.dp).forEach { (angle, dx) ->
+            Box(
+                Modifier.offset(x = dx, y = 3.dp).size(width = 44.dp, height = 56.dp).rotate(angle).clip(paper)
+                    .background(scheme.surfaceContainerLowest).border(1.dp, scheme.outlineVariant, paper),
+            )
+        }
+        Box(
+            Modifier.size(width = 52.dp, height = 64.dp).clip(RoundedCornerShape(12.dp)).background(scheme.primary),
+            contentAlignment = Alignment.Center,
+        ) { Icon(painterResource(Ic.FilePlus), null, Modifier.size(28.dp), tint = scheme.onPrimary) }
+    }
+}
+
+@Composable
+private fun SourceTile(title: String, subtitle: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(onClick = onClick, modifier = modifier, shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerLowest),
+                contentAlignment = Alignment.Center,
+            ) { icon() }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveSupport() {
+    val scheme = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(Ic.Archive), null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+                Text("Archives it can open", style = MaterialTheme.typography.titleSmall)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    ArchiveFormat.ZIP, ArchiveFormat.SEVEN_Z, ArchiveFormat.RAR, ArchiveFormat.TAR_GZ,
+                    ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ, ArchiveFormat.TAR, ArchiveFormat.GZ,
+                ).forEach { Tag(it.label, accent = accentFor(it)) }
+            }
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(Ic.Lock), null, Modifier.padding(top = 2.dp).size(16.dp), tint = scheme.onSurfaceVariant)
+                Text(
+                    "Password-protected zip, 7z and rar files work too. You’ll be asked for the password.",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** An honest three-step sequence, so numbering-by-icon and the connecting line carry real order. */
+@Composable
+private fun HowItWorks() {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("What happens next", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            StepDot(Ic.Upload, "Pick")
+            Box(Modifier.weight(1f).padding(top = 17.dp).height(2.dp).clip(CircleShape).background(scheme.outlineVariant))
+            StepDot(Ic.Eye, "Review")
+            Box(Modifier.weight(1f).padding(top = 17.dp).height(2.dp).clip(CircleShape).background(scheme.outlineVariant))
+            StepDot(Ic.Commit, "One commit")
+        }
+    }
+}
+
+@Composable
+private fun StepDot(icon: Int, label: String) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(18.dp), tint = scheme.onPrimaryContainer)
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
 @Composable
 private fun AddMoreRow(enabled: Boolean, onFiles: () -> Unit, onFolder: () -> Unit, onArchive: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onFiles, enabled = enabled, modifier = Modifier.weight(1f)) {
-            Icon(painterResource(Ic.Add), null, Modifier.size(18.dp))
+        OutlinedButton(onClick = onFiles, enabled = enabled, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp)) {
+            Icon(painterResource(Ic.FilePlus), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Files", maxLines = 1)
         }
-        OutlinedButton(onClick = onFolder, enabled = enabled, modifier = Modifier.weight(1f)) {
+        OutlinedButton(onClick = onFolder, enabled = enabled, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp)) {
             Icon(painterResource(Ic.Folder), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Folder", maxLines = 1)
         }
-        OutlinedButton(onClick = onArchive, enabled = enabled, modifier = Modifier.weight(1f)) {
+        OutlinedButton(onClick = onArchive, enabled = enabled, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp)) {
+            Icon(painterResource(Ic.Archive), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
             Text("Archive", maxLines = 1)
         }
     }

@@ -315,6 +315,17 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         com.gitplay.app.notify.RunWatcher.sync(container.appContext)
     }
 
+    /**
+     * Drops the current sign-in (and only that one) so the sign-in screen shows and a fresh token, with every permission
+     * GitPlay asks for, replaces it. Other accounts stay signed in. Used when GitHub says a permission is missing.
+     */
+    fun reauthorize() {
+        prefs.clearAccountState()
+        container.tokenStore.clear()
+        prefs.bindAccount(null)
+        com.gitplay.app.notify.RunWatcher.sync(container.appContext)
+    }
+
     /** Forgets one remembered account. */
     fun removeAccount(login: String) {
         if (login.equals(activeLogin.value, ignoreCase = true)) signOut() else container.tokenStore.remove(login)

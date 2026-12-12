@@ -645,6 +645,10 @@ interface GitHubApi {
     @DELETE("gists/{id}")
     suspend fun deleteGist(@Path("id") id: String): retrofit2.Response<Unit>
 
+    // ----- GraphQL (Projects are only available here) -----
+    @POST("graphql")
+    suspend fun graphql(@Body body: JsonObject): JsonObject
+
     // ----- Search -----
     @GET("search/repositories")
     suspend fun searchRepos(

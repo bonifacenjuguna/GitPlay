@@ -168,7 +168,14 @@ fun DashboardScreen(
                     item { SearchPill(onClick = onSearch) }
 
                     item {
-                        HeroCard(user?.avatarUrl, greeting(), user?.name ?: user?.login ?: "Welcome", summary, needsYou, synced)
+                        HeroCard(
+                            avatar = user?.avatarUrl,
+                            greeting = greeting(),
+                            name = user?.name ?: user?.login ?: "Welcome",
+                            summary = summary,
+                            synced = synced,
+                            onProfile = user?.let { u -> { actions.user(u.login) } },
+                        )
                     }
 
                     item { QuickActions(shortcuts) }

@@ -221,6 +221,7 @@ fun HomeShell(
                         DrawerItem("Bookmarks", painterResource(Ic.BookmarkOutline), badge = bookmarks.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.bookmarks) }
                         DrawerItem("Recent", painterResource(Ic.History)) { fromMenu(actions.recent) }
                         DrawerItem("Gists", painterResource(Ic.Code)) { fromMenu(actions.gists) }
+                        DrawerItem("Projects", painterResource(Ic.Project)) { fromMenu(actions.projects) }
                         DrawerItem("Organizations", painterResource(Ic.Org)) { fromMenu(actions.orgs) }
 
                         DrawerLabel("Create")
@@ -246,21 +247,17 @@ fun HomeShell(
                         ) { openWork(WorkKind.PULLS, WorkRole.REVIEW) }
                         DrawerItem("Downloads", painterResource(Ic.Download)) { fromMenu(actions.downloads) }
                         DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
-                        Spacer(Modifier.height(8.dp))
+
+                        DrawerLabel("App")
+                        DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
+                        DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }
+                        Text(
+                            "GitPlay ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 10.dp, bottom = 22.dp),
+                        )
                     }
-                    HorizontalDivider(
-                        Modifier.padding(horizontal = 24.dp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
-                    DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }
-                    Text(
-                        "GitPlay ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 6.dp, bottom = 22.dp),
-                    )
                 }
             }
         },
@@ -344,6 +341,10 @@ fun HomeShell(
                 main.addAccount()
             },
             onRemove = main::removeAccount,
+            onProfile = { login ->
+                accountSheet = false
+                actions.user(login)
+            },
             onSignOut = {
                 accountSheet = false
                 scope.launch { drawer.close() }
@@ -472,6 +473,7 @@ private fun AccountSheet(
     onAdd: () -> Unit,
     onRemove: (String) -> Unit,
     onSignOut: () -> Unit,
+    onProfile: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState()
@@ -484,9 +486,9 @@ private fun AccountSheet(
     confirmRemove?.let { account ->
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove @${account.login}?") },
-            text = { Text("It is signed out on this device. You will need to sign in again to use it.") },
-            confirmButton = { TextButton(onClick = { confirmRemove = null; onRemove(account.login) }) { Text("Remove") } },
+            title = { Text("Log out of @${account.login}?") },
+            text = { Text("@${account.login} is signed out on this device. You’ll need to sign in again to use it.") },
+            confirmButton = { TextButton(onClick = { confirmRemove = null; onRemove(account.login) }) { Text("Log out", color = scheme.error) } },
             dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
         )
     }
@@ -533,13 +535,14 @@ private fun AccountSheet(
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
                         )
                     }
-                    if (active) {
-                        Icon(Icons.Default.Check, "In use", tint = scheme.primary)
-                    } else {
-                        IconButton(onClick = { confirmRemove = account }) {
-                            Icon(Icons.Default.Close, "Remove @${account.login}", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
-                        }
-                    }
+                    if (active) Icon(Icons.Default.Check, "In use", tint = scheme.primary)
+                    AccountMenu(
+                        account = account,
+                        active = active,
+                        onSwitch = { onSwitch(account.login) },
+                        onProfile = { onProfile(account.login) },
+                        onLogout = { if (active) confirmSignOut = true else confirmRemove = account },
+                    )
                 }
             }
             SheetAction("Add another account", painterResource(Ic.Add), scheme.onSurface, onAdd)
@@ -550,6 +553,51 @@ private fun AccountSheet(
             ) { confirmSignOut = true }
         }
     }
+}
+
+/** The three dots on an account row. Everything you can do with that one account, named after it. */
+@Composable
+private fun AccountMenu(account: Account, active: Boolean, onSwitch: () -> Unit, onProfile: () -> Unit, onLogout: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var open by remember { mutableStateOf(false) }
+    val handle = "@${account.login}"
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(painterResource(Ic.MoreHoriz), "More options for $handle", Modifier.size(22.dp), tint = scheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(account.name ?: account.login, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(handle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.onSurface.copy(alpha = 0.08f))
+            if (!active) MenuEntry("Switch to $handle", Ic.SwitchAccount) { open = false; onSwitch() }
+            MenuEntry("View profile", Ic.People) { open = false; onProfile() }
+            MenuEntry("Copy username", Ic.Copy) {
+                open = false
+                context.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("GitHub username", handle))
+                android.widget.Toast.makeText(context, "Copied $handle", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            MenuEntry("Open on GitHub", Ic.OpenNew) { open = false; uriHandler.openUri("https://github.com/${account.login}") }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.onSurface.copy(alpha = 0.08f))
+            MenuEntry("Log out of $handle", Ic.Logout, scheme.error) { open = false; onLogout() }
+        }
+    }
+}
+
+@Composable
+private fun MenuEntry(label: String, icon: Int, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    val ink = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color
+    androidx.compose.material3.DropdownMenuItem(
+        text = { Text(label, color = ink) },
+        leadingIcon = {
+            Icon(painterResource(icon), null, Modifier.size(20.dp), tint = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else color)
+        },
+        onClick = onClick,
+    )
 }
 
 @Composable

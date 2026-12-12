@@ -1,6 +1,14 @@
 package com.gitplay.app.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -48,10 +56,18 @@ private fun Modifier.card(radius: Int = 28) =
 
 /**
  * The greeting. Beyond "good evening" it says what needs you right now ([summary]) and how fresh that is ([synced]),
- * so a glance at Home answers "do I have anything to do?".
+ * so a glance at Home answers "do I have anything to do?". Plain text on the glass card, nothing decorative.
+ * Tapping the picture opens your profile; the picture can be viewed and downloaded from there.
  */
 @Composable
-fun HeroCard(avatar: String?, greeting: String, name: String, summary: String?, attention: Boolean, synced: String?) {
+fun HeroCard(
+    avatar: String?,
+    greeting: String,
+    name: String,
+    summary: String?,
+    synced: String?,
+    onProfile: (() -> Unit)? = null,
+) {
     val today = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) }
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -68,15 +84,13 @@ fun HeroCard(avatar: String?, greeting: String, name: String, summary: String?, 
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (summary != null) {
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(7.dp).background(if (attention) Violet else Teal, CircleShape))
-                    Text(
-                        summary,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurface,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
             Text(
                 if (synced != null) "$today · $synced" else today,
@@ -86,11 +100,13 @@ fun HeroCard(avatar: String?, greeting: String, name: String, summary: String?, 
         }
         if (avatar != null) {
             Box(
-                Modifier.size(60.dp).border(
-                    2.dp, Brush.sweepGradient(listOf(scheme.primary, scheme.primary.copy(alpha = 0.2f), scheme.primary)), CircleShape,
-                ).padding(5.dp),
-                contentAlignment = Alignment.Center,
-            ) { Avatar(avatar, 50.dp) }
+                Modifier.size(64.dp).clip(CircleShape)
+                    .border(1.dp, scheme.onSurface.copy(alpha = .12f), CircleShape)
+                    .then(
+                        if (onProfile != null) Modifier.clickable(onClickLabel = "Open your profile", onClick = onProfile)
+                        else Modifier,
+                    ),
+            ) { Avatar(avatar, 64.dp, openable = false) }
         }
     }
 }

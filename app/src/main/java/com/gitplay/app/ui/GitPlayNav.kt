@@ -57,6 +57,8 @@ import com.gitplay.app.ui.gists.GistScreen
 import com.gitplay.app.ui.gists.GistsScreen
 import com.gitplay.app.ui.settings.SettingsScreen
 import com.gitplay.app.ui.about.AboutScreen
+import com.gitplay.app.ui.projects.ProjectScreen
+import com.gitplay.app.ui.projects.ProjectsScreen
 import com.gitplay.app.ui.stats.StatisticsScreen
 import com.gitplay.app.ui.stats.StatsViewModel
 import com.gitplay.app.ui.user.OrgsScreen
@@ -90,6 +92,8 @@ private const val UPLOAD = "upload/{owner}/{name}?ref={ref}&dir={dir}"
 private const val NEW_PULL = "new-pr/{owner}/{name}?head={head}"
 private const val EDIT_PROFILE = "settings/profile"
 private const val GISTS = "gists"
+private const val PROJECTS = "projects"
+private const val PROJECT = "project/{id}"
 private const val GIST = "gist/{id}"
 private const val GIST_EDIT = "gist-edit?id={id}"
 
@@ -123,6 +127,8 @@ class Actions(
     val newPull: (owner: String, name: String, head: String?) -> Unit,
     val editProfile: () -> Unit,
     val gists: () -> Unit,
+    val projects: () -> Unit,
+    val project: (id: String) -> Unit,
     val gist: (id: String) -> Unit,
     val newGist: () -> Unit,
     val editGist: (id: String) -> Unit,
@@ -181,6 +187,8 @@ private fun actionsFor(nav: NavHostController): Actions {
     newPull = { o, n, head -> go("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head.orEmpty())}") },
     editProfile = { go(EDIT_PROFILE) },
     gists = { go(GISTS) },
+    projects = { go(PROJECTS) },
+    project = { id -> go("project/${e(id)}") },
     gist = { id -> go("gist/${e(id)}") },
     newGist = { go("gist-edit?id=") },
     editGist = { id -> go("gist-edit?id=${e(id)}") },
@@ -494,6 +502,21 @@ fun GitPlayRoot(container: AppContainer) {
         page(EDIT_PROFILE) {
             val vm: EditProfileViewModel = viewModel(factory = viewModelFactory { initializer { EditProfileViewModel(container.gitHub) } })
             EditProfileScreen(vm = vm, actions = actions, onSaved = { mainVm.refresh() })
+        }
+
+        page(PROJECTS) {
+            val vm: ProjectsViewModel = viewModel(factory = viewModelFactory { initializer { ProjectsViewModel(
+                container.projects,
+                token = { container.tokenStore.get() },
+                probe = { com.gitplay.app.data.probeScopes(container.apiClient) },
+            ) } })
+            ProjectsScreen(vm = vm, actions = actions, onSignInAgain = mainVm::reauthorize)
+        }
+
+        page(PROJECT, arguments = listOf(stringArg("id"))) { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            val vm: ProjectViewModel = viewModel(factory = viewModelFactory { initializer { ProjectViewModel(container.projects, id) } })
+            ProjectScreen(vm = vm, actions = actions)
         }
 
         page(GISTS) {
