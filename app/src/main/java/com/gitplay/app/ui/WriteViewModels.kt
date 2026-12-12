@@ -33,10 +33,19 @@ import kotlinx.coroutines.withContext
 /** The "commit message + commit to this branch / open a new branch" part shared by the editor and upload screens. */
 data class CommitForm(
     val message: String = "",
+    /** Optional longer text; GitHub shows it under the title as the commit's body. */
+    val description: String = "",
     val newBranch: Boolean = false,
     val branchName: String = "",
     val openPr: Boolean = true,
 )
+
+/** The title, then a blank line and the description when there is one: the shape Git uses for a commit body. */
+fun CommitForm.fullMessage(fallback: String): String {
+    val title = message.trim().ifBlank { fallback }
+    val body = description.trim()
+    return if (body.isEmpty()) title else "$title\n\n$body"
+}
 
 fun suggestBranchName(prefix: String): String {
     val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -155,13 +164,13 @@ class FileEditorViewModel(
                 val base = baseBranch ?: gitHub.repo(owner, name).defaultBranch
                 val target = if (f.commit.newBranch) f.commit.branchName.trim() else base
                 if (f.commit.newBranch) gitHub.createBranch(owner, name, target, base)
-                val message = f.commit.message.trim().ifBlank {
+                val message = f.commit.fullMessage(
                     when {
                         isNew -> "Create $path"
                         path != originalPath -> "Rename $originalPath to $path"
                         else -> "Update $path"
                     }
-                }
+                )
                 val bytes = f.text.toByteArray(Charsets.UTF_8)
                 when {
                     isNew -> gitHub.saveFile(owner, name, path, message, bytes, null, target)

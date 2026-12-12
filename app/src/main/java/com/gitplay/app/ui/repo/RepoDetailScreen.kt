@@ -345,7 +345,8 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 compactCount(repo.forks) to "Forks",
                 compactCount(repo.openIssues) to "Open issues",
                 compactCount(repo.watchers) to "Watching",
-            )
+            ),
+            compact = true,
         )
         (languages as? UiState.Success)?.data?.takeIf { it.isNotEmpty() }?.let { LanguageBar(it.toList()) }
 

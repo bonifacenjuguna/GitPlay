@@ -65,6 +65,10 @@ class UserPrefs(context: Context) {
         _pureBlack.value = on
     }
 
+    /** Whether the welcome tour has been shown (or skipped). Read once at start-up, so a plain getter is enough. */
+    val introSeen: Boolean get() = sp.getBoolean(KEY_INTRO, false)
+    fun markIntroSeen() { sp.edit().putBoolean(KEY_INTRO, true).apply() }
+
     // ----- Reading -----
 
     private val _wrapLines = MutableStateFlow(sp.getBoolean(KEY_WRAP, false))
@@ -490,6 +494,7 @@ class UserPrefs(context: Context) {
         private const val KEY_FILE_ICONS = "file_icons"
         private const val KEY_DYNAMIC = "dynamic"
         private const val KEY_BLACK = "black"
+        private const val KEY_INTRO = "intro_seen"
         private const val KEY_INSTALL_PROMPTED = "install_prompted"
         private const val KEY_WRAP = "wrap"
         private const val KEY_LINE_NUMBERS = "line_numbers"

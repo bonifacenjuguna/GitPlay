@@ -6,6 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,8 +86,19 @@ fun LoginScreen(vm: AuthViewModel) {
             Spacer(Modifier.height(24.dp))
             Text("GitPlay", style = MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(8.dp))
+            // The GitHub mark sits inline, right before the word it belongs to.
+            val tagline = buildAnnotatedString {
+                appendInlineContent("github", "GitHub")
+                append(" GitHub in your pocket.\nBrowse code, review work, stay in flow.")
+            }
+            val inline = mapOf(
+                "github" to InlineTextContent(Placeholder(20.sp, 20.sp, PlaceholderVerticalAlign.TextCenter)) {
+                    Icon(painterResource(Ic.GitHub), null, Modifier.size(20.dp), tint = colors.onSurface)
+                },
+            )
             Text(
-                "GitHub in your pocket.\nBrowse code, review work, stay in flow.",
+                tagline,
+                inlineContent = inline,
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -119,7 +135,7 @@ fun LoginScreen(vm: AuthViewModel) {
                         )
                     }
                     Spacer(Modifier.height(16.dp))
-                    PrimaryButton("Copy code and open GitHub") {
+                    PrimaryButton("Copy code and open GitHub", Ic.GitHub) {
                         copyText(context, "GitHub code", s.userCode)
                         uriHandler.openUri(s.verificationUri)
                     }
@@ -144,7 +160,7 @@ fun LoginScreen(vm: AuthViewModel) {
                         Text(s.message, color = colors.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
                     }
-                    PrimaryButton("Sign in with GitHub") { vm.startBrowserLogin()?.let(uriHandler::openUri) }
+                    PrimaryButton("Sign in with GitHub", Ic.GitHub) { vm.startBrowserLogin()?.let(uriHandler::openUri) }
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = vm::signIn) { Text("Use a code instead") }
                 }
@@ -159,7 +175,7 @@ fun LoginScreen(vm: AuthViewModel) {
 
 /** Solid accent pill: the one loud thing on the screen. */
 @Composable
-private fun PrimaryButton(label: String, onClick: () -> Unit) {
+internal fun PrimaryButton(label: String, icon: Int? = null, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(58.dp)
             .clip(CircleShape)
@@ -167,7 +183,12 @@ private fun PrimaryButton(label: String, onClick: () -> Unit) {
             .border(1.dp, glassRim(), CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary) }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (icon != null) Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
+        }
+    }
 }
 
 @Composable

@@ -160,6 +160,7 @@ data class CommitResult(
     val deleted: Int,
     val bytes: Long,
     val newBranch: Boolean,
+    val message: String = "",
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -663,7 +664,7 @@ class UploadViewModel(
 
                 val added = toWrite.count { it.status == ChangeStatus.NEW }
                 val modified = toWrite.size - added
-                val message = form.message.trim().ifBlank { suggest(chosen, sources) }
+                val message = form.fullMessage(suggest(chosen, sources))
                 val createBranch = form.newBranch && !snapshot.empty
                 _stage.value = CommitStage.Uploading(0, uploads.size)
                 val sha = gitHub.commitSnapshot(
@@ -679,7 +680,7 @@ class UploadViewModel(
                     onCommitting = { _stage.value = CommitStage.Committing },
                 )
                 val target = if (createBranch) form.branchName.trim() else (baseBranch ?: snapshot.branch)
-                _result.value = CommitResult(target, sha, added, modified, toDelete.size, toWrite.sumOf { it.size }, createBranch)
+                _result.value = CommitResult(target, sha, added, modified, toDelete.size, toWrite.sumOf { it.size }, createBranch, message.lineSequence().first())
                 if (createBranch && form.openPr) {
                     _events.tryEmit(EditorEvent.Saved(target, true, UploadRules.cleanDir(options.dir).orEmpty()))
                 }

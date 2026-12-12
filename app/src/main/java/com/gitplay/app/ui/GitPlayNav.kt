@@ -29,6 +29,7 @@ import com.gitplay.app.AppContainer
 import com.gitplay.app.data.DeepLink
 import com.gitplay.app.data.UiState
 import com.gitplay.app.ui.auth.LoginScreen
+import com.gitplay.app.ui.auth.WelcomeScreen
 import com.gitplay.app.ui.components.decodePathArg
 import com.gitplay.app.ui.components.encodePathArg
 import com.gitplay.app.ui.home.HomeShell
@@ -59,6 +60,7 @@ import com.gitplay.app.ui.user.StarredScreen
 import com.gitplay.app.ui.user.UserScreen
 
 private const val LOGIN = "login"
+private const val WELCOME = "welcome"
 private const val HOME = "home"
 private const val REPO = "repo/{owner}/{name}"
 private const val FILE = "file/{owner}/{name}?path={path}&ref={ref}"
@@ -197,7 +199,7 @@ fun GitPlayRoot(container: AppContainer) {
     val token by container.tokenStore.tokenFlow.collectAsStateWithLifecycle()
     val pending by container.pendingLink.collectAsStateWithLifecycle()
     val loggedIn = token != null
-    val startDestination = remember { if (loggedIn) HOME else LOGIN }
+    val startDestination = remember { if (loggedIn) HOME else if (!container.prefs.introSeen) WELCOME else LOGIN }
     val nav = rememberNavController()
     val actions = remember(nav) { actionsFor(nav) }
 
@@ -211,9 +213,9 @@ fun GitPlayRoot(container: AppContainer) {
 
     LaunchedEffect(loggedIn) {
         val route = nav.currentDestination?.route
-        if (loggedIn && route == LOGIN) {
+        if (loggedIn && (route == LOGIN || route == WELCOME)) {
             nav.navigate(HOME) { popUpTo(nav.graph.id) { inclusive = true } }
-        } else if (!loggedIn && route != null && route != LOGIN) {
+        } else if (!loggedIn && route != null && route != LOGIN && route != WELCOME) {
             nav.navigate(LOGIN) { popUpTo(nav.graph.id) { inclusive = true } }
         }
     }
@@ -255,6 +257,15 @@ fun GitPlayRoot(container: AppContainer) {
             slideOutHorizontally(tween(moveMs - 40, easing = glide)) { it / 5 } + fadeOut(tween(fadeMs, easing = glide))
         },
     ) {
+        page(WELCOME) {
+            WelcomeScreen(
+                onFinish = {
+                    container.prefs.markIntroSeen()
+                    nav.navigate(LOGIN) { popUpTo(WELCOME) { inclusive = true } }
+                },
+            )
+        }
+
         page(LOGIN) { LoginScreen(authVm) }
 
         page(HOME) {

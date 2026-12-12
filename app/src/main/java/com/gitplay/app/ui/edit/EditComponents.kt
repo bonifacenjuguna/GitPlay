@@ -183,6 +183,15 @@ fun CommitOptions(
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
+        OutlinedTextField(
+            value = form.description,
+            onValueChange = { onChange(form.copy(description = it)) },
+            label = { Text("Description (optional)") },
+            minLines = 2,
+            maxLines = 5,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
         Column {
             Choice(
                 selected = !form.newBranch,

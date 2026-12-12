@@ -2,6 +2,22 @@
 
 package com.gitplay.app.ui.edit
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.gitplay.app.ui.CommitForm
+import com.gitplay.app.ui.components.liquidGlass
+import com.gitplay.app.ui.components.rememberAmbient
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -324,6 +340,17 @@ fun UploadScreen(vm: UploadViewModel, actions: Actions) {
                     )
                 }
 
+                item(key = "commit-form") {
+                    CommitCard(
+                        form = commit,
+                        onChange = vm::setCommit,
+                        baseBranch = branch,
+                        messageHint = preview.suggestedMessage.ifBlank { "Add files" },
+                        emptyRepo = preview.emptyRepo,
+                        enabled = !working,
+                    )
+                }
+
                 changesItems(
                     preview = preview,
                     remote = remote,
@@ -339,29 +366,6 @@ fun UploadScreen(vm: UploadViewModel, actions: Actions) {
                     onToggle = vm::setIncluded,
                     onToggleMany = vm::setIncludedAll,
                 )
-
-                item(key = "commit-form") {
-                    if (preview.emptyRepo) {
-                        FormSection("Commit") {
-                            InfoNote("This repository has no commits yet, so the first upload goes straight to its default branch.")
-                            OutlinedTextField(
-                                value = commit.message,
-                                onValueChange = { vm.setCommit(commit.copy(message = it, newBranch = false)) },
-                                label = { Text("Commit message") },
-                                placeholder = { Text(preview.suggestedMessage) },
-                                enabled = !working,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    } else {
-                        CommitOptions(
-                            form = commit,
-                            onChange = vm::setCommit,
-                            baseBranch = branch,
-                            messageHint = preview.suggestedMessage.ifBlank { "Add files" },
-                        )
-                    }
-                }
 
             }
         }
@@ -697,6 +701,113 @@ private fun DismissibleNote(message: String, onDismiss: () -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------- commit card
+
+/** Message, optional description and where it goes, in one glass card that sits above the list of changes. */
+@Composable
+private fun CommitCard(
+    form: CommitForm,
+    onChange: (CommitForm) -> Unit,
+    baseBranch: String?,
+    messageHint: String,
+    emptyRepo: Boolean,
+    enabled: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    var describe by remember { mutableStateOf(form.description.isNotBlank()) }
+    Column(
+        Modifier.fillMaxWidth().liquidGlass(shape, 24.dp, rememberAmbient(), depth = 24.dp).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(Ic.Commit), null, Modifier.size(18.dp), tint = scheme.primary)
+            Text("Commit", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            if (!describe) TextButton(onClick = { describe = true }, enabled = enabled) { Text("Add description") }
+        }
+        OutlinedTextField(
+            value = form.message,
+            onValueChange = { onChange(form.copy(message = it, newBranch = if (emptyRepo) false else form.newBranch)) },
+            label = { Text("Message") },
+            placeholder = { Text(messageHint) },
+            singleLine = true,
+            enabled = enabled,
+            shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (describe) {
+            OutlinedTextField(
+                value = form.description,
+                onValueChange = { onChange(form.copy(description = it)) },
+                label = { Text("Description (optional)") },
+                minLines = 2,
+                maxLines = 6,
+                enabled = enabled,
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (emptyRepo) {
+            Text(
+                "This repository has no commits yet, so the first upload goes straight to its default branch.",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            )
+        } else {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(scheme.onSurface.copy(alpha = 0.07f)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                DestinationOption("To ${baseBranch ?: "default branch"}", !form.newBranch, enabled, Modifier.weight(1f)) { onChange(form.copy(newBranch = false)) }
+                DestinationOption("New branch", form.newBranch, enabled, Modifier.weight(1f)) { onChange(form.copy(newBranch = true)) }
+            }
+            Text(
+                if (form.newBranch) "Keeps the original safe and lets you review it in a pull request." else "Goes live immediately.",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            )
+            if (form.newBranch) {
+                OutlinedTextField(
+                    value = form.branchName,
+                    onValueChange = { onChange(form.copy(branchName = it.replace(' ', '-'))) },
+                    label = { Text("New branch name") },
+                    singleLine = true,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SwitchRow(
+                    title = "Open a pull request next",
+                    checked = form.openPr,
+                    onChange = { onChange(form.copy(openPr = it)) },
+                    enabled = enabled,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DestinationOption(label: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier.clip(RoundedCornerShape(12.dp))
+            .background(if (selected) scheme.primary else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------- options
 
 @Composable
@@ -775,8 +886,8 @@ private fun LazyListScope.changesItems(
 }
 
 /**
- * Every change in one card of fixed maximum height that scrolls on its own, so a 3,000-file upload no longer pushes the
- * commit message a mile down the page. The checkbox in the header selects (or clears) everything that is currently shown.
+ * Every change in one glass card of fixed maximum height that scrolls on its own, so a 3,000-file upload doesn't push
+ * everything else a mile down the page. The checkbox in the header selects (or clears) everything currently shown.
  */
 @Composable
 private fun ChangesCard(
@@ -809,67 +920,63 @@ private fun ChangesCard(
         is RemoteState.Failed -> "Couldn’t check the repository."
         is RemoteState.Ready -> "Compared with ${preview.comparedWith ?: "the branch"}"
     }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Row(Modifier.padding(start = 6.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TriStateCheckbox(
-                    state = master,
-                    onClick = { onToggleMany(selectable.map { it.path }, master != ToggleableState.On) },
-                    enabled = enabled && selectable.isNotEmpty(),
-                )
-                Column(Modifier.weight(1f)) {
-                    Text("What will change", style = MaterialTheme.typography.titleSmall)
-                    Text(compared, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = onRecheck, enabled = enabled && remote !is RemoteState.Loading) { Icon(Icons.Default.Refresh, "Check again") }
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth().liquidGlass(shape, 24.dp, rememberAmbient(), depth = 24.dp).padding(bottom = 4.dp)) {
+        Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TriStateCheckbox(
+                state = master,
+                onClick = { onToggleMany(selectable.map { it.path }, master != ToggleableState.On) },
+                enabled = enabled && selectable.isNotEmpty(),
+            )
+            Column(Modifier.weight(1f)) {
+                Text("Changes", style = MaterialTheme.typography.titleSmall)
+                Text(compared, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            IconButton(onClick = onRecheck, enabled = enabled && remote !is RemoteState.Loading) { Icon(Icons.Default.Refresh, "Check again") }
+        }
 
-            if (preview.rows.isNotEmpty()) {
-                // The chips are the counters too: a coloured dot, the label and how many.
-                val counts = RowFilter.entries.associateWith { f -> preview.rows.count { f.matches(it) } }
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RowFilter.entries.filter { it == RowFilter.ALL || (counts[it] ?: 0) > 0 }.forEach { f ->
-                        val dot = when (f) {
-                            RowFilter.NEW -> NewColor
-                            RowFilter.CHANGED -> ChangedColor
-                            RowFilter.DELETED, RowFilter.CONFLICTS -> DeleteColor
-                            RowFilter.SKIPPED -> SkipColor
-                            else -> null
-                        }
-                        val icon: (@Composable () -> Unit)? =
-                            if (dot != null) { { Box(Modifier.size(8.dp).clip(CircleShape).background(dot)) } } else null
-                        FilterChip(
-                            selected = filter == f,
-                            onClick = { onFilter(f) },
-                            label = { Text("${f.label} ${counts[f]}") },
-                            leadingIcon = icon,
-                        )
+        if (preview.rows.isNotEmpty()) {
+            // The pills are the counters too: a coloured dot, the label and how many.
+            val counts = RowFilter.entries.associateWith { f -> preview.rows.count { f.matches(it) } }
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RowFilter.entries.filter { it == RowFilter.ALL || (counts[it] ?: 0) > 0 }.forEach { f ->
+                    val dot = when (f) {
+                        RowFilter.NEW -> NewColor
+                        RowFilter.CHANGED -> ChangedColor
+                        RowFilter.DELETED, RowFilter.CONFLICTS -> DeleteColor
+                        RowFilter.SKIPPED -> SkipColor
+                        else -> null
                     }
+                    FilterPill(f.label, counts[f] ?: 0, dot, filter == f) { onFilter(f) }
                 }
-                if (preview.rows.size > 8) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = onQuery,
-                        placeholder = { Text("Filter ${preview.rows.size} files") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear filter") }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    )
-                }
-                HorizontalDivider(Modifier.padding(top = 6.dp))
-                if (visible.isEmpty()) {
-                    Text("No files match.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    // Bounded height, so a list inside the page list is fine: it scrolls by itself, then hands over to the page.
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = if (anyOpen) 520.dp else 340.dp)) {
-                        items(visible) { row ->
-                            val open = row.canExpand && openKey == row.diffKey
+            }
+            if (preview.rows.size > 8) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    placeholder = { Text("Filter ${preview.rows.size} files") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear filter") }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
+                )
+            }
+            HorizontalDivider(Modifier.padding(top = 8.dp), color = scheme.onSurface.copy(alpha = 0.09f))
+            if (visible.isEmpty()) {
+                Text("No files match.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            } else {
+                // Bounded height, so a list inside the page list is fine: it scrolls by itself, then hands over to the page.
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = if (anyOpen) 520.dp else 340.dp)) {
+                    items(visible) { row ->
+                        val open = row.canExpand && openKey == row.diffKey
+                        Column {
                             Box(Modifier.padding(horizontal = 8.dp)) {
                                 PreviewRowItem(
                                     row = row,
@@ -883,36 +990,43 @@ private fun ChangesCard(
                                     onRetry = { onLoadDiff(row, true) },
                                 )
                             }
+                            HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), color = scheme.onSurface.copy(alpha = 0.06f))
                         }
                     }
                 }
-                HorizontalDivider()
-                Text(
-                    if (selectable.isEmpty()) "${visible.size} shown" else "$ticked of ${selectable.size} selected · ${visible.size} shown",
-                    Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
+            Text(
+                if (selectable.isEmpty()) "${visible.size} shown" else "$ticked of ${selectable.size} selected · ${visible.size} shown",
+                Modifier.padding(start = 18.dp, top = 8.dp, end = 16.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+            )
         }
     }
 }
 
 @Composable
-private fun StatTile(count: Int, label: String, color: Color, modifier: Modifier = Modifier) {
-    val dark = LocalBase.current.luminance() < 0.5f
-    // Strong ink on a soft wash: dark text on light pages, lifted text on dark ones.
-    val ink = if (dark) lerp(color, Color.White, 0.35f) else lerp(color, Color.Black, 0.30f)
-    Column(
-        modifier
-            .clip(MaterialTheme.shapes.large)
-            .background(color.copy(alpha = if (dark) 0.22f else 0.14f))
-            .border(1.dp, color.copy(alpha = if (dark) 0.40f else 0.30f), MaterialTheme.shapes.large)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+private fun FilterPill(label: String, count: Int, dot: Color?, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.clip(CircleShape)
+            .background(if (selected) scheme.primary.copy(alpha = 0.16f) else scheme.onSurface.copy(alpha = 0.07f))
+            .border(1.dp, if (selected) scheme.primary.copy(alpha = 0.55f) else Color.Transparent, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("$count", style = MaterialTheme.typography.headlineMedium, color = ink, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+        if (dot != null) Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (selected) scheme.primary else scheme.onSurface)
+        Text("$count", style = MaterialTheme.typography.labelLarge, color = if (selected) scheme.primary else scheme.onSurfaceVariant)
     }
+}
+
+/** Accent colours are picked for light pages; lift them on dark ones so small text stays readable. */
+@Composable
+private fun inkOf(color: Color): Color {
+    val dark = LocalBase.current.luminance() < 0.5f
+    return if (dark) lerp(color, Color.White, 0.35f) else lerp(color, Color.Black, 0.25f)
 }
 
 @Composable
@@ -927,19 +1041,21 @@ private fun PreviewRowItem(
 ) {
     val dim = if (row.selectable && !row.included) 0.45f else 1f
     val (label, accent) = when (row.status) {
-        ChangeStatus.NEW -> "NEW" to NewColor
-        ChangeStatus.MODIFIED -> "CHANGED" to ChangedColor
-        ChangeStatus.UNCHANGED -> "SAME" to null
-        ChangeStatus.DELETE -> "DELETE" to DeleteColor
-        ChangeStatus.SKIPPED -> "SKIPPED" to SkipColor
-        ChangeStatus.CONFLICT -> "CONFLICT" to DeleteColor
+        ChangeStatus.NEW -> "New" to NewColor
+        ChangeStatus.MODIFIED -> "Changed" to ChangedColor
+        ChangeStatus.UNCHANGED -> "Same" to null
+        ChangeStatus.DELETE -> "Delete" to DeleteColor
+        ChangeStatus.SKIPPED -> "Skipped" to SkipColor
+        ChangeStatus.CONFLICT -> "Conflict" to DeleteColor
     }
+    val scheme = MaterialTheme.colorScheme
+    val statusInk = if (accent != null) inkOf(accent) else scheme.onSurfaceVariant
     val folder = row.path.substringBeforeLast('/', "")
     val file = row.path.substringAfterLast('/')
     val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .then(
                     when {
                         // The row opens the file; the checkbox on the left is what ticks it.
@@ -957,32 +1073,44 @@ private fun PreviewRowItem(
             } else {
                 Spacer(Modifier.width(24.dp))
             }
-            FileTypeIcon(file, isDir = false, size = 20.dp)
+            FileTypeIcon(file, isDir = false, size = 22.dp)
             Column(Modifier.weight(1f)) {
                 Text(
-                    buildAnnotatedString {
-                        if (folder.isNotEmpty()) withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append("$folder/") }
-                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(file) }
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFont, fontSize = 12.sp),
-                    maxLines = 2,
+                    file,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFont, fontSize = 13.sp),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (folder.isNotEmpty()) {
+                    Text(
+                        "$folder/",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont, fontSize = 10.5.sp),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (row.note != null) {
-                    Text(row.note, style = MaterialTheme.typography.labelSmall, color = if (row.status == ChangeStatus.CONFLICT) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(row.note, style = MaterialTheme.typography.labelSmall, color = if (row.status == ChangeStatus.CONFLICT) scheme.error else scheme.onSurfaceVariant)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Tag(label, accent = accent)
-                if (row.size > 0) Text(formatSize(row.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (accent != null) Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = statusInk, fontWeight = FontWeight.SemiBold)
+                }
+                if (row.size > 0) Text(formatSize(row.size), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
             }
             if (row.canExpand) {
                 Icon(
                     Icons.Default.KeyboardArrowDown,
                     if (expanded) "Hide changes" else "Show changes",
                     Modifier.size(20.dp).rotate(turn),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = scheme.onSurfaceVariant,
                 )
+            } else {
+                Spacer(Modifier.width(4.dp))
             }
         }
         if (expanded && row.canExpand) DiffPanel(diff, onRetry)
@@ -999,9 +1127,9 @@ private fun DiffPanel(diff: DiffState?, onRetry: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = LocalBase.current.copy(alpha = 0.55f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
+        shape = RoundedCornerShape(14.dp),
+        color = if (LocalBase.current.luminance() < 0.5f) Color.Black.copy(alpha = 0.38f) else Color.Black.copy(alpha = 0.045f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.onSurface.copy(alpha = 0.08f)),
     ) {
         when (diff) {
             null, DiffState.Loading -> Row(
@@ -1056,10 +1184,20 @@ private fun DiffLines(diff: LineDiffResult, status: ChangeStatus) {
                 },
                 Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
             )
-            if (diff.added > 0) Text("+${diff.added}", style = MaterialTheme.typography.labelLarge, color = addInk, fontWeight = FontWeight.Bold)
-            if (diff.removed > 0) Text("−${diff.removed}", style = MaterialTheme.typography.labelLarge, color = delInk, fontWeight = FontWeight.Bold)
+            if (diff.added > 0) {
+                Text(
+                    "+${diff.added}", style = MaterialTheme.typography.labelMedium, color = addInk, fontWeight = FontWeight.Bold, fontFamily = MonoFont,
+                    modifier = Modifier.clip(CircleShape).background(NewColor.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            if (diff.removed > 0) {
+                Text(
+                    "−${diff.removed}", style = MaterialTheme.typography.labelMedium, color = delInk, fontWeight = FontWeight.Bold, fontFamily = MonoFont,
+                    modifier = Modifier.clip(CircleShape).background(DeleteColor.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
-        HorizontalDivider(color = scheme.outlineVariant)
+        HorizontalDivider(color = scheme.onSurface.copy(alpha = 0.08f))
         Box(Modifier.horizontalScroll(rememberScrollState())) {
             Column(Modifier.width(IntrinsicSize.Max)) {
                 lines.take(shown).forEach { line -> DiffRow(line, dark, addInk, delInk) }
@@ -1120,15 +1258,24 @@ private fun CommitBar(preview: Preview, stage: CommitStage?, label: String, onCo
                     if (preview.busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                     Text(preview.blocker, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                else -> Text(
-                    listOfNotNull(
-                        if (preview.added > 0) "${preview.added} new" else null,
-                        if (preview.modified > 0) "${preview.modified} changed" else null,
-                        if (preview.deleted > 0) "${preview.deleted} deleted" else null,
-                        if (preview.uploadBytes > 0) "uploads ${formatSize(preview.uploadBytes)}" else null,
-                    ).joinToString(" · ") + " · one commit",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                else -> {
+                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    val newInk = inkOf(NewColor)
+                    val changedInk = inkOf(ChangedColor)
+                    val deletedInk = inkOf(DeleteColor)
+                    Text(
+                        buildAnnotatedString {
+                            var first = true
+                            fun sep() { if (!first) append("  ·  "); first = false }
+                            if (preview.added > 0) { sep(); withStyle(SpanStyle(color = newInk, fontWeight = FontWeight.SemiBold)) { append("${preview.added} new") } }
+                            if (preview.modified > 0) { sep(); withStyle(SpanStyle(color = changedInk, fontWeight = FontWeight.SemiBold)) { append("${preview.modified} changed") } }
+                            if (preview.deleted > 0) { sep(); withStyle(SpanStyle(color = deletedInk, fontWeight = FontWeight.SemiBold)) { append("${preview.deleted} deleted") } }
+                            if (preview.uploadBytes > 0) { sep(); append("uploads ${formatSize(preview.uploadBytes)}") }
+                            sep(); append("one commit")
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = muted,
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (working) {
@@ -1168,22 +1315,55 @@ private fun StageIndicator(stage: CommitStage) {
     }
 }
 
-/** Rings that pop in behind a solid badge: the one moment of delight, then calm. */
+/**
+ * The result mark: a ring that draws itself, then a tick (or an exclamation mark) that draws itself inside it.
+ * Strokes instead of a filled badge with an icon on top, so it reads as one calm gesture rather than a sticker.
+ */
 @Composable
-private fun ResultBadge(color: Color, icon: @Composable () -> Unit) {
-    val pop = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) }
-    Box(
-        Modifier.size(132.dp).graphicsLayer {
-            scaleX = pop.value
-            scaleY = pop.value
-            alpha = pop.value.coerceIn(0f, 1f)
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.fillMaxSize().clip(CircleShape).background(color.copy(alpha = 0.10f)))
-        Box(Modifier.size(100.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)))
-        Box(Modifier.size(70.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) { icon() }
+private fun ResultMark(color: Color, failed: Boolean) {
+    val glow = remember { Animatable(0f) }
+    val ring = remember { Animatable(0f) }
+    val mark = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        glow.animateTo(1f, tween(450))
+        ring.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+        mark.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+    }
+    Canvas(Modifier.size(112.dp)) {
+        val stroke = 4.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawCircle(
+            Brush.radialGradient(listOf(color.copy(alpha = 0.20f * glow.value), color.copy(alpha = 0.03f * glow.value))),
+            radius = w / 2,
+        )
+        val inset = stroke / 2 + 8.dp.toPx()
+        drawCircle(color.copy(alpha = 0.16f), radius = (w - 2 * inset) / 2, style = Stroke(stroke))
+        drawArc(
+            color = color,
+            startAngle = -90f,
+            sweepAngle = 360f * ring.value,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = Size(w - 2 * inset, h - 2 * inset),
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+        if (!failed) {
+            val tick = Path().apply {
+                moveTo(w * 0.31f, h * 0.52f)
+                lineTo(w * 0.45f, h * 0.65f)
+                lineTo(w * 0.70f, h * 0.37f)
+            }
+            val measure = PathMeasure().also { it.setPath(tick, false) }
+            val part = Path()
+            measure.getSegment(0f, measure.length * mark.value, part, true)
+            drawPath(part, color, style = Stroke(stroke * 1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        } else {
+            val top = h * 0.30f
+            val bottom = h * 0.58f
+            drawLine(color, Offset(w / 2, top), Offset(w / 2, top + (bottom - top) * mark.value), strokeWidth = stroke * 1.2f, cap = StrokeCap.Round)
+            drawCircle(color.copy(alpha = mark.value), radius = stroke * 0.8f, center = Offset(w / 2, h * 0.70f))
+        }
     }
 }
 
@@ -1195,47 +1375,82 @@ private fun DetailRow(label: String, content: @Composable () -> Unit) {
     }
 }
 
+/** One number with its colour dot and label: plain ink on glass, no filled boxes. */
+@Composable
+private fun ResultFigure(count: Int, label: String, color: Color, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("$count", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @Composable
 private fun SuccessPanel(result: CommitResult, repo: String, onView: () -> Unit, onDone: () -> Unit, onMore: () -> Unit) {
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val figures = listOf(
+        Triple(result.added, "New", NewColor),
+        Triple(result.modified, "Changed", ChangedColor),
+        Triple(result.deleted, "Deleted", DeleteColor),
+    ).filter { it.first > 0 }
     Column(
-        Modifier.fillMaxWidth().padding(top = 20.dp).navigationBarsPadding(),
+        Modifier.fillMaxWidth().padding(top = 28.dp).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ResultBadge(NewColor) { Icon(Icons.Default.Check, null, Modifier.size(40.dp), tint = Color.White) }
-        Spacer(Modifier.height(16.dp))
+        ResultMark(NewColor, failed = false)
+        Spacer(Modifier.height(18.dp))
         Text("Committed", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        Text(repo, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(repo, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (result.message.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "“${result.message}”",
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
         Spacer(Modifier.height(24.dp))
 
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (result.added > 0) StatTile(result.added, "New", NewColor, Modifier.weight(1f))
-                    if (result.modified > 0) StatTile(result.modified, "Changed", ChangedColor, Modifier.weight(1f))
-                    if (result.deleted > 0) StatTile(result.deleted, "Deleted", DeleteColor, Modifier.weight(1f))
+        Column(
+            Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, rememberAmbient(), depth = 28.dp).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // One thin bar shows how the commit splits; the numbers below say it in words.
+            if (figures.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    figures.forEach { (n, _, color) -> Box(Modifier.weight(n.toFloat()).fillMaxSize().background(color)) }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                DetailRow("Branch") {
-                    Tag(result.branch + if (result.newBranch) " · new" else "", accent = ChangedColor)
-                }
-                if (result.bytes > 0) {
-                    DetailRow("Uploaded") { Text(formatSize(result.bytes), style = MaterialTheme.typography.bodyMedium) }
-                }
-                DetailRow("Commit") {
-                    Row(
-                        Modifier.clip(CircleShape).clickable {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Commit", result.commitSha))
-                            Toast.makeText(context, "Commit id copied", Toast.LENGTH_SHORT).show()
-                        }.padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Mono(result.commitSha.take(7), color = MaterialTheme.colorScheme.onSurface)
-                        Icon(painterResource(Ic.Copy), "Copy commit id", Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    figures.forEachIndexed { index, (n, label, color) ->
+                        if (index > 0) Box(Modifier.width(1.dp).height(32.dp).background(scheme.onSurface.copy(alpha = 0.12f)))
+                        ResultFigure(n, label, color, Modifier.weight(1f))
                     }
+                }
+            }
+            HorizontalDivider(color = scheme.onSurface.copy(alpha = 0.09f))
+            DetailRow("Branch") {
+                Tag(result.branch + if (result.newBranch) " · new" else "", accent = ChangedColor)
+            }
+            if (result.bytes > 0) {
+                DetailRow("Uploaded") { Text(formatSize(result.bytes), style = MaterialTheme.typography.bodyMedium) }
+            }
+            DetailRow("Commit") {
+                Row(
+                    Modifier.clip(CircleShape).clickable {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Commit", result.commitSha))
+                        Toast.makeText(context, "Commit id copied", Toast.LENGTH_SHORT).show()
+                    }.padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Mono(result.commitSha.take(7), color = scheme.onSurface)
+                    Icon(painterResource(Ic.Copy), "Copy commit id", Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
                 }
             }
         }
@@ -1250,23 +1465,25 @@ private fun SuccessPanel(result: CommitResult, repo: String, onView: () -> Unit,
 
 @Composable
 private fun FailurePanel(message: String, onRetry: () -> Unit, onBack: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().padding(top = 20.dp).navigationBarsPadding(),
+        Modifier.fillMaxWidth().padding(top = 28.dp).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ResultBadge(DeleteColor) { Icon(Icons.Default.Warning, null, Modifier.size(36.dp), tint = Color.White) }
-        Spacer(Modifier.height(16.dp))
+        ResultMark(DeleteColor, failed = true)
+        Spacer(Modifier.height(18.dp))
         Text("Commit failed", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        Text("Nothing was committed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Nothing was committed", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                message,
-                Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .background(scheme.errorContainer.copy(alpha = 0.75f))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("What went wrong", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = scheme.onErrorContainer.copy(alpha = 0.8f))
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = scheme.onErrorContainer)
         }
         Spacer(Modifier.height(24.dp))
         Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Try again") }

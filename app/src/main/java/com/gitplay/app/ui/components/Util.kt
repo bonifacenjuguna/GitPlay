@@ -47,6 +47,7 @@ object Ic {
     val Book = R.drawable.ic_book
     val Public = R.drawable.ic_public
     val Logo = R.drawable.ic_logo
+    val GitHub = R.drawable.ic_github
     val Add = R.drawable.ic_file_add
     val Download = R.drawable.ic_download
     val HomeOutline = R.drawable.ic_home_outline
