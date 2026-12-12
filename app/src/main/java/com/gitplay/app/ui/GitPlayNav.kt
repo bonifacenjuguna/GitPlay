@@ -69,7 +69,7 @@ private const val LOGIN = "login"
 private const val WELCOME = "welcome"
 private const val HOME = "home"
 private const val REPO = "repo/{owner}/{name}"
-private const val FILE = "file/{owner}/{name}?path={path}&ref={ref}"
+private const val FILE = "file/{owner}/{name}?path={path}&ref={ref}&line={line}&find={find}"
 private const val USER = "user/{login}"
 private const val STARRED = "starred"
 private const val BOOKMARKS = "bookmarks"
@@ -108,6 +108,8 @@ class Actions(
     val commit: (owner: String, name: String, sha: String) -> Unit,
     val file: (owner: String, name: String, path: String, ref: String?) -> Unit,
     val find: (owner: String, name: String, ref: String?) -> Unit,
+    /** Opens a file scrolled to [line] (1-based), with [query] highlighted. */
+    val fileAt: (owner: String, name: String, path: String, ref: String?, line: Int, query: String) -> Unit,
     val starred: () -> Unit,
     val bookmarks: () -> Unit,
     val recent: () -> Unit,
@@ -163,6 +165,12 @@ private fun actionsFor(nav: NavHostController): Actions {
     commit = { o, n, sha -> go("commit/${e(o)}/${e(n)}/${e(sha)}") },
     file = { o, n, path, ref ->
         go("file/${e(o)}/${e(n)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}")
+    },
+    fileAt = { o, n, path, ref, line, query ->
+        go(
+            "file/${e(o)}/${e(n)}?path=${encodePathArg(path)}&ref=${encodePathArg(ref.orEmpty())}" +
+                "&line=$line&find=${encodePathArg(query)}",
+        )
     },
     find = { o, n, ref -> go("find/${e(o)}/${e(n)}?ref=${encodePathArg(ref.orEmpty())}") },
     starred = { go(STARRED) },
@@ -317,16 +325,20 @@ fun GitPlayRoot(container: AppContainer) {
                 stringArg("name"),
                 navArgument("path") { type = NavType.StringType; defaultValue = "" },
                 navArgument("ref") { type = NavType.StringType; defaultValue = "" },
+                navArgument("line") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("find") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             val owner = entry.arguments?.getString("owner").orEmpty()
             val name = entry.arguments?.getString("name").orEmpty()
             val path = decodePathArg(entry.arguments?.getString("path").orEmpty())
             val ref = decodePathArg(entry.arguments?.getString("ref").orEmpty()).ifEmpty { null }
+            val line = entry.arguments?.getInt("line") ?: 0
+            val find = decodePathArg(entry.arguments?.getString("find").orEmpty())
             val vm: FileViewModel = viewModel(
                 factory = viewModelFactory { initializer { container.stats.view("file", "$owner/$name"); FileViewModel(container.gitHub, owner, name, path, ref) } }
             )
-            FileViewerScreen(vm = vm, prefs = container.prefs, actions = actions)
+            FileViewerScreen(vm = vm, prefs = container.prefs, actions = actions, startLine = line, startQuery = find)
         }
 
         page(USER, arguments = listOf(stringArg("login"))) { entry ->

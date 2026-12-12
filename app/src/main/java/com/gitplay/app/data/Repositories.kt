@@ -943,6 +943,13 @@ class GitHubRepository(private val api: GitHubApi) {
     /** Uploads bypass Retrofit, so this tells open screens (and the cache) that something changed. */
     suspend fun assetsChanged() = write { }
 
+    suspend fun latestReleaseId(owner: String, name: String): Long = api.getLatestRelease(owner, name).id
+
+    suspend fun updateRelease(owner: String, name: String, id: Long, changes: kotlinx.serialization.json.JsonObject): GhRelease =
+        write { api.updateRelease(owner, name, id, changes) }
+
+    suspend fun deleteTag(owner: String, name: String, tag: String) = write { ensureOk(api.deleteTag(owner, name, encodePath(tag))) }
+
     // ----- Gists -----
 
     suspend fun gists(page: Int): List<GhGist> = api.getGists(page = page)

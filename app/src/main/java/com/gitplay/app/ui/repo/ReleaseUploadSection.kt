@@ -35,15 +35,12 @@ import kotlinx.coroutines.withContext
 
 private class Picked(val all: List<Uri>, val clashes: Map<Uri, String>)
 
-/** "Add files" under a release, with the progress of its uploads. */
+/** Returns a function that opens the file picker for [release], asking first before replacing anything. */
 @Composable
-fun ReleaseUploadSection(owner: String, repo: String, release: GhRelease) {
+fun rememberAssetPicker(owner: String, repo: String, release: GhRelease): () -> Unit {
     val context = LocalContext.current
     val uploader = (context.applicationContext as GitPlayApp).container.releaseUploader
-    val all by uploader.jobs.collectAsStateWithLifecycle()
-    val jobs = all.filter { it.releaseId == release.id }
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
     var confirm by remember { mutableStateOf<Picked?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -55,25 +52,6 @@ fun ReleaseUploadSection(owner: String, repo: String, release: GhRelease) {
                 }.toMap()
             }
             if (clashes.isEmpty()) uploader.add(owner, repo, release.id, uris) else confirm = Picked(uris, clashes)
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        jobs.forEach { job -> JobRow(job, onRemove = { uploader.remove(job.id) }, onRetry = { uploader.retry(job.id) }) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
-                Icon(painterResource(Ic.Upload), null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Add files")
-            }
-            val sums = jobs.mapNotNull { j -> j.sha256?.let { "$it  ${j.name}" } }
-            if (sums.isNotEmpty()) {
-                TextButton(onClick = { clipboard.setText(AnnotatedString(sums.joinToString("\n"))) }) {
-                    Icon(painterResource(Ic.Copy), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("SHA-256")
-                }
-            }
         }
     }
 
@@ -100,6 +78,37 @@ fun ReleaseUploadSection(owner: String, repo: String, release: GhRelease) {
                 }) { Text("Skip these") }
             },
         )
+    }
+
+    return { picker.launch(arrayOf("*/*")) }
+}
+
+/** Upload progress under a release, plus "Add files". */
+@Composable
+fun ReleaseUploadSection(release: GhRelease, onAdd: () -> Unit) {
+    val context = LocalContext.current
+    val uploader = (context.applicationContext as GitPlayApp).container.releaseUploader
+    val all by uploader.jobs.collectAsStateWithLifecycle()
+    val jobs = all.filter { it.releaseId == release.id }
+    val clipboard = LocalClipboardManager.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        jobs.forEach { job -> JobRow(job, onRemove = { uploader.remove(job.id) }, onRetry = { uploader.retry(job.id) }) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onAdd) {
+                Icon(painterResource(Ic.Upload), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Add files")
+            }
+            val sums = jobs.mapNotNull { j -> j.sha256?.let { "$it  ${j.name}" } }
+            if (sums.isNotEmpty()) {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(sums.joinToString("\n"))) }) {
+                    Icon(painterResource(Ic.Copy), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("SHA-256")
+                }
+            }
+        }
     }
 }
 

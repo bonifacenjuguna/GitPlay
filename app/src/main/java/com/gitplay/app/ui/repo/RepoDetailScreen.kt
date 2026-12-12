@@ -252,7 +252,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     }
     val current = vm.currentRef() ?: vm.defaultBranch()
     if (newBranch) NewBranchSheet(vm, branchNames, current) { newBranch = false }
-    if (newRelease) NewReleaseSheet(vm, branchNames, vm.defaultBranch()) { newRelease = false }
+    if (newRelease) ReleaseSheet(vm) { newRelease = false }
     if (runWorkflow) RunWorkflowSheet(vm, branchNames, current) { runWorkflow = false }
     if (licenseDialog) {
         val currentKey = (info as? UiState.Success)?.data?.license?.key.orEmpty()

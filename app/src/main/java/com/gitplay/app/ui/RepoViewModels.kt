@@ -39,6 +39,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 // ---------- Repository detail ----------
 
@@ -106,7 +109,12 @@ class RepoDetailViewModel(
         val (list, total) = gitHub.searchIssues("repo:$owner/$name is:pr is:$state", page)
         list to total
     }
+    /** The release GitHub calls "Latest"; null when there is none. */
+    private val _latestRelease = MutableStateFlow<Long?>(null)
+    val latestRelease: StateFlow<Long?> = _latestRelease.asStateFlow()
+
     val releases = Pager<GhRelease>(viewModelScope, pageSize = 20) { page ->
+        if (page == 1) _latestRelease.value = safeCall { gitHub.latestReleaseId(owner, name) }.getOrNull()
         gitHub.releases(owner, name, page) to null
     }
     val runs = Pager<GhRun>(viewModelScope, pageSize = 20) { page ->
@@ -272,7 +280,7 @@ class RepoDetailViewModel(
         loadBranches()
         viewModelScope.launch { safeCall { gitHub.repo(owner, name) }.onSuccess { _info.value = UiState.Success(it) } }
         if (commits.state.value.loaded) commits.refresh()
-        if (releases.state.value.loaded) releases.refresh()
+        if (releases.state.value.loaded) releases.reload()
         if (issues.state.value.loaded) issues.refresh()
         if (pulls.state.value.loaded) pulls.refresh()
     }
@@ -381,28 +389,46 @@ class RepoDetailViewModel(
 
     fun createRelease(
         tag: String, target: String?, title: String, notes: String,
-        draft: Boolean, prerelease: Boolean, generateNotes: Boolean, onDone: () -> Unit,
+        draft: Boolean, prerelease: Boolean, generateNotes: Boolean,
+        onDone: (GhRelease) -> Unit, onError: (String) -> Unit,
     ) {
         if (_busy.value || tag.isBlank()) return
         _busy.value = true
         viewModelScope.launch {
             safeCall { gitHub.createRelease(owner, name, tag, target, title, notes, draft, prerelease, generateNotes) }.fold(
                 onSuccess = {
+                    onDone(it)
                     _messages.tryEmit(if (draft) "Draft release saved" else "Release ${it.tagName} published")
-                    onDone()
                 },
-                onFailure = { _messages.tryEmit("Couldn’t create the release. ${it.toUserMessage()}") },
+                onFailure = { onError(it.toUserMessage()) },
             )
             _busy.value = false
         }
     }
 
-    fun deleteRelease(release: GhRelease) {
+    /** Edit, publish, unpublish and "set as latest" are all one PATCH. */
+    fun changeRelease(id: Long, changes: JsonObject, done: String, onDone: () -> Unit = {}, onError: ((String) -> Unit)? = null) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.updateRelease(owner, name, id, changes) }.fold(
+                onSuccess = {
+                    onDone()
+                    _messages.tryEmit(done)
+                },
+                onFailure = { onError?.invoke(it.toUserMessage()) ?: _messages.tryEmit(it.toUserMessage()) },
+            )
+            _busy.value = false
+        }
+    }
+
+    fun deleteRelease(release: GhRelease, alsoTag: Boolean = false) {
         viewModelScope.launch {
             safeCall { gitHub.deleteRelease(owner, name, release.id) }.fold(
                 onSuccess = {
                     releases.update { list -> list.filter { it.id != release.id } }
-                    _messages.tryEmit("Release deleted")
+                    val tagFailed = alsoTag && safeCall { gitHub.deleteTag(owner, name, release.tagName) }.isFailure
+                    _messages.tryEmit(if (tagFailed) "Release deleted, but the tag couldn’t be removed" else "Release deleted")
                 },
                 onFailure = { _messages.tryEmit("Couldn’t delete the release. ${it.toUserMessage()}") },
             )
@@ -920,7 +946,32 @@ class RepoSearchViewModel(
         items to total
     }
 
-    init { loadPaths() }
+    /** Text of files that matched, for showing line numbers. A null value means it couldn't be read. */
+    private val _sources = MutableStateFlow<Map<String, FileResult?>>(emptyMap())
+    val sources: StateFlow<Map<String, FileResult?>> = _sources.asStateFlow()
+    private val requested = HashSet<String>()
+    private val fetchSlots = Semaphore(3)
+
+    /** Called for results as they scroll into view. Search only covers the default branch, so no ref. */
+    fun loadSource(path: String) {
+        if (!requested.add(path)) return
+        viewModelScope.launch {
+            val file = fetchSlots.withPermit { safeCall { gitHub.file(owner, name, path) }.getOrNull() }
+            if (file == null) requested.remove(path) // try again the next time it scrolls into view
+            _sources.value = _sources.value + (path to file)
+        }
+    }
+
+    init {
+        loadPaths()
+        // A file may have been edited or deleted since it was read, so read again.
+        viewModelScope.launch {
+            gitHub.writes.collect {
+                requested.clear()
+                _sources.value = emptyMap()
+            }
+        }
+    }
 
     fun loadPaths() {
         viewModelScope.launch {

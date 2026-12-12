@@ -641,6 +641,24 @@ interface GitHubApi {
         @Path("assetId") assetId: Long,
     ): retrofit2.Response<Unit>
 
+    @GET("repos/{owner}/{repo}/releases/latest")
+    suspend fun getLatestRelease(@Path("owner") owner: String, @Path("repo") repo: String): GhRelease
+
+    @retrofit2.http.PATCH("repos/{owner}/{repo}/releases/{id}")
+    suspend fun updateRelease(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("id") id: Long,
+        @Body body: JsonObject,
+    ): GhRelease
+
+    @DELETE("repos/{owner}/{repo}/git/refs/tags/{tag}")
+    suspend fun deleteTag(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("tag", encoded = true) tag: String,
+    ): retrofit2.Response<Unit>
+
     // ----- Gists -----
     @GET("gists")
     suspend fun getGists(

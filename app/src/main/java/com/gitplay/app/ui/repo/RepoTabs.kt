@@ -69,6 +69,7 @@ fun LazyListScope.commitsTab(vm: RepoDetailViewModel, actions: Actions) {
 fun LazyListScope.releasesTab(vm: RepoDetailViewModel, canWrite: Boolean = false) {
     item(key = "releases") {
         val state by vm.releases.state.collectAsStateWithLifecycle()
+        val latest by vm.latestRelease.collectAsStateWithLifecycle()
         Column(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp)) {
             when {
                 state.loading || !state.loaded -> SkeletonList(rows = 3, modifier = Modifier.padding(horizontal = 0.dp))
@@ -76,86 +77,14 @@ fun LazyListScope.releasesTab(vm: RepoDetailViewModel, canWrite: Boolean = false
                 state.items.isEmpty() -> MessageState(painterResource(Ic.Tag), "No releases", "This repository hasn’t published a release.")
                 else -> {
                     state.items.forEach { r ->
-                        ReleaseCard(
-                            r, "https://raw.githubusercontent.com/${vm.owner}/${vm.name}/HEAD/",
-                            onDelete = if (canWrite) ({ vm.deleteRelease(r) }) else null,
-                            owner = vm.owner, repo = vm.name,
-                        )
+                        key(r.id) {
+                            ReleaseCard(vm, r, canWrite = canWrite, latest = r.id == latest)
+                        }
                     }
                     InlineFooter(state, vm.releases::loadMore)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ReleaseCard(release: GhRelease, rawBase: String, onDelete: (() -> Unit)? = null, owner: String, repo: String) {
-    var confirmDelete by remember(release.id) { mutableStateOf(false) }
-    val uriHandler = LocalUriHandler.current
-    var expanded by remember(release.id) { mutableStateOf(false) }
-    val body = release.body.orEmpty().trim()
-    val long = body.length > 500
-    Surface(shape = androidx.compose.ui.graphics.RectangleShape, color = Color.Transparent, modifier = Modifier.fillMaxWidth().rowRule()) {
-        Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(painterResource(Ic.Tag), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    release.name?.takeIf { it.isNotBlank() } ?: release.tagName,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (release.prerelease) Tag("PRE-RELEASE")
-                if (release.draft) Tag("DRAFT")
-                if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Mono(release.tagName)
-                Text(
-                    relativeTime(release.publishedAt ?: release.createdAt) + (release.author?.login?.let { " · $it" } ?: ""),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (body.isNotEmpty()) {
-                MarkdownText(if (long && !expanded) body.take(500).trimEnd() + "…" else body, rawBase = rawBase)
-                if (long) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show more") }
-            }
-            if (release.assets.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                release.assets.forEach { asset ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { uriHandler.openUri(asset.url) }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(painterResource(Ic.Download), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text(asset.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${formatSize(asset.size)} · ${compactCount(asset.downloadCount)} downloads",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (onDelete != null) DeleteAssetButton(owner, repo, asset)
-                    }
-                }
-            }
-            // onDelete is only passed to people who can write to the repository.
-            if (onDelete != null) ReleaseUploadSection(owner, repo, release)
-        }
-    }
-    if (confirmDelete && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this release?") },
-            text = { Text("The release and its notes are removed. The git tag stays.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
     }
 }
 

@@ -335,6 +335,7 @@ data class GhRelease(
     val body: String? = null,
     val draft: Boolean = false,
     val prerelease: Boolean = false,
+    @SerialName("target_commitish") val target: String = "",
     @SerialName("published_at") val publishedAt: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("html_url") val htmlUrl: String = "",

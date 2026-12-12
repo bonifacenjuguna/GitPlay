@@ -5,6 +5,7 @@ package com.gitplay.app.ui.repo
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.gitplay.app.data.findLines
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -63,7 +66,7 @@ import kotlinx.coroutines.withContext
 private val MARKDOWN_EXTENSIONS = setOf("md", "markdown", "mdx")
 
 @Composable
-fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
+fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, startLine: Int = 0, startQuery: String = "") {
     val state by vm.state.collectAsStateWithLifecycle()
     val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
     val lineNumbers by prefs.lineNumbers.collectAsStateWithLifecycle()
@@ -76,12 +79,17 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
     val listState = rememberLazyListState()
 
     var menu by remember { mutableStateOf(false) }
-    var finding by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var matchIndex by remember { mutableIntStateOf(0) }
+    var finding by rememberSaveable { mutableStateOf(startQuery.isNotEmpty()) }
+    var query by rememberSaveable { mutableStateOf(startQuery) }
+    /** The line that was jumped to or tapped (1-based, 0 = none). It stays marked. */
+    var markedLine by rememberSaveable { mutableIntStateOf(startLine) }
+    /** -1 until the person moves: then the match on the line they arrived at is the current one. */
+    var matchIndex by rememberSaveable { mutableIntStateOf(-1) }
+    /** What was last scrolled to, so coming back to this screen keeps the reader's place. */
+    var scrolledTo by rememberSaveable { mutableStateOf("") }
     var goToLine by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
-    var preview by remember { mutableStateOf(renderMd) }
+    var preview by remember { mutableStateOf(renderMd && startLine == 0) }
     var confirmDelete by remember { mutableStateOf(false) }
     var deleteMessage by remember { mutableStateOf("") }
     var deleteError by remember { mutableStateOf<String?>(null) }
@@ -94,6 +102,12 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
     val data = (state as? UiState.Success)?.data
     val text = data?.text
     val showingCode = text != null && !(isMarkdown && preview)
+
+    val matchLines = remember(text, query, finding) {
+        if (text == null || !finding) emptyList() else findLines(text, query).map { it.number - 1 }
+    }
+    val current = if (matchIndex in matchLines.indices) matchIndex
+    else matchLines.indexOfFirst { it >= startLine - 1 }.coerceAtLeast(0)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -118,7 +132,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
                     navigationIcon = { IconButton(onClick = actions.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                     actions = {
                         if (showingCode) {
-                            IconButton(onClick = { finding = !finding; if (!finding) query = "" }) {
+                            IconButton(onClick = { finding = !finding; if (!finding) { query = ""; scrolledTo = "" } }) {
                                 Icon(Icons.Default.Search, "Find in file")
                             }
                         }
@@ -178,16 +192,15 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             // Find bar
-            var matchCount by remember { mutableIntStateOf(0) }
             if (finding && showingCode) {
                 FindBar(
                     query = query,
                     onQuery = { query = it; matchIndex = 0 },
-                    matchCount = matchCount,
-                    matchIndex = matchIndex,
-                    onPrev = { if (matchCount > 0) matchIndex = (matchIndex - 1 + matchCount) % matchCount },
-                    onNext = { if (matchCount > 0) matchIndex = (matchIndex + 1) % matchCount },
-                    onClose = { finding = false; query = "" },
+                    matchCount = matchLines.size,
+                    matchIndex = current,
+                    onPrev = { if (matchLines.isNotEmpty()) matchIndex = (current - 1 + matchLines.size) % matchLines.size },
+                    onNext = { if (matchLines.isNotEmpty()) matchIndex = (current + 1) % matchLines.size },
+                    onClose = { finding = false; query = ""; scrolledTo = "" },
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -219,9 +232,16 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
                                 lineNumbers = lineNumbers,
                                 fontSize = fontSize,
                                 query = if (finding) query else "",
-                                matchIndex = matchIndex,
+                                matchLines = matchLines,
+                                currentLine = matchLines.getOrNull(current),
                                 listState = listState,
-                                onMatchCount = { matchCount = it },
+                                scrolledTo = scrolledTo,
+                                onScrolled = { scrolledTo = it },
+                                markedLine = markedLine,
+                                onLineTap = { line ->
+                                    markedLine = line
+                                    copyText(context, "Line link", "${vm.webUrl}${if (isMarkdown) "?plain=1" else ""}#L$line")
+                                },
                             )
                         }
                     }
@@ -236,6 +256,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions) {
             onDismiss = { goToLine = false },
             onGo = { line ->
                 goToLine = false
+                markedLine = line
                 scope.launch { listState.scrollToItem((line - 1).coerceAtLeast(0)) }
             },
         )
@@ -387,9 +408,13 @@ private fun CodeView(
     lineNumbers: Boolean,
     fontSize: Float,
     query: String,
-    matchIndex: Int,
+    matchLines: List<Int>,
+    currentLine: Int?,
     listState: LazyListState,
-    onMatchCount: (Int) -> Unit,
+    scrolledTo: String,
+    onScrolled: (String) -> Unit,
+    markedLine: Int,
+    onLineTap: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
@@ -405,18 +430,7 @@ private fun CodeView(
         value = withContext(Dispatchers.Default) { Highlighter.highlight(text, fileName, palette) }
     }
 
-    val matchLines = remember(text, query) {
-        if (query.isBlank()) emptyList()
-        else lineRanges.mapIndexedNotNull { i, r ->
-            if (text.substring(r.first, r.last).contains(query, ignoreCase = true)) i else null
-        }
-    }
     val matchSet = remember(matchLines) { matchLines.toHashSet() }
-    LaunchedEffect(matchLines) { onMatchCount(matchLines.size) }
-    LaunchedEffect(matchLines, matchIndex) {
-        matchLines.getOrNull(matchIndex)?.let { listState.animateScrollToItem((it - 2).coerceAtLeast(0)) }
-    }
-    val currentLine = matchLines.getOrNull(matchIndex)
 
     val density = LocalDensity.current
     val charWidth = with(density) { (fontSize * 0.6f).sp.toDp() }
@@ -427,6 +441,21 @@ private fun CodeView(
     val matchBg = colors.tertiary.copy(alpha = 0.35f)
     val currentBg = colors.primary.copy(alpha = 0.16f)
 
+    // Bring the current match into view, down and (for long lines) sideways. Only when it changes.
+    val hScroll = rememberScrollState()
+    LaunchedEffect(currentLine, query, wrap) {
+        val line = currentLine ?: return@LaunchedEffect
+        val target = "$line|$wrap|$query"
+        if (target == scrolledTo) return@LaunchedEffect
+        listState.scrollToItem((line - 2).coerceAtLeast(0))
+        val range = lineRanges.getOrNull(line)
+        if (!wrap && range != null) {
+            val column = text.substring(range.first, range.last).indexOf(query, ignoreCase = true)
+            if (column >= 0) hScroll.scrollTo(with(density) { (charWidth * (column - 12).coerceAtLeast(0)).roundToPx() })
+        }
+        onScrolled(target)
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("${lineRanges.size} lines  ·  $sizeLabel", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
@@ -434,7 +463,7 @@ private fun CodeView(
         }
 
         val listModifier = if (wrap) Modifier.fillMaxSize() else Modifier.width(contentWidth).fillMaxHeight()
-        val scrollModifier = if (wrap) Modifier.fillMaxSize() else Modifier.fillMaxSize().horizontalScroll(rememberScrollState())
+        val scrollModifier = if (wrap) Modifier.fillMaxSize() else Modifier.fillMaxSize().horizontalScroll(hScroll)
 
         Box(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
             Box(scrollModifier) {
@@ -458,7 +487,10 @@ private fun CodeView(
                             } else base
                             Row(
                                 (if (wrap) Modifier.fillMaxWidth() else Modifier.width(contentWidth))
-                                    .background(if (index == currentLine) currentBg else androidx.compose.ui.graphics.Color.Transparent)
+                                    .background(
+                                        if (index == currentLine || index + 1 == markedLine) currentBg
+                                        else androidx.compose.ui.graphics.Color.Transparent,
+                                    )
                             ) {
                                 if (lineNumbers) {
                                     DisableSelection {
@@ -467,9 +499,9 @@ private fun CodeView(
                                             fontFamily = MonoFont,
                                             fontSize = fontSize.sp,
                                             lineHeight = lineHeight.sp,
-                                            color = colors.outline,
+                                            color = if (index + 1 == markedLine) colors.primary else colors.outline,
                                             textAlign = TextAlign.End,
-                                            modifier = Modifier.width(gutter).padding(end = 12.dp),
+                                            modifier = Modifier.width(gutter).clickable { onLineTap(index + 1) }.padding(end = 12.dp),
                                         )
                                     }
                                 } else {

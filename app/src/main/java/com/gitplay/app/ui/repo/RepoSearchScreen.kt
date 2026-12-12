@@ -31,6 +31,7 @@ fun RepoSearchScreen(vm: RepoSearchViewModel, owner: String, name: String, ref: 
     val query by vm.query.collectAsStateWithLifecycle()
     val paths by vm.paths.collectAsStateWithLifecycle()
     val code by vm.code.state.collectAsStateWithLifecycle()
+    val sources by vm.sources.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -105,30 +106,17 @@ fun RepoSearchScreen(vm: RepoSearchViewModel, owner: String, name: String, ref: 
                             code.total?.let { total ->
                                 item { Text("$total results", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
-                            items(code.items, key = { it.path }) { hit ->
-                                Surface(
-                                    onClick = { actions.file(owner, name, hit.path, null) },
-                                    shape = androidx.compose.ui.graphics.RectangleShape,
-                                    color = androidx.compose.ui.graphics.Color.Transparent,
-                                    modifier = Modifier.fillMaxWidth().rowRule(),
-                                ) {
-                                    Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(hit.name, style = MaterialTheme.typography.titleSmall)
-                                        Mono(hit.path)
-                                        hit.textMatches.firstOrNull()?.fragment?.takeIf { it.isNotBlank() }?.let { fragment ->
-                                            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                                                Text(
-                                                    fragment.trim(),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontFamily = com.gitplay.app.ui.theme.MonoFont,
-                                                    maxLines = 4,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(10.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            // GitHub can repeat a file across pages, and a repeated key crashes the list.
+                            items(code.items.distinctBy { it.path }, key = { it.path }) { hit ->
+                                val inContents = scope == CodeScope.CONTENTS
+                                if (inContents) LaunchedEffect(hit.path) { vm.loadSource(hit.path) }
+                                CodeHit(
+                                    hit = hit,
+                                    query = query,
+                                    source = if (inContents) sources[hit.path] else null,
+                                    loading = inContents && hit.path !in sources,
+                                    onOpen = { line, needle -> actions.fileAt(owner, name, hit.path, null, line, needle) },
+                                )
                             }
                             pagerFooter(code, vm.code::loadMore, vm.code::loadMore)
                         }
