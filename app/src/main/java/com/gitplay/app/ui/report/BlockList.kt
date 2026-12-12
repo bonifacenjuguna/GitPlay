@@ -1,13 +1,13 @@
 package com.gitplay.app.ui.report
 
 import android.content.Context
-import com.gitplay.app.data.GhComment
-import com.gitplay.app.data.GhCommit
-import com.gitplay.app.data.GhGist
-import com.gitplay.app.data.GhIssue
-import com.gitplay.app.data.GhRelease
-import com.gitplay.app.data.GhRepo
-import com.gitplay.app.data.GhUser
+import com.gitplay.app.data.model.GhComment
+import com.gitplay.app.data.model.GhCommit
+import com.gitplay.app.data.model.GhGist
+import com.gitplay.app.data.model.GhIssue
+import com.gitplay.app.data.model.GhRelease
+import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.data.model.GhUser
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
