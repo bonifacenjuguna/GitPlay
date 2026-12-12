@@ -3,9 +3,7 @@ import Phone from "@/components/Phone";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import SiteHeader from "@/components/SiteHeader";
-import Notices from "@/components/Notices";
-import { liveNotices } from "@/lib/notices-db";
-import { getSettings } from "@/lib/settings";
+import { ANDROID_APP_URL } from "@/lib/config";
 
 const features = [
   { title: "READMEs as GitHub draws them", text: "Badges, tables, coloured notes and code blocks you can copy in one tap.", color: "#3b82f6", icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" },
@@ -16,22 +14,18 @@ const features = [
   { title: "Know when a build ends", text: "Watch a workflow run and get told whether it passed or failed.", color: "#22c55e", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5" },
 ] as const;
 
-export const dynamic = "force-dynamic";
-
-export default async function Home() {
-  const site = await getSettings();
+export default function Home() {
   return (
     <div className="wrap" id="top">
       <SiteHeader />
-      <Notices items={(await liveNotices()).filter((n) => n.places.includes("home"))} />
 
       <main>
         <section className="hero">
           <div>
-            <h1>{site.hero_title}</h1>
-            <p>{site.hero_text}</p>
-            {site.app_url ? (
-              <a href={site.app_url} className="cta">Get the Android app</a>
+            <h1>GitHub that fits in your hand.</h1>
+            <p>A native Android app for reading, editing and keeping up with your repositories. Now in beta.</p>
+            {ANDROID_APP_URL ? (
+              <a href={ANDROID_APP_URL} className="cta">Get the Android app</a>
             ) : (
               <span className="cta">Android app coming soon</span>
             )}

@@ -178,8 +178,6 @@ fun DashboardScreen(
                         )
                     }
 
-                    item { AppNotices() }
-
                     item { QuickActions(shortcuts) }
 
                     // Runs the user is watching right now

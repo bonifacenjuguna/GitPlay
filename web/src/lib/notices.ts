@@ -1,7 +1,7 @@
 import { CATEGORIES } from "@/lib/feedback";
 
 export const PLACES = [
-  { id: "home", label: "Home page" }, { id: "feedback", label: "Whole feedback board" }, { id: "app", label: "Android app" },
+  { id: "feedback", label: "Whole board" },
   ...CATEGORIES.map((c) => ({ id: `cat:${c.id}`, label: `${c.label} category` })),
 ];
 export type Notice = { id: string; message: string; link: string; places: string[]; pinned: boolean; active: boolean };

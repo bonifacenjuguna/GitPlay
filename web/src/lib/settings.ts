@@ -1,9 +1,6 @@
 import { query } from "@/lib/store";
 
 export const DEFAULTS = {
-  hero_title: "GitHub that fits in your hand.",
-  hero_text: "A native Android app for reading, editing and keeping up with your repositories. Now in beta.",
-  app_url: "",
   feedback_open: "1",
   blocked_words: "",
 };

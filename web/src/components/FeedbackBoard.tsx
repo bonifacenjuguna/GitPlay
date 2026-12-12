@@ -225,7 +225,7 @@ function Post({ item, onLike }: { item: PublicItem; onLike: () => void }) {
 
         {item.reply && (
           <div className="fb-reply">
-            <b><FeedbackIcon name="reply" size={13} />From the developer</b>
+            <b><FeedbackIcon name="reply" size={13} />From the team</b>
             <p>{item.reply}</p>
           </div>
         )}

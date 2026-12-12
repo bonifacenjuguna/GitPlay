@@ -181,16 +181,6 @@ class FeedbackClient(private val http: OkHttpClient, private val baseUrl: String
     fun boardUrl(postId: String? = null): String =
         "$baseUrl/feedback" + if (postId != null && postId.all { it.isDigit() }) "?s=new#f-$postId" else ""
 
-    /** Admin announcements aimed at the app. Empty when offline. */
-    suspend fun announcements(): List<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            http.newCall(okhttp3.Request.Builder().url("$baseUrl/api/announcements?place=app").build()).execute().use { res ->
-                val items = org.json.JSONObject(res.body!!.string()).getJSONArray("items")
-                List(items.length()) { items.getJSONObject(it).getString("message") }
-            }
-        }.getOrDefault(emptyList())
-    }
-
     suspend fun submit(draft: FeedbackDraft, login: String?, device: DeviceInfo): FeedbackResult = withContext(Dispatchers.IO) {
         val category = draft.category ?: return@withContext FeedbackResult.Rejected("Pick a category.")
         val named = !draft.anonymous && !login.isNullOrBlank()

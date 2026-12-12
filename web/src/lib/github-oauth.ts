@@ -87,7 +87,7 @@ async function revokeToken(clientId: string, clientSecret: string, token: string
   }
 }
 
-/** Admin sign-in only: reads who signed in, then revokes the token straight away. */
+/** Moderator sign-in only: reads who signed in, then revokes the token straight away. */
 export async function fetchUserAndRevoke(clientId: string, clientSecret: string, token: string) {
   try {
     const res = await fetch("https://api.github.com/user", {

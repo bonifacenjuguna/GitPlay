@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { safeEqual, sealToken } from "@/lib/crypto";
 import { readEnv } from "@/lib/env";
-import { SESSION_COOKIE, createSession, isAdminId } from "@/lib/admin";
+import { SESSION_COOKIE, createSession, isModeratorId } from "@/lib/moderators";
 import { exchangeAuthorizationCode, fetchUserAndRevoke, verifyAuthorizationCode } from "@/lib/github-oauth";
 
 export const runtime = "nodejs";
@@ -161,18 +161,18 @@ export async function GET(request: NextRequest) {
   const env = readEnv(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_CALLBACK_URL"] as const);
   if (!env) return page(500, "Server not configured", "Authorization is temporarily unavailable.");
 
-  if (request.cookies.get("gitplay_admin_flow")) {
-    if (!stateCookie) return page(400, "Invalid request", "Please start again from /admin.");
+  if (request.cookies.get("gitplay_mod_flow")) {
+    if (!stateCookie) return page(400, "Invalid request", "Please start again from /moderators.");
     const got = await exchangeAuthorizationCode({
       clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, redirectUri: env.GITHUB_CALLBACK_URL, code,
     });
-    if (!got.ok) return page(400, "Sign-in failed", "Please try again from /admin.");
+    if (!got.ok) return page(400, "Sign-in failed", "Please try again from /moderators.");
     const user = await fetchUserAndRevoke(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET, got.token);
-    const session = user && isAdminId(user.id) ? createSession(user.id, user.login) : null;
-    if (!session) return page(403, "No access", "This GitHub account is not an administrator.");
-    const res = NextResponse.redirect(new URL("/admin", request.url));
+    const session = user && isModeratorId(user.id) ? createSession(user.id, user.login) : null;
+    if (!session) return page(403, "No access", "This GitHub account is not a moderator.");
+    const res = NextResponse.redirect(new URL("/moderators", request.url));
     res.cookies.set(SESSION_COOKIE, session, { path: "/", maxAge: 8 * 3600, httpOnly: true, secure: true, sameSite: "lax" });
-    res.cookies.set("gitplay_admin_flow", "", { path: "/api/auth", maxAge: 0 });
+    res.cookies.set("gitplay_mod_flow", "", { path: "/api/auth", maxAge: 0 });
     return res;
   }
 

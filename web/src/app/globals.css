@@ -255,3 +255,23 @@ html { scroll-behavior: smooth; }
   .side { top: 1rem; }
   .adm-split { grid-template-columns: 1fr 1fr; }
 }
+
+/* Moderators: one readable column, dialogs that are sheets on phones */
+.shell .adm { width: 100%; max-width: 44rem; }
+.adm .primary { background: var(--ink); color: var(--bg); font-weight: 600; padding-block: .75rem; }
+.adm [data-off=true] { opacity: .6; }
+.adm .empty { padding: 2rem 0; text-align: center; color: var(--muted); }
+.menu { position: relative; }
+.adm .dots { width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; font-size: 1.4rem; line-height: 1; }
+.menu-list { position: absolute; right: 0; top: 3.2rem; z-index: 30; width: 15rem; display: grid; padding: .4rem; border-radius: 1rem; background: var(--bg); border: 1px solid var(--rim); box-shadow: 0 16px 40px rgb(0 0 0 / .35); }
+.menu-list > small { padding: .5rem .8rem; color: var(--muted); }
+.adm .menu-list button, .menu-list a { text-align: left; border: 0; padding: .65rem .8rem; }
+.sheet { margin: auto auto 0; width: 100%; max-width: 100%; max-height: 92dvh; padding: 1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom)); border: 1px solid var(--rim); border-radius: 1.5rem 1.5rem 0 0; background: var(--bg); color: var(--ink); overflow-y: auto; }
+.sheet::backdrop { background: rgb(0 0 0 / .6); }
+.sheet .adm { padding: 0; margin: 0; }
+.sheet h2 { font-size: 1.25rem; font-weight: 700; }
+.sheet-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+@media (min-width: 40rem) {
+  .sheet { margin: auto; width: 34rem; border-radius: 1.5rem; }
+  .sheet.small { width: 22rem; }
+}

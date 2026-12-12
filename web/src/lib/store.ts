@@ -91,9 +91,7 @@ const SCHEMA: string[] = [
      id BIGSERIAL PRIMARY KEY, message TEXT NOT NULL, link TEXT, places TEXT NOT NULL,
      pinned BOOLEAN NOT NULL DEFAULT false, active BOOLEAN NOT NULL DEFAULT true
    )`,
-  // Carries the old single banner over, once.
-  `WITH old AS (DELETE FROM settings WHERE key = 'banner' AND value <> '' RETURNING value)
-   INSERT INTO announcements (message, places) SELECT value, 'home' FROM old`,
+  `CREATE TABLE IF NOT EXISTS mod_log (id BIGSERIAL PRIMARY KEY, who TEXT NOT NULL, what TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS rate_limits (
      key TEXT PRIMARY KEY,
      count INTEGER NOT NULL,
