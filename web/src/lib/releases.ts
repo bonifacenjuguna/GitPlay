@@ -23,3 +23,20 @@ export function rank(version: string): number {
   const s = pre ? { alpha: 0, beta: 30, rc: 60 }[stage as "alpha" | "beta" | "rc"] + Number(n) : 99;
   return major * 1_000_000 + minor * 10_000 + patch * 100 + s;
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-13" → "13 Dec 2026". Pure string maths, so server and browser always agree. */
+export function formatDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+export type Stage = "Stable" | "Release candidate" | "Beta" | "Alpha";
+
+export function stage(version: string): Stage {
+  if (version.includes("-rc.")) return "Release candidate";
+  if (version.includes("-beta.")) return "Beta";
+  if (version.includes("-alpha.")) return "Alpha";
+  return "Stable";
+}

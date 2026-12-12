@@ -1,11 +1,11 @@
 <!--
   WEBSITE RELEASE NOTES: the only place to write them. UPDATE THIS with every change users can notice.
   Website changes only; app changes go in app.md.
-  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] [— YYYY-MM-DD]   (newest first)
+  Heading: ## vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N] — YYYY-MM-DD   (date is required: the day it shipped; newest first)
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
-## v1.0.0-beta.1
+## v1.0.0-beta.1 — 2026-12-13
 - Developer: the footer shows who makes GitPlay and how to reach them.
 - Versions page: every app and website release, at /versions.
 - Feedback board: public posts with categories, likes, screenshots and developer replies.
@@ -14,5 +14,5 @@
 - The website footer lost its Overview and Features links, and the phone preview no longer makes the page drag sideways on phones.
 - The website footer is one slim row.
 
-## v0.1.0
+## v0.1.0 — 2026-12-12
 - sign-in requests configurable scopes (`GITHUB_OAUTH_SCOPES`).

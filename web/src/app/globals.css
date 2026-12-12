@@ -252,15 +252,39 @@ html { scroll-behavior: smooth; }
 .shots img { width: 5.5rem; height: 9rem; object-fit: cover; border-radius: .7rem; border: 1px solid var(--rim); }
 .side em { margin-left: .4rem; padding: 0 .4rem; border-radius: 99px; background: #f59e0b; color: #111; font-style: normal; font-size: .75rem; }
 
-/* Versions page: reuses the feedback cards */
-.vs-jump { display: flex; flex-wrap: wrap; gap: .75rem; }
-.vs-jump a { display: grid; flex: 1 1 10rem; padding: .9rem 1.1rem; }
-.vs-jump small, .vs summary small { color: var(--muted); }
-.vs-jump strong { font-size: 1.4rem; }
-.vs { padding-top: 2rem; max-width: 46rem; }
-.vs > h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: .75rem; }
-.vs summary { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; cursor: pointer; }
-.vs summary small { margin-left: auto; }
+/* Versions page: a picker, then a dated timeline for the chosen stream only */
+.vs-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; max-width: 46rem; }
+.vs-tab { position: relative; display: grid; gap: .1rem; text-align: left; padding: 1rem 1.1rem; cursor: pointer; font: inherit; color: var(--ink); transition: border-color .2s, box-shadow .2s, transform .2s; }
+.vs-tab::after { content: ""; position: absolute; top: 1rem; right: 1rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--s); opacity: .45; transition: opacity .2s, box-shadow .2s; }
+.vs-tab small, .vs-tab span { color: var(--muted); font-size: .8rem; }
+.vs-tab strong { font-size: 1.35rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.vs-tab:hover { transform: translateY(-1px); }
+.vs-tab[aria-selected="true"] { border-color: var(--s); box-shadow: inset 0 1px 0 var(--shine), 0 0 0 1px var(--s), 0 12px 32px -12px var(--s); background: linear-gradient(160deg, color-mix(in srgb, var(--s) 16%, transparent), var(--glass) 70%); }
+.vs-tab[aria-selected="true"]::after { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); }
+.vs-tab:focus-visible, .vs-all:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+.vs { padding-top: 2rem; max-width: 46rem; animation: vs-in .25s ease-out; }
+@keyframes vs-in { from { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) { .vs { animation: none; } .vs-tab { transition: none; } }
+.vs-sum { display: grid; gap: 1rem; margin-bottom: 1rem; }
+.vs-sum h2 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; }
+.vs-sum p { color: var(--muted); }
+.vs-sum dl { display: flex; flex-wrap: wrap; gap: .6rem; }
+.vs-sum dl div { flex: 1 1 6rem; padding: .6rem .85rem; border-radius: 1rem; border: 1px solid var(--rim); background: var(--glass); }
+.vs-sum dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.vs-sum dd { font-weight: 650; }
+.vs-all { margin-bottom: .75rem; padding: .35rem .9rem; border-radius: 99px; border: 1px solid var(--rim); background: var(--glass); color: var(--ink); font: inherit; font-size: .85rem; cursor: pointer; }
+.vs-all[aria-pressed="true"] { border-color: var(--s); }
+
+.vs-line { position: relative; list-style: none; display: grid; gap: .9rem; padding-left: 1.6rem; }
+.vs-line::before { content: ""; position: absolute; left: .45rem; top: .6rem; bottom: .6rem; width: 2px; border-radius: 2px; background: linear-gradient(var(--s), var(--rim)); }
+.vs-line > li { position: relative; }
+.vs-line > li::before { content: ""; position: absolute; left: -1.6rem; top: 1.3rem; width: .95rem; height: .95rem; border-radius: 50%; background: var(--bg); border: 2px solid var(--s); }
+.vs-line > li:first-child::before { background: var(--s); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s) 25%, transparent); }
+
+.vs summary { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; cursor: pointer; }
+.vs summary small { margin-left: auto; color: var(--muted); }
 .vs summary .fb-status { margin-left: 0; }
+.vs-stage { padding: .1rem .55rem; border-radius: 99px; font-size: .7rem; font-weight: 600; color: var(--muted); border: 1px solid var(--rim); }
 .vs ul { list-style: disc; padding-left: 1.1rem; margin-top: .8rem; display: grid; gap: .6rem; color: var(--muted); overflow-wrap: anywhere; }
 .vs li b { color: var(--ink); }

@@ -11,7 +11,7 @@ The app and website are versioned **separately**.
 | Website / backend | `web/releases/web.md` |
 | Both | one note in each |
 
-**Releasing:** add a new `## vX.Y.Z` heading at the top with its notes. Nothing else to edit:
+**Releasing:** add a new `## vX.Y.Z — YYYY-MM-DD` heading at the top (the date it shipped, required) with its notes. Nothing else to edit:
 
 - the app's `versionName`, `versionCode` and "What's new" come from `app.md` at build time;
 - `/versions` shows the full history after the next web deploy;
