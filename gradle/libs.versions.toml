@@ -13,6 +13,12 @@ okhttp = "4.12.0"
 serialization = "1.9.0"
 coil = "3.3.0"
 work = "2.10.1"
+junit = "4.13.2"
+# Archive formats for the upload screen
+commonsCompress = "1.27.1"
+xz = "1.10"
+zip4j = "2.11.5"
+junrar = "7.5.5"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -32,6 +38,11 @@ retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit
 retrofit-kotlinx-serialization = { module = "com.squareup.retrofit2:converter-kotlinx-serialization", version.ref = "retrofit" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
+junit = { module = "junit:junit", version.ref = "junit" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
+xz = { module = "org.tukaani:xz", version.ref = "xz" }
+zip4j = { module = "net.lingala.zip4j:zip4j", version.ref = "zip4j" }
+junrar = { module = "com.github.junrar:junrar", version.ref = "junrar" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 

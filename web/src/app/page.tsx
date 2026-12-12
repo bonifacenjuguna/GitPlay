@@ -50,40 +50,16 @@ export default function Home() {
       </main>
 
       <footer className="foot">
-        <div className="foot-card">
-          <div className="foot-cta">
-            <div>
-              <h2>Take GitHub with you.</h2>
-              <p>Read, edit and keep up with your repositories from your phone.</p>
-            </div>
-            {ANDROID_APP_URL ? (
-              <a href={ANDROID_APP_URL} className="cta">Get the Android app</a>
-            ) : (
-              <span className="cta cta-soon">Android app coming soon</span>
-            )}
-          </div>
-
-          <div className="foot-grid">
-            <div className="foot-brand">
-              <span className="brand"><Logo className="size-8" />GitPlay</span>
-              <p>A native Android client for GitHub. Independent and in beta.</p>
-            </div>
-            <nav aria-label="Footer">
-              <h3>Explore</h3>
-              <a href="#top">Overview</a>
-              <a href="#features">Features</a>
-            </nav>
-            <nav aria-label="Legal">
-              <h3>Legal</h3>
-              <a href="#disclaimer">Not affiliated with GitHub</a>
-            </nav>
-          </div>
-
-          <div className="foot-base">
-            <span>© {new Date().getFullYear()} GitPlay</span>
-            <span id="disclaimer">Independent project. GitHub is a trademark of GitHub, Inc.; GitPlay is not affiliated with or endorsed by it.</span>
-          </div>
+        <div className="foot-row">
+          <span className="brand"><Logo className="size-7" />GitPlay<em className="beta">Beta</em></span>
+          <nav aria-label="Footer">
+            <a href="#top">Overview</a>
+            <a href="#features">Features</a>
+          </nav>
         </div>
+        <p className="foot-legal">
+          © {new Date().getFullYear()} GitPlay. Independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.
+        </p>
       </footer>
     </div>
   );

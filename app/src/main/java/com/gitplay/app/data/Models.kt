@@ -136,10 +136,16 @@ data class GhContributor(
 )
 
 @Serializable
-data class GhTreeEntry(val path: String, val type: String = "blob", val size: Long = 0)
+data class GhTreeEntry(
+    val path: String,
+    val type: String = "blob",
+    val size: Long = 0,
+    val sha: String = "",
+    val mode: String = "100644",
+)
 
 @Serializable
-data class GhTree(val tree: List<GhTreeEntry> = emptyList(), val truncated: Boolean = false)
+data class GhTree(val tree: List<GhTreeEntry> = emptyList(), val truncated: Boolean = false, val sha: String = "")
 
 // ---------- Commits ----------
 

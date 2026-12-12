@@ -1,0 +1,1276 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.gitplay.app.ui.edit
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gitplay.app.data.upload.ArchiveFormat
+import com.gitplay.app.data.upload.ChangeStatus
+import com.gitplay.app.data.upload.DiffKind
+import com.gitplay.app.data.upload.DiffLine
+import com.gitplay.app.data.upload.LineDiffResult
+import com.gitplay.app.data.upload.SourceKind
+import com.gitplay.app.data.upload.UploadPlanner
+import com.gitplay.app.ui.Actions
+import com.gitplay.app.ui.CommitResult
+import com.gitplay.app.ui.CommitStage
+import com.gitplay.app.ui.DiffState
+import com.gitplay.app.ui.EditorEvent
+import com.gitplay.app.ui.Preview
+import com.gitplay.app.ui.PreviewRow
+import com.gitplay.app.ui.RemoteState
+import com.gitplay.app.ui.ScanState
+import com.gitplay.app.ui.StagedSource
+import com.gitplay.app.ui.UploadViewModel
+import com.gitplay.app.ui.active
+import com.gitplay.app.ui.components.BackTopBar
+import com.gitplay.app.ui.components.FileTypeIcon
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.LocalBase
+import com.gitplay.app.ui.components.Mono
+import com.gitplay.app.ui.components.ScreenPadding
+import com.gitplay.app.ui.components.Tag
+import com.gitplay.app.ui.components.formatSize
+import com.gitplay.app.ui.theme.MonoFont
+
+private val NewColor = Color(0xFF2EA043)
+private val ChangedColor = Color(0xFF1B6BFF)
+private val DeleteColor = Color(0xFFD1242F)
+private val SkipColor = Color(0xFFD97706)
+
+/** Offered first in the "Archive" picker. Providers label archives inconsistently, so generic binary is allowed too. */
+private val ARCHIVE_MIME_TYPES = arrayOf(
+    "application/zip", "application/x-zip-compressed", "application/x-7z-compressed",
+    "application/vnd.rar", "application/x-rar-compressed", "application/x-rar",
+    "application/x-tar", "application/gzip", "application/x-gzip", "application/x-compressed-tar",
+    "application/x-bzip2", "application/x-xz", "application/octet-stream",
+)
+
+private fun accentFor(format: ArchiveFormat?): Color = when (format) {
+    ArchiveFormat.ZIP -> Color(0xFFD97706)
+    ArchiveFormat.SEVEN_Z -> Color(0xFF7C3AED)
+    ArchiveFormat.RAR -> Color(0xFFBE185D)
+    ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ -> Color(0xFF0E7490)
+    ArchiveFormat.GZ, ArchiveFormat.BZ2, ArchiveFormat.XZ, ArchiveFormat.ZSTD -> Color(0xFF4D7C0F)
+    null -> Color(0xFF6B7280)
+}
+
+private enum class RowFilter(val label: String) {
+    ALL("All"), NEW("New"), CHANGED("Changed"), UNCHANGED("Unchanged"), SKIPPED("Skipped"), DELETED("Deleted"), CONFLICTS("Conflicts");
+
+    fun matches(row: PreviewRow): Boolean = when (this) {
+        ALL -> true
+        NEW -> row.status == ChangeStatus.NEW
+        CHANGED -> row.status == ChangeStatus.MODIFIED
+        UNCHANGED -> row.status == ChangeStatus.UNCHANGED
+        SKIPPED -> row.status == ChangeStatus.SKIPPED
+        DELETED -> row.status == ChangeStatus.DELETE
+        CONFLICTS -> row.status == ChangeStatus.CONFLICT
+    }
+}
+
+/**
+ * Upload files, folders and archives into a repository as ONE commit.
+ * Nothing is unpacked or committed on its own: the person chooses what an archive does (and unlocks it when it has a
+ * password), sees exactly what will change (compared with the branch), unticks anything they don't want, and only then commits.
+ */
+@Composable
+fun UploadScreen(vm: UploadViewModel, actions: Actions) {
+    val sources by vm.sources.collectAsStateWithLifecycle()
+    val options by vm.options.collectAsStateWithLifecycle()
+    val commit by vm.commit.collectAsStateWithLifecycle()
+    val branch by vm.branch.collectAsStateWithLifecycle()
+    val remote by vm.remote.collectAsStateWithLifecycle()
+    val progress by vm.scanProgress.collectAsStateWithLifecycle()
+    val stage by vm.stage.collectAsStateWithLifecycle()
+    val result by vm.result.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
+    val preview by vm.preview.collectAsStateWithLifecycle()
+    val diffs by vm.diffs.collectAsStateWithLifecycle()
+
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmCancel by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(RowFilter.ALL) }
+    var query by remember { mutableStateOf("") }
+    val working = stage != null
+    val dirty = sources.isNotEmpty() && result == null
+    val imeVisible = WindowInsets.isImeVisible
+
+    val filesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.addFiles(uris) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> vm.addFolder(uri) }
+    val pickFiles = { filesPicker.launch(arrayOf("*/*")) }
+    val pickArchives = { filesPicker.launch(ARCHIVE_MIME_TYPES) }
+    val pickFolder = { folderPicker.launch(null) }
+
+    BackHandler(enabled = working || dirty) { if (working) confirmCancel = true else confirmDiscard = true }
+    LaunchedEffect(Unit) {
+        vm.events.collect { event ->
+            when (event) {
+                is EditorEvent.Saved -> if (event.openPr) actions.pullFromEditor(vm.owner, vm.name, event.branch) else actions.back()
+            }
+        }
+    }
+
+    val visible = remember(preview.rows, filter, query) {
+        val needle = query.trim()
+        preview.rows.filter { filter.matches(it) && (needle.isEmpty() || it.path.contains(needle, ignoreCase = true)) }
+    }
+    val count = preview.added + preview.modified
+    val commitLabel = when {
+        count > 0 && preview.deleted > 0 -> "Commit $count ${if (count == 1) "file" else "files"} and delete ${preview.deleted}"
+        count > 0 -> "Commit $count ${if (count == 1) "file" else "files"}" + if (commit.newBranch && !preview.emptyRepo) " to new branch" else ""
+        preview.deleted > 0 -> "Delete ${preview.deleted} ${if (preview.deleted == 1) "file" else "files"}"
+        else -> "Commit"
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            BackTopBar(
+                title = "Upload",
+                subtitle = "${vm.owner}/${vm.name}" + (branch?.let { " · $it" } ?: ""),
+                onBack = { if (working) confirmCancel = true else if (dirty) confirmDiscard = true else actions.back() },
+                actions = {
+                    if (dirty && !working) TextButton(onClick = vm::clearAll) { Text("Clear") }
+                },
+            )
+        },
+        bottomBar = {
+            // The commit button is always one thumb away, however long the preview gets. It steps aside while typing.
+            if (dirty && !imeVisible && error == null) {
+                CommitBar(
+                    preview = preview,
+                    stage = stage,
+                    label = commitLabel,
+                    onCommit = { if (preview.deleted > 0) confirmDelete = true else vm.commit() },
+                    onCancel = { confirmCancel = true },
+                )
+            }
+        },
+    ) { padding ->
+        val finished = result
+        LazyColumn(
+            Modifier.padding(padding).fillMaxSize().imePadding(),
+            contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (finished != null) {
+                item(key = "done") {
+                    SuccessPanel(
+                        result = finished,
+                        repo = "${vm.owner}/${vm.name}",
+                        onView = { actions.commit(vm.owner, vm.name, finished.commitSha) },
+                        onDone = actions.back,
+                        onMore = vm::startOver,
+                    )
+                }
+                return@LazyColumn
+            }
+            val failure = error
+            if (failure != null && stage == null) {
+                item(key = "failed") {
+                    FailurePanel(
+                        message = failure,
+                        onRetry = { vm.clearError(); vm.commit() },
+                        onBack = vm::clearError,
+                    )
+                }
+                return@LazyColumn
+            }
+
+            if (sources.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(repo = vm.name, onFiles = pickFiles, onFolder = pickFolder, onArchive = pickArchives)
+                }
+            } else {
+                item(key = "add") {
+                    AddMoreRow(enabled = !working, onFiles = pickFiles, onFolder = pickFolder, onArchive = pickArchives)
+                }
+            }
+
+            notice?.let { message -> item(key = "notice") { DismissibleNote(message, vm::dismissNotice) } }
+
+            items(sources, key = { it.id }) { source ->
+                SourceCard(
+                    source = source,
+                    found = progress[source.id],
+                    enabled = !working,
+                    onRemove = { vm.remove(source.id) },
+                    onExtract = { vm.setExtract(source.id, it) },
+                    onStrip = { vm.setStripWrapper(source.id, it) },
+                    onFolderName = { vm.setIncludeFolderName(source.id, it) },
+                    onRetry = { vm.retryScan(source.id) },
+                    onUnlock = { vm.unlock(source.id, it) },
+                )
+            }
+
+            if (sources.isNotEmpty()) {
+                item(key = "options") {
+                    OptionsCard(
+                        dir = options.dir,
+                        repo = vm.name,
+                        dirError = preview.dirError,
+                        skipJunk = options.skipJunk,
+                        deleteMissing = options.deleteMissing,
+                        showReplace = !preview.remoteIncomplete && !preview.emptyRepo,
+                        enabled = !working,
+                        onDir = vm::setDir,
+                        onSkipJunk = vm::setSkipJunk,
+                        onDeleteMissing = vm::setDeleteMissing,
+                    )
+                }
+
+                changesItems(
+                    preview = preview,
+                    remote = remote,
+                    visible = visible,
+                    diffs = diffs,
+                    onLoadDiff = vm::loadDiff,
+                    enabled = !working,
+                    filter = filter,
+                    onFilter = { filter = it },
+                    query = query,
+                    onQuery = { query = it },
+                    onRecheck = vm::recheck,
+                    onToggle = vm::setIncluded,
+                    onToggleMany = vm::setIncludedAll,
+                )
+
+                item(key = "commit-form") {
+                    if (preview.emptyRepo) {
+                        FormSection("Commit") {
+                            InfoNote("This repository has no commits yet, so the first upload goes straight to its default branch.")
+                            OutlinedTextField(
+                                value = commit.message,
+                                onValueChange = { vm.setCommit(commit.copy(message = it, newBranch = false)) },
+                                label = { Text("Commit message") },
+                                placeholder = { Text(preview.suggestedMessage) },
+                                enabled = !working,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    } else {
+                        CommitOptions(
+                            form = commit,
+                            onChange = vm::setCommit,
+                            baseBranch = branch,
+                            messageHint = preview.suggestedMessage.ifBlank { "Add files" },
+                        )
+                    }
+                }
+
+            }
+        }
+    }
+
+    if (confirmDiscard) {
+        DiscardDialog(what = "your selection", onDiscard = { confirmDiscard = false; actions.back() }, onStay = { confirmDiscard = false })
+    }
+    if (confirmCancel) {
+        AlertDialog(
+            onDismissRequest = { confirmCancel = false },
+            title = { Text("Stop uploading?") },
+            text = { Text("Nothing has been committed yet, so your repository stays exactly as it was.") },
+            confirmButton = {
+                TextButton(onClick = { confirmCancel = false; vm.cancelCommit() }) { Text("Stop") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep going") } },
+        )
+    }
+    if (confirmDelete) {
+        val where = if (options.dir.isBlank()) "the whole repository" else "“${options.dir.trim().trim('/')}/”"
+        val message = "This commit deletes ${preview.deleted} ${if (preview.deleted == 1) "file" else "files"} in $where that aren’t part of this upload. " +
+            "They stay in the repository’s history, but they’ll be gone from the branch."
+        if (options.dir.isBlank()) {
+            TypeToConfirmDialog(
+                title = "Replace the whole repository?",
+                message = message,
+                phrase = "replace",
+                confirmLabel = "Commit",
+                onConfirm = { confirmDelete = false; vm.commit() },
+                onDismiss = { confirmDelete = false },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete ${preview.deleted} ${if (preview.deleted == 1) "file" else "files"}?") },
+                text = { Text(message) },
+                confirmButton = {
+                    TextButton(onClick = { confirmDelete = false; vm.commit() }) {
+                        Text("Commit", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- picking
+
+@Composable
+private fun EmptyState(repo: String, onFiles: () -> Unit, onFolder: () -> Unit, onArchive: () -> Unit) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Add to $repo", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Pick anything. You’ll see exactly what changes before a single commit is made.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PickTile("Files", "Any type", onFiles, Modifier.weight(1f)) {
+                Icon(painterResource(Ic.Add), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PickTile("Folder", "With subfolders", onFolder, Modifier.weight(1f)) {
+                Icon(painterResource(Ic.Folder), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PickTile("Archive", "Zip, 7z, rar…", onArchive, Modifier.weight(1f)) {
+                FileTypeIcon("archive.zip", isDir = false, size = 28.dp)
+            }
+        }
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Archives it can open", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        ArchiveFormat.ZIP, ArchiveFormat.SEVEN_Z, ArchiveFormat.RAR, ArchiveFormat.TAR_GZ,
+                        ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ, ArchiveFormat.TAR, ArchiveFormat.GZ,
+                    ).forEach { Tag(it.label, accent = accentFor(it)) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Lock, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Password-protected zip, 7z and rar files work too. You’ll be asked for the password.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        InfoNote(
+            "Archives are unpacked for you; switch one to “Upload as file” to keep it as a single file. " +
+                "Android doesn’t let apps pick a storage root or the Downloads folder itself. Choose a folder inside them.",
+        )
+    }
+}
+
+@Composable
+private fun PickTile(title: String, subtitle: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 8.dp, vertical = 16.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            icon()
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun AddMoreRow(enabled: Boolean, onFiles: () -> Unit, onFolder: () -> Unit, onArchive: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onFiles, enabled = enabled, modifier = Modifier.weight(1f)) {
+            Icon(painterResource(Ic.Add), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Files", maxLines = 1)
+        }
+        OutlinedButton(onClick = onFolder, enabled = enabled, modifier = Modifier.weight(1f)) {
+            Icon(painterResource(Ic.Folder), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Folder", maxLines = 1)
+        }
+        OutlinedButton(onClick = onArchive, enabled = enabled, modifier = Modifier.weight(1f)) {
+            Text("Archive", maxLines = 1)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- sources
+
+@Composable
+private fun SourceCard(
+    source: StagedSource,
+    found: Int?,
+    enabled: Boolean,
+    onRemove: () -> Unit,
+    onExtract: (Boolean) -> Unit,
+    onStrip: (Boolean) -> Unit,
+    onFolderName: (Boolean) -> Unit,
+    onRetry: () -> Unit,
+    onUnlock: (String) -> Unit,
+) {
+    val isArchive = source.kind == SourceKind.ARCHIVE
+    val state = source.active
+    val ready = (state as? ScanState.Ready)?.result
+    val inside = source.contents
+    val insideReady = (inside as? ScanState.Ready)?.result
+    val wrapper = if (isArchive && source.extract) ready?.entries?.let { UploadPlanner.wrapperOf(it) } else null
+    val reading = state is ScanState.Scanning || state is ScanState.Idle
+    val lookingInside = isArchive && !source.extract && inside is ScanState.Scanning
+    var unlockOpen by remember { mutableStateOf(false) }
+
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FileTypeIcon(source.name, isDir = source.kind == SourceKind.FOLDER)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(source.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (reading || lookingInside) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                        if (isArchive && source.format != null) Tag(source.format.label, accent = accentFor(source.format))
+                        if (inside is ScanState.NeedsPassword || insideReady?.encrypted == true) {
+                            Tag("Locked", accent = SkipColor, icon = null)
+                        }
+                        val detail = when {
+                            reading -> if (found != null && found > 0) "Reading… $found files" else "Reading…"
+                            lookingInside -> if (found != null && found > 0) "Looking inside… $found files" else "Looking inside…"
+                            isArchive && source.extract && ready != null ->
+                                "${ready.entries.size} files · ${formatSize(ready.entries.sumOf { it.size })} unpacked"
+                            isArchive && insideReady != null ->
+                                listOfNotNull(
+                                    if (source.size >= 0) formatSize(source.size) else null,
+                                    "${insideReady.entries.size} files inside",
+                                ).joinToString(" · ")
+                            source.kind == SourceKind.FOLDER && ready != null ->
+                                "${ready.entries.size} files · ${formatSize(ready.entries.sumOf { it.size })}"
+                            source.size >= 0 -> formatSize(source.size)
+                            else -> null
+                        }
+                        if (detail != null) {
+                            Text(
+                                detail, Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onRemove, enabled = enabled) { Icon(Icons.Default.Close, "Remove ${source.name}") }
+            }
+
+            if (isArchive) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(
+                        selected = source.extract, onClick = { onExtract(true) }, enabled = enabled,
+                        label = { Text("Extract contents", maxLines = 1) }, modifier = Modifier.weight(1f),
+                    )
+                    FilterChip(
+                        selected = !source.extract, onClick = { onExtract(false) }, enabled = enabled,
+                        label = { Text("Upload as file", maxLines = 1) }, modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            when {
+                // Locked: ask for the password right where the problem is.
+                isArchive && inside is ScanState.NeedsPassword && (source.extract || unlockOpen || inside.wrong) ->
+                    UnlockPanel(wrong = inside.wrong, enabled = enabled, onUnlock = onUnlock)
+                isArchive && inside is ScanState.NeedsPassword ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Password-protected. Enter the password to look inside or extract it.",
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { unlockOpen = true }, enabled = enabled) { Text("Unlock") }
+                    }
+                state is ScanState.Failed -> {
+                    Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Row {
+                        TextButton(onClick = onRetry, enabled = enabled) { Text("Try again") }
+                        if (isArchive && source.extract) {
+                            TextButton(onClick = { onExtract(false) }, enabled = enabled) { Text("Upload as file instead") }
+                        }
+                    }
+                }
+                // The archive can still be uploaded as it is; just say why it cannot be opened.
+                isArchive && !source.extract && inside is ScanState.Failed ->
+                    Text(
+                        "Can’t look inside: ${inside.message.replaceFirstChar { it.lowercase() }}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+            }
+
+            if (isArchive && source.extract && ready != null) {
+                when {
+                    ready.entries.isEmpty() -> Text("This archive has no files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    wrapper != null -> CompactSwitch(
+                        title = "Remove wrapper folder “$wrapper”",
+                        subtitle = if (source.stripWrapper) "Files go straight into your destination folder." else "Files keep the “$wrapper/” folder.",
+                        checked = source.stripWrapper, onChange = onStrip, enabled = enabled,
+                    )
+                    else -> Text("No wrapper folder, so files keep their paths.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (source.kind == SourceKind.FOLDER && ready != null) {
+                if (ready.entries.isEmpty()) {
+                    Text("This folder has no files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    CompactSwitch(
+                        title = "Keep the folder name",
+                        subtitle = if (source.includeFolderName) "Files go into “${source.name}/”." else "Files go straight into your destination folder.",
+                        checked = source.includeFolderName, onChange = onFolderName, enabled = enabled,
+                    )
+                }
+            }
+            if (ready != null && ready.ignored > 0 && source.kind != SourceKind.FILE && (source.kind == SourceKind.FOLDER || source.extract)) {
+                Text(
+                    "Ignored ${ready.ignored} ${if (ready.ignored == 1) "item" else "items"} in .git or node_modules.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Password entry for a locked archive. The password is kept in memory only and is never written anywhere. */
+@Composable
+private fun UnlockPanel(wrong: Boolean, enabled: Boolean, onUnlock: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var shown by remember { mutableStateOf(false) }
+    val submit = { if (password.isNotEmpty()) onUnlock(password) }
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Default.Lock, null, Modifier.size(20.dp), tint = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                Column {
+                    Text("Password required", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (wrong) "That password didn’t work, or the archive is damaged."
+                        else "This archive is encrypted. Enter its password to see and extract what’s inside.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                isError = wrong,
+                enabled = enabled,
+                visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                trailingIcon = { TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(onClick = { submit() }, enabled = enabled && password.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
+        }
+    }
+}
+
+@Composable
+private fun CompactSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+@Composable
+private fun DismissibleNote(message: String, onDismiss: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Dismiss") }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- options
+
+@Composable
+private fun OptionsCard(
+    dir: String,
+    repo: String,
+    dirError: String?,
+    skipJunk: Boolean,
+    deleteMissing: Boolean,
+    showReplace: Boolean,
+    enabled: Boolean,
+    onDir: (String) -> Unit,
+    onSkipJunk: (Boolean) -> Unit,
+    onDeleteMissing: (Boolean) -> Unit,
+) {
+    val cleaned = dir.trim().trim('/')
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = dir,
+            onValueChange = onDir,
+            label = { Text("Destination folder (empty = repository root)") },
+            placeholder = { Text("assets/images") },
+            supportingText = { Text(dirError ?: ("Goes to $repo/$cleaned").trimEnd('/') + "/") },
+            isError = dirError != null,
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        SwitchRow(
+            title = "Skip junk files",
+            subtitle = ".DS_Store, __MACOSX, Thumbs.db and similar leftovers",
+            checked = skipJunk,
+            onChange = onSkipJunk,
+            enabled = enabled,
+        )
+        if (showReplace) {
+            SwitchRow(
+                title = "Replace folder contents",
+                subtitle = "Also delete files in ${if (cleaned.isEmpty()) "the whole repository" else "“$cleaned/”"} that aren’t in this upload.",
+                checked = deleteMissing,
+                onChange = onDeleteMissing,
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- preview
+
+private fun LazyListScope.changesItems(
+    preview: Preview,
+    remote: RemoteState,
+    visible: List<PreviewRow>,
+    diffs: Map<String, DiffState>,
+    onLoadDiff: (PreviewRow, Boolean) -> Unit,
+    enabled: Boolean,
+    filter: RowFilter,
+    onFilter: (RowFilter) -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
+    onRecheck: () -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onToggleMany: (Collection<String>, Boolean) -> Unit,
+) {
+    if (preview.remoteIncomplete || preview.warnings.isNotEmpty()) {
+        item(key = "changes-notes") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (preview.remoteIncomplete) InfoNote("This repository is very large, so GitHub only sent part of it. Changes are compared folder by folder.")
+                preview.warnings.forEach { InfoNote(it) }
+            }
+        }
+    }
+    item(key = "changes") {
+        ChangesCard(preview, remote, visible, diffs, onLoadDiff, enabled, filter, onFilter, query, onQuery, onRecheck, onToggle, onToggleMany)
+    }
+}
+
+/**
+ * Every change in one card of fixed maximum height that scrolls on its own, so a 3,000-file upload no longer pushes the
+ * commit message a mile down the page. The checkbox in the header selects (or clears) everything that is currently shown.
+ */
+@Composable
+private fun ChangesCard(
+    preview: Preview,
+    remote: RemoteState,
+    visible: List<PreviewRow>,
+    diffs: Map<String, DiffState>,
+    onLoadDiff: (PreviewRow, Boolean) -> Unit,
+    enabled: Boolean,
+    filter: RowFilter,
+    onFilter: (RowFilter) -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
+    onRecheck: () -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onToggleMany: (Collection<String>, Boolean) -> Unit,
+) {
+    // One file is open at a time, so the card stays a sensible size.
+    var openKey by remember { mutableStateOf<String?>(null) }
+    val anyOpen = openKey != null && visible.any { it.canExpand && it.diffKey == openKey }
+    val selectable = visible.filter { it.selectable }
+    val ticked = selectable.count { it.included }
+    val master = when {
+        selectable.isEmpty() || ticked == 0 -> ToggleableState.Off
+        ticked == selectable.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+    val compared = when (remote) {
+        RemoteState.Loading -> "Checking the repository…"
+        is RemoteState.Failed -> "Couldn’t check the repository."
+        is RemoteState.Ready -> "Compared with ${preview.comparedWith ?: "the branch"}"
+    }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Row(Modifier.padding(start = 6.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TriStateCheckbox(
+                    state = master,
+                    onClick = { onToggleMany(selectable.map { it.path }, master != ToggleableState.On) },
+                    enabled = enabled && selectable.isNotEmpty(),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text("What will change", style = MaterialTheme.typography.titleSmall)
+                    Text(compared, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = onRecheck, enabled = enabled && remote !is RemoteState.Loading) { Icon(Icons.Default.Refresh, "Check again") }
+            }
+
+            if (preview.rows.isNotEmpty()) {
+                // The chips are the counters too: a coloured dot, the label and how many.
+                val counts = RowFilter.entries.associateWith { f -> preview.rows.count { f.matches(it) } }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RowFilter.entries.filter { it == RowFilter.ALL || (counts[it] ?: 0) > 0 }.forEach { f ->
+                        val dot = when (f) {
+                            RowFilter.NEW -> NewColor
+                            RowFilter.CHANGED -> ChangedColor
+                            RowFilter.DELETED, RowFilter.CONFLICTS -> DeleteColor
+                            RowFilter.SKIPPED -> SkipColor
+                            else -> null
+                        }
+                        val icon: (@Composable () -> Unit)? =
+                            if (dot != null) { { Box(Modifier.size(8.dp).clip(CircleShape).background(dot)) } } else null
+                        FilterChip(
+                            selected = filter == f,
+                            onClick = { onFilter(f) },
+                            label = { Text("${f.label} ${counts[f]}") },
+                            leadingIcon = icon,
+                        )
+                    }
+                }
+                if (preview.rows.size > 8) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = onQuery,
+                        placeholder = { Text("Filter ${preview.rows.size} files") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear filter") }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    )
+                }
+                HorizontalDivider(Modifier.padding(top = 6.dp))
+                if (visible.isEmpty()) {
+                    Text("No files match.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    // Bounded height, so a list inside the page list is fine: it scrolls by itself, then hands over to the page.
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = if (anyOpen) 520.dp else 340.dp)) {
+                        items(visible) { row ->
+                            val open = row.canExpand && openKey == row.diffKey
+                            Box(Modifier.padding(horizontal = 8.dp)) {
+                                PreviewRowItem(
+                                    row = row,
+                                    enabled = enabled,
+                                    expanded = open,
+                                    diff = diffs[row.diffKey],
+                                    onToggle = onToggle,
+                                    onExpand = {
+                                        if (open) openKey = null else { openKey = row.diffKey; onLoadDiff(row, false) }
+                                    },
+                                    onRetry = { onLoadDiff(row, true) },
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text(
+                    if (selectable.isEmpty()) "${visible.size} shown" else "$ticked of ${selectable.size} selected · ${visible.size} shown",
+                    Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(count: Int, label: String, color: Color, modifier: Modifier = Modifier) {
+    val dark = LocalBase.current.luminance() < 0.5f
+    // Strong ink on a soft wash: dark text on light pages, lifted text on dark ones.
+    val ink = if (dark) lerp(color, Color.White, 0.35f) else lerp(color, Color.Black, 0.30f)
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.large)
+            .background(color.copy(alpha = if (dark) 0.22f else 0.14f))
+            .border(1.dp, color.copy(alpha = if (dark) 0.40f else 0.30f), MaterialTheme.shapes.large)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("$count", style = MaterialTheme.typography.headlineMedium, color = ink, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+@Composable
+private fun PreviewRowItem(
+    row: PreviewRow,
+    enabled: Boolean,
+    expanded: Boolean,
+    diff: DiffState?,
+    onToggle: (String, Boolean) -> Unit,
+    onExpand: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val dim = if (row.selectable && !row.included) 0.45f else 1f
+    val (label, accent) = when (row.status) {
+        ChangeStatus.NEW -> "NEW" to NewColor
+        ChangeStatus.MODIFIED -> "CHANGED" to ChangedColor
+        ChangeStatus.UNCHANGED -> "SAME" to null
+        ChangeStatus.DELETE -> "DELETE" to DeleteColor
+        ChangeStatus.SKIPPED -> "SKIPPED" to SkipColor
+        ChangeStatus.CONFLICT -> "CONFLICT" to DeleteColor
+    }
+    val folder = row.path.substringBeforeLast('/', "")
+    val file = row.path.substringAfterLast('/')
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .then(
+                    when {
+                        // The row opens the file; the checkbox on the left is what ticks it.
+                        row.canExpand -> Modifier.clickable(onClick = onExpand)
+                        row.selectable && enabled -> Modifier.clickable { onToggle(row.path, !row.included) }
+                        else -> Modifier
+                    },
+                )
+                .alpha(dim),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (row.selectable) {
+                Checkbox(checked = row.included, onCheckedChange = { onToggle(row.path, it) }, enabled = enabled)
+            } else {
+                Spacer(Modifier.width(24.dp))
+            }
+            FileTypeIcon(file, isDir = false, size = 20.dp)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    buildAnnotatedString {
+                        if (folder.isNotEmpty()) withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append("$folder/") }
+                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(file) }
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFont, fontSize = 12.sp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (row.note != null) {
+                    Text(row.note, style = MaterialTheme.typography.labelSmall, color = if (row.status == ChangeStatus.CONFLICT) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Tag(label, accent = accent)
+                if (row.size > 0) Text(formatSize(row.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (row.canExpand) {
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    if (expanded) "Hide changes" else "Show changes",
+                    Modifier.size(20.dp).rotate(turn),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (expanded && row.canExpand) DiffPanel(diff, onRetry)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- opened file: lines in red and green
+
+private const val FIRST_LINES = 120
+private const val MORE_LINES = 200
+
+@Composable
+private fun DiffPanel(diff: DiffState?, onRetry: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = LocalBase.current.copy(alpha = 0.55f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
+    ) {
+        when (diff) {
+            null, DiffState.Loading -> Row(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text("Opening…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            is DiffState.Failed -> Column(Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, end = 6.dp, bottom = 2.dp)) {
+                Text(diff.message, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                TextButton(onClick = onRetry) { Text("Try again") }
+            }
+            is DiffState.Unavailable -> Text(
+                diff.message,
+                Modifier.fillMaxWidth().padding(14.dp),
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            )
+            is DiffState.Ready -> DiffLines(diff.diff, diff.status)
+        }
+    }
+}
+
+@Composable
+private fun DiffLines(diff: LineDiffResult, status: ChangeStatus) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalBase.current.luminance() < 0.5f
+    val addInk = if (dark) lerp(NewColor, Color.White, 0.35f) else lerp(NewColor, Color.Black, 0.25f)
+    val delInk = if (dark) lerp(DeleteColor, Color.White, 0.35f) else lerp(DeleteColor, Color.Black, 0.15f)
+    if (!diff.changed) {
+        Text(
+            "The text is the same. Only line endings or the file’s mode differ.",
+            Modifier.fillMaxWidth().padding(14.dp),
+            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+        )
+        return
+    }
+    var shown by remember(diff) { mutableIntStateOf(FIRST_LINES) }
+    val lines = diff.lines
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                when (status) {
+                    ChangeStatus.NEW -> "New file"
+                    ChangeStatus.DELETE -> "Deleted file"
+                    else -> "Changes"
+                },
+                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
+            )
+            if (diff.added > 0) Text("+${diff.added}", style = MaterialTheme.typography.labelLarge, color = addInk, fontWeight = FontWeight.Bold)
+            if (diff.removed > 0) Text("−${diff.removed}", style = MaterialTheme.typography.labelLarge, color = delInk, fontWeight = FontWeight.Bold)
+        }
+        HorizontalDivider(color = scheme.outlineVariant)
+        Box(Modifier.horizontalScroll(rememberScrollState())) {
+            Column(Modifier.width(IntrinsicSize.Max)) {
+                lines.take(shown).forEach { line -> DiffRow(line, dark, addInk, delInk) }
+            }
+        }
+        if (lines.size > shown) {
+            val more = minOf(MORE_LINES, lines.size - shown)
+            TextButton(onClick = { shown += MORE_LINES }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Text("Show $more more lines")
+            }
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun DiffRow(line: DiffLine, dark: Boolean, addInk: Color, delInk: Color) {
+    val scheme = MaterialTheme.colorScheme
+    val mono = TextStyle(fontFamily = MonoFont, fontSize = 11.5.sp, lineHeight = 17.sp)
+    if (line.kind == DiffKind.GAP) {
+        Text(
+            "⋯  ${line.folded} unchanged lines",
+            style = mono.copy(fontSize = 11.sp),
+            color = scheme.primary,
+            modifier = Modifier.fillMaxWidth().background(scheme.primary.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 3.dp),
+        )
+        return
+    }
+    val (bg, signColor, sign) = when (line.kind) {
+        DiffKind.ADD -> Triple(NewColor.copy(alpha = if (dark) 0.24f else 0.17f), addInk, "+")
+        DiffKind.DEL -> Triple(DeleteColor.copy(alpha = if (dark) 0.24f else 0.15f), delInk, "−")
+        else -> Triple(Color.Transparent, scheme.onSurfaceVariant, " ")
+    }
+    val gutter = scheme.onSurfaceVariant.copy(alpha = 0.7f)
+    Row(Modifier.fillMaxWidth().background(bg).padding(end = 10.dp), verticalAlignment = Alignment.Top) {
+        Text(if (line.oldNo > 0) "${line.oldNo}" else "", Modifier.width(34.dp).padding(end = 4.dp), style = mono.copy(fontSize = 10.5.sp), color = gutter, textAlign = TextAlign.End, softWrap = false)
+        Text(if (line.newNo > 0) "${line.newNo}" else "", Modifier.width(34.dp).padding(end = 4.dp), style = mono.copy(fontSize = 10.5.sp), color = gutter, textAlign = TextAlign.End, softWrap = false)
+        Text(sign, Modifier.width(14.dp), style = mono, color = signColor, fontWeight = FontWeight.Bold, softWrap = false)
+        Text(line.text.ifEmpty { " " }, style = mono, color = scheme.onSurface, softWrap = false)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- commit bar, progress and result
+
+/** Pinned to the bottom: what is about to happen (or why it can't yet), progress while it runs, and the one big button. */
+@Composable
+private fun CommitBar(preview: Preview, stage: CommitStage?, label: String, onCommit: () -> Unit, onCancel: () -> Unit) {
+    val working = stage != null
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, shadowElevation = 8.dp) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = ScreenPadding, vertical = 10.dp).animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when {
+                stage != null -> StageIndicator(stage)
+                preview.blocker != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (preview.busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Text(preview.blocker, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                else -> Text(
+                    listOfNotNull(
+                        if (preview.added > 0) "${preview.added} new" else null,
+                        if (preview.modified > 0) "${preview.modified} changed" else null,
+                        if (preview.deleted > 0) "${preview.deleted} deleted" else null,
+                        if (preview.uploadBytes > 0) "uploads ${formatSize(preview.uploadBytes)}" else null,
+                    ).joinToString(" · ") + " · one commit",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (working) {
+                    OutlinedButton(onClick = onCancel, enabled = stage !is CommitStage.Committing) { Text("Cancel") }
+                }
+                Button(onClick = onCommit, enabled = preview.blocker == null && !working, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageIndicator(stage: CommitStage) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (stage) {
+            CommitStage.Checking -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Checking the repository…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            is CommitStage.Preparing -> {
+                LinearProgressIndicator(progress = { if (stage.total == 0) 0f else stage.done.toFloat() / stage.total }, modifier = Modifier.fillMaxWidth())
+                Text("Unpacking ${stage.done} of ${stage.total}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            is CommitStage.Uploading -> {
+                LinearProgressIndicator(progress = { if (stage.total == 0) 0f else stage.done.toFloat() / stage.total }, modifier = Modifier.fillMaxWidth())
+                Text("Uploading ${stage.done} of ${stage.total}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            CommitStage.Committing -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Creating the commit…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text(
+            "Nothing appears in the repository until every file is uploaded.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Rings that pop in behind a solid badge: the one moment of delight, then calm. */
+@Composable
+private fun ResultBadge(color: Color, icon: @Composable () -> Unit) {
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) }
+    Box(
+        Modifier.size(132.dp).graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+            alpha = pop.value.coerceIn(0f, 1f)
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxSize().clip(CircleShape).background(color.copy(alpha = 0.10f)))
+        Box(Modifier.size(100.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)))
+        Box(Modifier.size(70.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) { icon() }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        content()
+    }
+}
+
+@Composable
+private fun SuccessPanel(result: CommitResult, repo: String, onView: () -> Unit, onDone: () -> Unit, onMore: () -> Unit) {
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().padding(top = 20.dp).navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ResultBadge(NewColor) { Icon(Icons.Default.Check, null, Modifier.size(40.dp), tint = Color.White) }
+        Spacer(Modifier.height(16.dp))
+        Text("Committed", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(repo, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(24.dp))
+
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (result.added > 0) StatTile(result.added, "New", NewColor, Modifier.weight(1f))
+                    if (result.modified > 0) StatTile(result.modified, "Changed", ChangedColor, Modifier.weight(1f))
+                    if (result.deleted > 0) StatTile(result.deleted, "Deleted", DeleteColor, Modifier.weight(1f))
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                DetailRow("Branch") {
+                    Tag(result.branch + if (result.newBranch) " · new" else "", accent = ChangedColor)
+                }
+                if (result.bytes > 0) {
+                    DetailRow("Uploaded") { Text(formatSize(result.bytes), style = MaterialTheme.typography.bodyMedium) }
+                }
+                DetailRow("Commit") {
+                    Row(
+                        Modifier.clip(CircleShape).clickable {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Commit", result.commitSha))
+                            Toast.makeText(context, "Commit id copied", Toast.LENGTH_SHORT).show()
+                        }.padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Mono(result.commitSha.take(7), color = MaterialTheme.colorScheme.onSurface)
+                        Icon(painterResource(Ic.Copy), "Copy commit id", Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onDone, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Done") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onView, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("View commit") }
+        TextButton(onClick = onMore, modifier = Modifier.fillMaxWidth()) { Text("Upload more") }
+    }
+}
+
+@Composable
+private fun FailurePanel(message: String, onRetry: () -> Unit, onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 20.dp).navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ResultBadge(DeleteColor) { Icon(Icons.Default.Warning, null, Modifier.size(36.dp), tint = Color.White) }
+        Spacer(Modifier.height(16.dp))
+        Text("Commit failed", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text("Nothing was committed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(24.dp))
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                message,
+                Modifier.padding(16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Try again") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Back to my files") }
+    }
+}

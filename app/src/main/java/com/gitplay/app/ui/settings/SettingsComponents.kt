@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -28,9 +31,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.ScreenPadding
+import com.gitplay.app.ui.components.formatSize
 
 /*
  * Shared building blocks for Settings, Notifications and About.
@@ -218,4 +226,61 @@ internal fun NoteRow(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 14.dp),
     )
+}
+
+/**
+ * Data & privacy as three tiles side by side: how much is stored, and one clear button each.
+ * A tile with nothing in it dims its button, so it is obvious what a tap would do before you tap.
+ */
+@Composable
+internal fun DataPrivacyGroup(
+    recents: Int,
+    searches: Int,
+    cacheBytes: Long,
+    onClearRecents: () -> Unit,
+    onClearSearches: () -> Unit,
+    onClearCache: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            "Data & privacy",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 22.dp, bottom = 8.dp),
+        )
+        Row(Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val size = formatSize(cacheBytes)
+            DataTile(recents.toString(), null, "Recent", empty = recents == 0, onClear = onClearRecents, modifier = Modifier.weight(1f))
+            DataTile(searches.toString(), null, "Searches", empty = searches == 0, onClear = onClearSearches, modifier = Modifier.weight(1f))
+            DataTile(size.substringBefore(' '), size.substringAfter(' ', ""), "Cache", empty = cacheBytes <= 0, onClear = onClearCache, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun DataTile(value: String, unit: String?, label: String, empty: Boolean, onClear: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = GroupShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(value) }
+                    if (!unit.isNullOrEmpty()) withStyle(SpanStyle(fontSize = MaterialTheme.typography.labelMedium.fontSize)) { append(" $unit") }
+                },
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+            )
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            FilledTonalButton(
+                onClick = onClear,
+                enabled = !empty,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier.height(34.dp),
+            ) { Text("Clear", maxLines = 1) }
+        }
+    }
 }

@@ -170,6 +170,7 @@ fun HomeShell(
                     DrawerItem("Gists", painterResource(Ic.Code)) { fromMenu(actions.gists) }
                     DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
                     DrawerItem("Notifications", painterResource(Ic.BellOutline)) { fromMenu(actions.notifications) }
+                    DrawerItem("Downloads", painterResource(Ic.Download)) { fromMenu(actions.downloads) }
                     DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
                     DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
                     DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }

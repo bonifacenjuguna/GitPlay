@@ -68,6 +68,7 @@ private const val ORGS = "orgs"
 private const val SETTINGS = "settings"
 private const val STATS = "statistics"
 private const val ABOUT = "about"
+private const val DOWNLOADS = "downloads"
 private const val THREAD = "thread/{owner}/{name}/{number}"
 private const val COMMIT = "commit/{owner}/{name}/{sha}"
 private const val RUN = "run/{owner}/{name}/{runId}"
@@ -100,6 +101,7 @@ class Actions(
     val settings: () -> Unit,
     val stats: () -> Unit,
     val about: () -> Unit,
+    val downloads: () -> Unit,
     val run: (owner: String, name: String, runId: Long) -> Unit,
     val notifications: () -> Unit,
     val inbox: () -> Unit,
@@ -152,6 +154,7 @@ private fun actionsFor(nav: NavHostController): Actions {
     settings = { go(SETTINGS) },
     stats = { go(STATS) },
     about = { go(ABOUT) },
+    downloads = { go(DOWNLOADS) },
     run = { o, n, id -> go("run/${e(o)}/${e(n)}/$id") },
     notifications = { go(NOTIFICATIONS) },
     inbox = { go(INBOX) },
@@ -307,13 +310,13 @@ fun GitPlayRoot(container: AppContainer) {
             OrgsScreen(vm = vm, actions = actions)
         }
 
-        page("settings/downloads") {
+        page(DOWNLOADS) {
             com.gitplay.app.ui.downloads.DownloadsScreen(onBack = actions.back)
         }
 
         page(SETTINGS) {
             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(container) } })
-            SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user, onOpenNotifications = actions.notifications, onOpenDownloads = { nav.navigate("settings/downloads") })
+            SettingsScreen(main = mainVm, vm = vm, prefs = container.prefs, onBack = actions.back, onOpenProfile = actions.user, onOpenNotifications = actions.notifications)
         }
 
         page(ABOUT) {

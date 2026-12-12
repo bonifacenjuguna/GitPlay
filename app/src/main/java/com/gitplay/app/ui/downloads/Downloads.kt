@@ -12,6 +12,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +27,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.GitPlayApp
 import com.gitplay.app.ui.components.BackTopBar
+import com.gitplay.app.ui.components.FileTypeIcon
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.MessageState
+import com.gitplay.app.ui.components.Mono
+import com.gitplay.app.ui.components.formatSize
 import com.gitplay.app.ui.components.ScreenPadding
 import java.io.File
 import java.io.OutputStream
@@ -130,10 +140,14 @@ fun rememberDownloader(): (String, String, String) -> Unit {
     }
 }
 
+/** "repo-main-1765480000.zip" -> "repo-main": the file name without the timestamp the app adds. */
+private fun titleOf(name: String) = name.removeSuffix(".zip").replace(Regex("-\\d{9,}$"), "")
+
 @Composable
 fun DownloadsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var items by remember { mutableStateOf(Downloads.list(context)) }
+    var confirm by remember { mutableStateOf<Download?>(null) }
     LaunchedEffect(Unit) { while (true) { delay(1500); items = Downloads.list(context) } }
 
     fun open(d: Download) {
@@ -144,18 +158,86 @@ fun DownloadsScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(topBar = { BackTopBar(title = "Downloads", subtitle = "Downloads/GitPlay", onBack = onBack) }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            if (items.isEmpty()) item { Text("Nothing downloaded yet. Use ⋮ → Download ZIP on a repository.", Modifier.padding(ScreenPadding)) }
-            items(items, key = { it.uri }) { d ->
-                ListItem(
-                    headlineContent = { Text(d.name) },
-                    supportingContent = {
-                        Text("${android.text.format.Formatter.formatShortFileSize(context, d.bytes)} · ${android.text.format.DateUtils.getRelativeTimeSpanString(d.at)}")
-                    },
-                    trailingContent = { TextButton(onClick = { Downloads.delete(context, d); items = Downloads.list(context) }) { Text("Delete") } },
-                    modifier = Modifier.clickable { open(d) },
+    fun share(d: Download) {
+        val send = Intent(Intent.ACTION_SEND).setType("application/zip")
+            .putExtra(Intent.EXTRA_STREAM, Uri.parse(d.uri))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { context.startActivity(Intent.createChooser(send, d.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    confirm?.let { d ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Delete this ZIP?") },
+            text = { Text("“${titleOf(d.name)}” will be removed from your phone.") },
+            confirmButton = {
+                TextButton(onClick = { Downloads.delete(context, d); items = Downloads.list(context); confirm = null }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { BackTopBar(title = "Downloads", onBack = onBack) },
+    ) { pad ->
+        if (items.isEmpty()) {
+            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+                MessageState(
+                    painterResource(Ic.Download),
+                    "No downloads yet",
+                    "Open a repository and choose Download ZIP from its menu.",
                 )
+            }
+        } else {
+            LazyColumn(
+                Modifier.padding(pad).fillMaxSize(),
+                contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "summary") {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
+                        Text(
+                            "${items.size} ${if (items.size == 1) "ZIP" else "ZIPs"} · ${formatSize(items.sumOf { it.bytes })}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Mono("Downloads/GitPlay")
+                    }
+                }
+                items(items, key = { it.uri }) { d ->
+                    Surface(
+                        onClick = { open(d) },
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            FileTypeIcon("archive.zip", isDir = false, size = 32.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(titleOf(d.name), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${formatSize(d.bytes)} · ${android.text.format.DateUtils.getRelativeTimeSpanString(d.at)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { share(d) }) {
+                                Icon(painterResource(Ic.Share), "Share", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { confirm = d }) {
+                                Icon(Icons.Default.Delete, "Delete", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.BasicTextField
@@ -195,36 +196,58 @@ fun LabelChip(label: GhLabel, modifier: Modifier = Modifier) {
     )
 }
 
-/** Quiet inline stats: a value over a label, separated by hairlines. */
+/**
+ * Quiet inline stats separated by hairlines. By default a value over a label; with [compact] the value and label
+ * sit on one line and the card is a slim bar (used on profiles, where three numbers shouldn't take a whole card).
+ */
 @Composable
 fun StatStrip(
     items: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
     selected: Int = -1,
     onSelect: ((Int) -> Unit)? = null,
+    compact: Boolean = false,
 ) {
+    val shape = RoundedCornerShape(if (compact) 18.dp else 24.dp)
     Row(
-        modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(24.dp), 24.dp, rememberAmbient()).padding(vertical = 14.dp),
+        modifier.fillMaxWidth()
+            .liquidGlass(shape, if (compact) 18.dp else 24.dp, rememberAmbient(), depth = if (compact) 12.dp else 32.dp)
+            .padding(vertical = if (compact) 0.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEachIndexed { index, (value, label) ->
             if (index > 0) {
-                Box(Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)))
+                Box(Modifier.width(1.dp).height(if (compact) 18.dp else 28.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)))
             }
             val picked = index == selected
-            Column(
-                Modifier.weight(1f)
-                    .then(if (onSelect != null) Modifier.clickable { onSelect(index) } else Modifier),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(value, style = MaterialTheme.typography.titleMedium, color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                Text(label, style = MaterialTheme.typography.labelMedium, color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                // A short accent line marks the open list; no filled box over the glass.
-                if (onSelect != null) {
-                    Box(
-                        Modifier.padding(top = 5.dp).width(22.dp).height(3.dp)
-                            .background(if (picked) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(2.dp))
-                    )
+            val ink = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            val muted = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            val tap = if (onSelect != null) Modifier.clickable { onSelect(index) } else Modifier
+            if (compact) {
+                // One line per stat; the open list is marked by a short line along the bottom edge.
+                Box(Modifier.weight(1f).heightIn(min = 44.dp).then(tap), contentAlignment = Alignment.Center) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(value, style = MaterialTheme.typography.titleSmall, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(label, style = MaterialTheme.typography.labelLarge, color = muted, maxLines = 1)
+                    }
+                    if (onSelect != null && picked) {
+                        Box(
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).width(22.dp).height(2.dp)
+                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.dp))
+                        )
+                    }
+                }
+            } else {
+                Column(Modifier.weight(1f).then(tap), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(value, style = MaterialTheme.typography.titleMedium, color = ink)
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = muted)
+                    // A short accent line marks the open list; no filled box over the glass.
+                    if (onSelect != null) {
+                        Box(
+                            Modifier.padding(top = 5.dp).width(22.dp).height(3.dp)
+                                .background(if (picked) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(2.dp))
+                        )
+                    }
                 }
             }
         }
@@ -471,18 +494,22 @@ fun RepoCard(
 private fun Modifier.quickClickable(onClick: () -> Unit, onLongClick: (() -> Unit)?): Modifier =
     this.then(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick))
 
-/** Compact card used in horizontal carousels (recently viewed). */
+/** Every recently-viewed card is this tall: the height of a card with a two-line description, so none look squashed. */
+private val RepoTileHeight = 148.dp
+
+/** Compact card used in horizontal carousels (recently viewed). Always the same size, whatever the repository shows. */
 @Composable
 fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = (if (modifier == Modifier) modifier.width(196.dp) else modifier).liquidGlass(MaterialTheme.shapes.medium, 14.dp, rememberAmbient()),
+        modifier = (if (modifier == Modifier) modifier.width(196.dp) else modifier).height(RepoTileHeight)
+            .liquidGlass(MaterialTheme.shapes.medium, 14.dp, rememberAmbient()),
         shape = MaterialTheme.shapes.medium,
         color = Color.Transparent,
         border = CardBorder,
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 124.dp).padding(horizontal = 14.dp, vertical = 14.dp),
+            Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -503,8 +530,9 @@ fun RepoTile(repo: GhRepo, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            // Language and stars always sit on the bottom edge, so cards line up even when the text above is short.
+            Spacer(Modifier.weight(1f))
             if (repo.language != null || repo.stars > 0) {
-                Spacer(Modifier.weight(1f, fill = false).heightIn(min = 2.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     repo.language?.let { LanguageDot(it) }
                     if (repo.stars > 0) {
@@ -528,7 +556,8 @@ fun UserRow(user: GhUser, onClick: () -> Unit, modifier: Modifier = Modifier) {
         color = Color.Transparent,
     ) {
         Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Avatar(user.avatarUrl, 44.dp)
+            // The whole row opens the profile; the picture is viewed from there.
+            Avatar(user.avatarUrl, 44.dp, openable = false)
             Column(Modifier.weight(1f)) {
                 Text(user.name ?: user.login, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

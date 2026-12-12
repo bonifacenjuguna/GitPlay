@@ -50,7 +50,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenNotifications: () -> Unit,
-    onOpenDownloads: () -> Unit,
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -247,30 +246,14 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsGroup("Data & privacy") {
-                row { NavSetting("Downloads", "Repository ZIPs saved to this phone") { onOpenDownloads() } }
-                row {
-                    SettingRow(
-                        "Clear recently viewed",
-                        subtitle = if (recents.isEmpty()) "Nothing to clear" else "${recents.size} repositories",
-                        onClick = { prefs.clearRecents() },
-                    )
-                }
-                row {
-                    SettingRow(
-                        "Clear search history",
-                        subtitle = if (searches.isEmpty()) "Nothing to clear" else "${searches.size} searches",
-                        onClick = { prefs.clearSearches() },
-                    )
-                }
-                row {
-                    SettingRow(
-                        "Clear cached data",
-                        subtitle = "${formatSize(cacheBytes)} of saved GitHub responses",
-                        onClick = { vm.clearCache() },
-                    )
-                }
-            }
+            DataPrivacyGroup(
+                recents = recents.size,
+                searches = searches.size,
+                cacheBytes = cacheBytes,
+                onClearRecents = { prefs.clearRecents() },
+                onClearSearches = { prefs.clearSearches() },
+                onClearCache = { vm.clearCache() },
+            )
         }
     }
 

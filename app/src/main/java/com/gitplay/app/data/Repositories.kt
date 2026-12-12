@@ -28,6 +28,12 @@ import com.gitplay.app.data.model.IssueState
 import com.gitplay.app.data.model.NewComment
 import com.gitplay.app.data.model.NewIssue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import com.gitplay.app.data.upload.RemoteBlob
+import com.gitplay.app.data.upload.RemoteIndex
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -491,6 +497,226 @@ class GitHubRepository(private val api: GitHubApi) {
             },
         )
     }
+
+
+    // ----- Many files in one commit (Git Data API) -----
+
+    /**
+     * What a branch holds right now: its head commit, tree and every file's content id. [empty] is true for a
+     * repository without any commit yet. [truncated] means GitHub could not send the whole tree (huge repository).
+     */
+    class TreeSnapshot(
+        val branch: String,
+        val headSha: String,
+        val treeSha: String,
+        val index: RemoteIndex,
+        val truncated: Boolean,
+        val empty: Boolean,
+    )
+
+    class BlobUpload(
+        val path: String,
+        val sha: String,
+        val mode: String,
+        val size: Long,
+        val read: suspend () -> ByteArray,
+    )
+
+    suspend fun treeSnapshot(owner: String, name: String, branch: String): TreeSnapshot {
+        val head = try {
+            api.getBranchRef(owner, name, encodePath(branch)).obj?.sha
+        } catch (e: HttpException) {
+            if (e.code() == 404 || e.code() == 409) null else throw e
+        }
+        if (head == null) {
+            val emptyRepo = try {
+                api.getRootContents(owner, name, null).isEmpty()
+            } catch (e: HttpException) {
+                if (e.code() == 404 || e.code() == 409) true else throw e
+            }
+            if (!emptyRepo) throw AuthException("Couldn’t find the branch “$branch”.")
+            return TreeSnapshot(branch, "", "", RemoteIndex.Empty, truncated = false, empty = true)
+        }
+        val tree = api.getTree(owner, name, head)
+        val blobs = HashMap<String, RemoteBlob>(tree.tree.size)
+        val dirs = HashSet<String>()
+        for (entry in tree.tree) {
+            when (entry.type) {
+                "blob" -> blobs[entry.path] = RemoteBlob(entry.sha, entry.mode)
+                "tree" -> dirs += entry.path
+            }
+        }
+        return TreeSnapshot(branch, head, tree.sha, RemoteIndex(blobs, dirs, complete = !tree.truncated), tree.truncated, empty = false)
+    }
+
+    private suspend fun <T> withRetry(attempts: Int = 3, block: suspend () -> T): T {
+        var last: Throwable? = null
+        for (attempt in 0 until attempts) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                if (e.code() < 500 && e.code() != 429) throw e
+                last = e
+            } catch (e: IOException) {
+                last = e
+            }
+            delay(700L * (attempt + 1))
+        }
+        throw last ?: IllegalStateException("Upload failed.")
+    }
+
+    /**
+     * Commits [uploads] (new or changed files) and [deletes] as ONE commit on top of [base]. Nothing becomes visible
+     * until the very last step moves the branch, so a failure half way leaves the repository untouched.
+     * Returns the new commit's sha.
+     */
+    suspend fun commitSnapshot(
+        owner: String,
+        name: String,
+        base: TreeSnapshot,
+        createBranch: Boolean,
+        newBranchName: String,
+        message: String,
+        uploads: List<BlobUpload>,
+        deletes: List<String>,
+        onUploaded: (done: Int) -> Unit,
+        onCommitting: () -> Unit,
+    ): String = write {
+        var snapshot = base
+        var pending = uploads
+        var doneBefore = 0
+        var targetBranch = base.branch
+        if (snapshot.empty) {
+            // A repository without commits can't use the Git Data API yet: the first file creates the initial commit.
+            val first = pending.firstOrNull() ?: throw AuthException("There is nothing to commit.")
+            saveFile(owner, name, first.path, message, first.read(), null, null)
+            val branch = api.getRepo(owner, name).defaultBranch
+            snapshot = treeSnapshot(owner, name, branch)
+            targetBranch = branch
+            pending = pending.drop(1)
+            doneBefore = 1
+            onUploaded(doneBefore)
+            if (pending.isEmpty() && deletes.isEmpty()) return@write snapshot.headSha
+        }
+
+        val known = snapshot.index.blobShas
+        val shaFor = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val toSend = ArrayList<BlobUpload>()
+        for (u in pending) {
+            if (u.sha in known) shaFor[u.path] = u.sha else toSend += u
+        }
+        val counter = AtomicInteger(doneBefore + (pending.size - toSend.size))
+        if (counter.get() > 0) onUploaded(counter.get())
+
+        // Small groups upload side by side; a group's total size is capped so a few big files never fill the phone's memory.
+        var group = ArrayList<BlobUpload>()
+        var groupBytes = 0L
+        val groups = ArrayList<List<BlobUpload>>()
+        for (u in toSend) {
+            if (group.isNotEmpty() && (group.size >= 4 || groupBytes + u.size > 12L * 1024 * 1024)) {
+                groups += group; group = ArrayList(); groupBytes = 0
+            }
+            group += u; groupBytes += u.size
+        }
+        if (group.isNotEmpty()) groups += group
+
+        for (batch in groups) {
+            coroutineScope {
+                batch.map { u ->
+                    async {
+                        val bytes = u.read()
+                        val created = withRetry {
+                            api.createBlob(
+                                owner, name,
+                                buildJsonObject {
+                                    put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                                    put("encoding", "base64")
+                                },
+                            )
+                        }
+                        shaFor[u.path] = created.sha.ifBlank { u.sha }
+                        onUploaded(counter.incrementAndGet())
+                    }
+                }.awaitAll()
+            }
+        }
+
+        onCommitting()
+        val modes = pending.associate { it.path to it.mode }
+        val tree = withRetry {
+            api.createTree(
+                owner, name,
+                buildJsonObject {
+                    put("base_tree", snapshot.treeSha)
+                    putJsonArray("tree") {
+                        for (u in pending) {
+                            add(buildJsonObject {
+                                put("path", u.path)
+                                put("mode", modes[u.path] ?: "100644")
+                                put("type", "blob")
+                                put("sha", shaFor.getValue(u.path))
+                            })
+                        }
+                        for (path in deletes) {
+                            add(buildJsonObject {
+                                put("path", path)
+                                put("mode", "100644")
+                                put("type", "blob")
+                                put("sha", JsonNull)
+                            })
+                        }
+                    }
+                },
+            )
+        }
+        val commit = withRetry {
+            api.createCommit(
+                owner, name,
+                buildJsonObject {
+                    put("message", message)
+                    put("tree", tree.sha)
+                    putJsonArray("parents") { add(JsonPrimitive(snapshot.headSha)) }
+                },
+            )
+        }
+        if (createBranch) {
+            api.createRef(
+                owner, name,
+                buildJsonObject {
+                    put("ref", "refs/heads/${newBranchName.trim()}")
+                    put("sha", commit.sha)
+                },
+            )
+        } else {
+            try {
+                api.updateRef(
+                    owner, name, encodePath(targetBranch),
+                    buildJsonObject {
+                        put("sha", commit.sha)
+                        put("force", false)
+                    },
+                )
+            } catch (e: HttpException) {
+                if (e.code() == 422 && errorDetail(e)?.contains("fast forward", ignoreCase = true) == true) {
+                    throw AuthException("“$targetBranch” changed on GitHub while you were uploading, so nothing was committed. Check the changes again and retry.")
+                }
+                throw e
+            }
+        }
+        commit.sha
+    }
+
+    /** Contents of one folder at [ref], used to compare against huge repositories whose full tree GitHub won't send. */
+    suspend fun folderListing(owner: String, name: String, path: String, ref: String): List<GhContent> =
+        try {
+            contents(owner, name, path, ref)
+        } catch (e: HttpException) {
+            if (e.code() == 404) emptyList() else throw e
+        } catch (e: SerializationException) {
+            emptyList() // the path is a file, not a folder
+        }
 
     // ----- License -----
 

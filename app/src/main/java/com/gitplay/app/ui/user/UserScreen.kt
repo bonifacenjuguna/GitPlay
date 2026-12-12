@@ -204,9 +204,10 @@ fun UserScreen(vm: UserViewModel, actions: Actions, myRepos: List<GhRepo>? = nul
                                 add(compactCount(u.followers) to "Followers")
                                 if (!u.isOrg) add(compactCount(u.following) to "Following")
                             },
-                            Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp),
+                            Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp),
                             selected = tab,
                             onSelect = { if (!u.isOrg) tab = it },
+                            compact = true,
                         )
                     }
                     item { SectionHeader(tabs[tab.coerceAtMost(tabs.lastIndex)]) }

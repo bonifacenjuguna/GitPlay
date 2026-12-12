@@ -53,7 +53,6 @@ import com.gitplay.app.data.UiState
 import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.EditorEvent
 import com.gitplay.app.ui.FileEditorViewModel
-import com.gitplay.app.ui.UploadViewModel
 import com.gitplay.app.ui.components.BackTopBar
 import com.gitplay.app.ui.components.ErrorState
 import com.gitplay.app.ui.components.FileTypeIcon
@@ -154,96 +153,5 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions) {
 
     if (confirmDiscard) {
         DiscardDialog(onDiscard = { confirmDiscard = false; actions.back() }, onStay = { confirmDiscard = false })
-    }
-}
-
-/** Pick files from the phone and commit them into a folder of the repository. */
-@Composable
-fun UploadScreen(vm: UploadViewModel, actions: Actions) {
-    val files by vm.files.collectAsStateWithLifecycle()
-    val dir by vm.dir.collectAsStateWithLifecycle()
-    val commit by vm.commit.collectAsStateWithLifecycle()
-    val branch by vm.branch.collectAsStateWithLifecycle()
-    val progress by vm.progress.collectAsStateWithLifecycle()
-    val error by vm.error.collectAsStateWithLifecycle()
-    var confirmDiscard by remember { mutableStateOf(false) }
-    val uploading = progress != null
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) vm.add(uris)
-    }
-
-    val dirty = files.isNotEmpty()
-    BackHandler(enabled = dirty && !uploading) { confirmDiscard = true }
-    LaunchedEffect(Unit) {
-        vm.events.collect { event ->
-            when (event) {
-                is EditorEvent.Saved -> if (event.openPr) actions.pullFromEditor(vm.owner, vm.name, event.branch) else actions.back()
-            }
-        }
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            BackTopBar(
-                title = "Upload files",
-                subtitle = "${vm.owner}/${vm.name}" + (branch?.let { " · $it" } ?: ""),
-                onBack = { if (dirty && !uploading) confirmDiscard = true else actions.back() },
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = ScreenPadding).imePadding().navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !uploading, modifier = Modifier.fillMaxWidth()) {
-                Icon(painterResource(Ic.Add), null, Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(if (files.isEmpty()) "Choose files" else "Add more files")
-            }
-            files.forEach { file ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FileTypeIcon(file.name, isDir = false)
-                    Column(Modifier.weight(1f)) {
-                        Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (file.size >= 0) {
-                            Text(formatSize(file.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    IconButton(onClick = { vm.remove(file) }, enabled = !uploading) { Icon(Icons.Default.Close, "Remove ${file.name}") }
-                }
-            }
-            OutlinedTextField(
-                value = dir,
-                onValueChange = vm::setDir,
-                label = { Text("Folder (leave empty for the repository root)") },
-                placeholder = { Text("assets/images") },
-                singleLine = true,
-                enabled = !uploading,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            CommitOptions(
-                form = commit,
-                onChange = vm::setCommit,
-                baseBranch = branch,
-                messageHint = if (files.size > 1) "Add files" else "Add ${files.firstOrNull()?.name ?: "file"}",
-            )
-            InfoNote("Each file becomes its own commit. A file with the same name in that folder is replaced. Files up to 20 MB.")
-            error?.let { ErrorNote(it) }
-            progress?.let { (done, total) ->
-                LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
-                Text("Uploaded $done of $total", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Button(onClick = vm::upload, enabled = files.isNotEmpty() && !uploading, modifier = Modifier.fillMaxWidth()) {
-                Text(if (files.size > 1) "Upload ${files.size} files" else "Upload")
-            }
-            Spacer(Modifier.size(24.dp))
-        }
-    }
-
-    if (confirmDiscard) {
-        DiscardDialog(what = "your selection", onDiscard = { confirmDiscard = false; actions.back() }, onStay = { confirmDiscard = false })
     }
 }

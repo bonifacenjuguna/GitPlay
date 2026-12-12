@@ -408,11 +408,42 @@ interface GitHubApi {
     ): GhFileWrite
 
     // ----- Branches -----
+    @Headers("Cache-Control: no-cache")
     @GET("repos/{owner}/{repo}/git/ref/heads/{branch}")
     suspend fun getBranchRef(
         @Path("owner") owner: String,
         @Path("repo") repo: String,
         @Path("branch", encoded = true) branch: String,
+    ): GhGitRef
+
+    // Git Data API: lets many files land in ONE commit (blobs -> tree -> commit -> move the branch).
+    @POST("repos/{owner}/{repo}/git/blobs")
+    suspend fun createBlob(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): com.gitplay.app.data.model.GhGitObject
+
+    @POST("repos/{owner}/{repo}/git/trees")
+    suspend fun createTree(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): com.gitplay.app.data.model.GhGitObject
+
+    @POST("repos/{owner}/{repo}/git/commits")
+    suspend fun createCommit(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body body: JsonObject,
+    ): com.gitplay.app.data.model.GhGitObject
+
+    @PATCH("repos/{owner}/{repo}/git/refs/heads/{branch}")
+    suspend fun updateRef(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("branch", encoded = true) branch: String,
+        @Body body: JsonObject,
     ): GhGitRef
 
     @POST("repos/{owner}/{repo}/git/refs")

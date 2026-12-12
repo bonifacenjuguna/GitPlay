@@ -46,6 +46,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    packaging {
+        resources {
+            // The archive libraries each ship licence files and multi-release module descriptors that would clash when merged.
+            excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES", "META-INF/versions/**")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -65,6 +72,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.icons.core)
     debugImplementation(libs.compose.ui.tooling)
+    testImplementation(libs.junit)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -79,6 +87,12 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
+
+    // Upload screen: tar / tar.gz / tar.bz2 / tar.xz / 7z (commons-compress + xz), password-protected zip (zip4j), rar (junrar)
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
+    implementation(libs.zip4j)
+    implementation(libs.junrar)
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
