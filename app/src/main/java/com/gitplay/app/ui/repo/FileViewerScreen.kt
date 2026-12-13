@@ -90,6 +90,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val downloadFile = com.gitplay.app.ui.downloads.rememberFileDownloader()
 
     var menu by remember { mutableStateOf(false) }
     var finding by rememberSaveable { mutableStateOf(startQuery.isNotEmpty()) }
@@ -190,6 +191,10 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                                     onClick = { menu = false; copyText(context, fileName, text) },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("Download file") },
+                                onClick = { menu = false; downloadFile(vm.repoOwner, vm.repoName, vm.path, vm.refName) },
+                            )
                             DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "File link", vm.webUrl) })
                             DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, vm.webUrl) })
                             DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(vm.webUrl) })

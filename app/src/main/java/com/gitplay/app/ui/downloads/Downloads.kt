@@ -209,6 +209,22 @@ object Downloads {
         enqueue(app, asset.name, asset.name, mimeFor(asset.name), request, expected = asset.size)
     }
 
+    /**
+     * One file from a repository, saved under its own name. Goes through the contents API with the raw media type, so it
+     * works for private repositories with the signed-in token and for binary files too (up to GitHub's 100 MB limit).
+     * [ref] is the branch, tag or commit being viewed; null means the default branch.
+     */
+    fun startFile(context: Context, owner: String, repo: String, path: String, ref: String?) {
+        val app = context.applicationContext as GitPlayApp
+        val name = path.substringAfterLast('/')
+        val url = "https://api.github.com".toHttpUrl().newBuilder()
+            .addPathSegments("repos/$owner/$repo/contents").addPathSegments(path)
+            .apply { if (!ref.isNullOrBlank()) addQueryParameter("ref", ref) }
+            .build()
+        val request = Request.Builder().url(url).header("Accept", "application/vnd.github.raw+json").cacheControl(NO_STORE).build()
+        enqueue(app, name, name, mimeFor(name), request, expected = -1)
+    }
+
     private val NO_STORE = CacheControl.Builder().noStore().noCache().build()
 
     private fun mimeFor(name: String): String {
@@ -414,6 +430,7 @@ object Downloads {
 
 private class ZipRequest(val owner: String, val repo: String, val ref: String)
 private class AssetRequest(val owner: String, val repo: String, val asset: GhAsset)
+private class FileRequest(val owner: String, val repo: String, val path: String, val ref: String?)
 
 /**
  * Wraps a download action with what Android needs first: storage permission on Android 9 and older, and (once) the
@@ -469,6 +486,13 @@ fun rememberDownloader(): (String, String, String) -> Unit {
 fun rememberAssetDownloader(): (String, String, GhAsset) -> Unit {
     val run = rememberGuarded<AssetRequest> { c, r -> Downloads.startAsset(c, r.owner, r.repo, r.asset) }
     return { owner, repo, asset -> run(AssetRequest(owner, repo, asset)) }
+}
+
+/** Returns a "download this file" action: (owner, repo, path, ref). Saves to Downloads/GitPlay like every other download. */
+@Composable
+fun rememberFileDownloader(): (String, String, String, String?) -> Unit {
+    val run = rememberGuarded<FileRequest> { c, r -> Downloads.startFile(c, r.owner, r.repo, r.path, r.ref) }
+    return { owner, repo, path, ref -> run(FileRequest(owner, repo, path, ref)) }
 }
 
 /**
