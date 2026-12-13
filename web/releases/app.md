@@ -6,6 +6,11 @@
 -->
 
 ## v1.2.0-beta.2 — 2026-12-13
+- Typing help in the editors: a new line keeps the indent (and goes one deeper after { [ ( or a Python or YAML colon), brackets and quotes pair up and typing the closer steps over it, and Backspace removes an empty pair
+- Symbol row: Tab, Shift-Tab, arrows and brackets sit right above the keyboard while you edit, so you don't hunt through symbol pages
+- Find and replace: search with match case and whole word, see every match highlighted, step through them, and replace one or all, in both the text editor and the repository editor
+- Go to line and editor settings: jump to a line from the menu; choose tab width, tabs or spaces, auto-indent, bracket pairing and the current-line highlight
+- Erase everything now also removes unsaved editor drafts
 - Full-screen changes: open any file of a commit or pull request on its own page, with previous and next buttons, a list of every changed file and the diff at your code font size
 - Review before you commit: the repository editor's commit sheet shows how many lines you added and removed and lets you read the exact changes first
 - File viewer: a status bar with the line, language, line count and size, plus an Edit button right in the top bar

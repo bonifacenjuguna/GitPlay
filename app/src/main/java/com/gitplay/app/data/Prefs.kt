@@ -146,6 +146,30 @@ class UserPrefs(context: Context) {
         _codeFontSize.value = v
     }
 
+    // ----- Editor -----
+
+    private fun readEditorSettings() = com.gitplay.app.ui.editor.EditorSettings(
+        tabWidth = sp.getInt(KEY_TAB_WIDTH, 4).coerceIn(1, 8),
+        useTabs = sp.getBoolean(KEY_USE_TABS, false),
+        autoIndent = sp.getBoolean(KEY_AUTO_INDENT, true),
+        autoPair = sp.getBoolean(KEY_AUTO_PAIR, true),
+        highlightLine = sp.getBoolean(KEY_HIGHLIGHT_LINE, true),
+    )
+
+    private val _editorSettings = MutableStateFlow(readEditorSettings())
+    /** How the text editors help while typing: tab width, auto-indent, paired brackets, current-line highlight. */
+    val editorSettings: StateFlow<com.gitplay.app.ui.editor.EditorSettings> = _editorSettings.asStateFlow()
+    fun setEditorSettings(v: com.gitplay.app.ui.editor.EditorSettings) {
+        sp.edit()
+            .putInt(KEY_TAB_WIDTH, v.tabWidth.coerceIn(1, 8))
+            .putBoolean(KEY_USE_TABS, v.useTabs)
+            .putBoolean(KEY_AUTO_INDENT, v.autoIndent)
+            .putBoolean(KEY_AUTO_PAIR, v.autoPair)
+            .putBoolean(KEY_HIGHLIGHT_LINE, v.highlightLine)
+            .apply()
+        _editorSettings.value = v.copy(tabWidth = v.tabWidth.coerceIn(1, 8))
+    }
+
     private val _renderMarkdown = MutableStateFlow(sp.getBoolean(KEY_RENDER_MD, true))
     val renderMarkdown: StateFlow<Boolean> = _renderMarkdown.asStateFlow()
     fun setRenderMarkdown(on: Boolean) {
@@ -222,6 +246,7 @@ class UserPrefs(context: Context) {
 
     fun resetReading() {
         setWrapLines(false); setLineNumbers(true); setCodeFontSize(DEFAULT_FONT_SIZE); setRenderMarkdown(true)
+        setEditorSettings(com.gitplay.app.ui.editor.EditorSettings())
     }
 
     fun resetGeneral() {
@@ -909,6 +934,11 @@ class UserPrefs(context: Context) {
         private const val KEY_INTRO = "intro_seen"
         private const val KEY_INSTALL_PROMPTED = "install_prompted"
         private const val KEY_WRAP = "wrap"
+        private const val KEY_TAB_WIDTH = "editor_tab_width"
+        private const val KEY_USE_TABS = "editor_use_tabs"
+        private const val KEY_AUTO_INDENT = "editor_auto_indent"
+        private const val KEY_AUTO_PAIR = "editor_auto_pair"
+        private const val KEY_HIGHLIGHT_LINE = "editor_highlight_line"
         private const val KEY_LINE_NUMBERS = "line_numbers"
         private const val KEY_FONT_SIZE = "font_size"
         private const val KEY_RENDER_MD = "render_md"

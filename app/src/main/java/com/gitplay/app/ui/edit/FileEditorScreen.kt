@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import com.gitplay.app.ui.DiffState
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Spacer
@@ -72,6 +79,12 @@ import com.gitplay.app.data.UserPrefs
 import com.gitplay.app.ui.code.CodeLangs
 import com.gitplay.app.ui.code.rememberCodeColors
 import com.gitplay.app.ui.editor.EditorSurface
+import com.gitplay.app.ui.editor.EditorToolDialogs
+import com.gitplay.app.ui.editor.FindPanel
+import com.gitplay.app.ui.editor.SymbolRow
+import com.gitplay.app.ui.editor.extensionOf
+import com.gitplay.app.ui.editor.rememberEditorTools
+import com.gitplay.app.ui.editor.rememberFound
 import com.gitplay.app.ui.editor.StatusStrip
 
 /**
@@ -93,6 +106,9 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
     var confirmDiscard by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
     var commitSheet by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val settings by prefs.editorSettings.collectAsStateWithLifecycle()
+    val tools = rememberEditorTools()
 
     val dirty = vm.hasChanges
     val isMarkdown = form.path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "mdx")
@@ -100,6 +116,7 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
     val ready = load is UiState.Success
 
     BackHandler(enabled = dirty && !saving) { confirmDiscard = true }
+    BackHandler(enabled = tools.findOpen) { tools.closeFind() } // registered last, so Back closes find before anything else
     LaunchedEffect(Unit) {
         vm.events.collect { event ->
             when (event) {
@@ -127,6 +144,43 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
                         TextButton(onClick = { preview = !preview }) { Text(if (preview) "Edit" else "Preview") }
                     }
                     TextButton(onClick = { commitSheet = true }, enabled = !saving && ready) { Text("Commit") }
+                    Box {
+                        IconButton(onClick = { menu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Find and replace") },
+                                leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
+                                enabled = ready && !preview,
+                                onClick = {
+                                    menu = false
+                                    val sel = vm.buffer.value.selection
+                                    tools.openFind(vm.buffer.value.text.substring(minOf(sel.start, sel.end), maxOf(sel.start, sel.end)))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Go to line") },
+                                leadingIcon = { Icon(painterResource(Ic.Code), null, Modifier.size(20.dp)) },
+                                enabled = ready && !preview,
+                                onClick = { menu = false; tools.goToOpen = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Wrap long lines") },
+                                leadingIcon = { Icon(painterResource(Ic.Wrap), null, Modifier.size(20.dp)) },
+                                trailingIcon = { if (wrap) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                                onClick = { menu = false; prefs.setWrapLines(!wrap) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Line numbers") },
+                                trailingIcon = { if (numbers) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                                onClick = { menu = false; prefs.setLineNumbers(!numbers) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Editor settings") },
+                                leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(20.dp)) },
+                                onClick = { menu = false; tools.settingsOpen = true },
+                            )
+                        }
+                    }
                 },
             )
         },
@@ -152,12 +206,26 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
                     val colors = rememberCodeColors()
                     val lang = remember(form.path) { CodeLangs.of(form.path) }
                     val colour = form.text.length <= 2_000_000
-                    EditorSurface(vm.buffer.value, vm::onEdit, colors, lang, colour, fontSize, wrap, numbers, Modifier.weight(1f))
+                    val extension = remember(form.path) { extensionOf(form.path) }
+                    val found = rememberFound(tools, vm.buffer.value.text)
+                    if (tools.findOpen) FindPanel(tools, found, vm.buffer.value, vm::onEdit, colors)
+                    EditorSurface(
+                        vm.buffer.value, vm::onEdit, colors, lang, colour, fontSize, wrap, numbers, Modifier.weight(1f),
+                        settings = settings,
+                        extension = extension,
+                        found = found,
+                        foundCurrent = if (found.isEmpty()) -1 else tools.current.coerceIn(0, found.lastIndex),
+                        reveal = tools.reveal,
+                        onFocusChange = { tools.editorFocused = it },
+                    )
+                    SymbolRow(tools, vm.buffer.value, vm::onEdit, settings, extension, colors)
                     StatusStrip(vm.buffer.value, colour, colors, lang, details = listOf("UTF-8"))
                 }
             }
         }
     }
+
+    EditorToolDialogs(tools, vm.buffer.value, vm::onEdit, settings, prefs::setEditorSettings)
 
     if (commitSheet) {
         ModalBottomSheet(onDismissRequest = { commitSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

@@ -121,6 +121,8 @@ class AppContainer(context: Context) {
         stats.reset()
         clearCache()
         prefs.wipeEverything()
+        // Unsaved editor text is kept in app-private drafts; erasing everything must take them too.
+        runCatching { java.io.File(appContext.filesDir, "editor-drafts").deleteRecursively() }
         listOf("gitplay_stats", "gitplay_login", "feedback_card", "gitplay_widgets").forEach {
             appContext.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }

@@ -214,3 +214,98 @@ class EditorLogicTest {
         assertEquals(5, steps)
     }
 }
+
+class EditorAssistTest {
+    private val s = EditorSettings()
+    private fun type(before: String, caret: Int, c: Char, settings: EditorSettings = s, ext: String = ""): Typed? {
+        val after = before.substring(0, caret) + c + before.substring(caret)
+        return Assist.adjust(Typed(before, caret), Typed(after, caret + 1), settings, ext)
+    }
+    private fun show(t: Typed) = t.text.substring(0, t.start) + "|" + t.text.substring(t.start)
+
+    @Test fun enterKeepsTheIndentOfTheLine() {
+        assertEquals("  foo\n  |", show(type("  foo", 5, '\n')!!))
+    }
+    @Test fun enterAfterAnOpenerIndentsOneMore() {
+        assertEquals("if (x) {\n    |", show(type("if (x) {", 8, '\n')!!))
+    }
+    @Test fun enterBetweenBracketsOpensABlock() {
+        assertEquals("f() {\n    |\n}", show(type("f() {}", 5, '\n')!!))
+        assertEquals("  a {\n      |\n  }", show(type("  a {}", 5, '\n')!!))
+    }
+    @Test fun colonOnlyIndentsForPythonAndYaml() {
+        assertEquals("def f():\n    |", show(type("def f():", 8, '\n', ext = "py")!!))
+        assertEquals("Note:\n|", show(type("Note:", 5, '\n', ext = "md")!!))
+    }
+    @Test fun tabsSettingIndentsWithTabs() {
+        val t = s.copy(useTabs = true)
+        assertEquals("{\n\t|", show(type("{", 1, '\n', t)!!))
+    }
+    @Test fun autoIndentCanBeSwitchedOff() {
+        assertNull(type("  foo", 5, '\n', s.copy(autoIndent = false)))
+    }
+    @Test fun openersGetTheirCloser() {
+        assertEquals("(|)", show(type("", 0, '(')!!))
+        assertEquals("a = [|]", show(type("a = ", 4, '[')!!))
+        assertEquals("\"|\"", show(type("", 0, '"')!!))
+    }
+    @Test fun noPairBeforeAWordOrInsideAWord() {
+        assertNull(type("word", 0, '('))
+        assertNull(type("don", 3, '\''))
+        assertEquals("(|) x", show(type(" x", 0, '(')!!))
+    }
+    @Test fun typingTheCloserStepsOver() {
+        val r = type("()", 1, ')')!!
+        assertEquals("()", r.text); assertEquals(2, r.start)
+        val q = type("\"\"", 1, '"')!!
+        assertEquals("\"\"", q.text); assertEquals(2, q.start)
+    }
+    @Test fun backspaceRemovesAnEmptyPair() {
+        val r = Assist.adjust(Typed("a()b", 2), Typed("a)b", 1), s)!!
+        assertEquals("ab", r.text); assertEquals(1, r.start)
+        // Backspace on a non-empty pair deletes just the one character.
+        assertNull(Assist.adjust(Typed("a(x)b", 3), Typed("a()b", 2), s))
+    }
+    @Test fun pasteAndBigEditsAreLeftAlone() {
+        assertNull(Assist.adjust(Typed("ab", 1), Typed("a(c)b", 4), s))
+        assertNull(Assist.adjust(Typed("ab", 0, 2), Typed("(", 1), s))
+    }
+    @Test fun hardwareTabBecomesSpacesToTheNextStop() {
+        assertEquals("ab  |", show(type("ab", 2, '\t')!!))
+        assertEquals("    |", show(type("", 0, '\t')!!))
+    }
+    @Test fun tabIndentsSelectedLines() {
+        val r = Assist.indent(Typed("a\nb\n\nc", 0, 5), s)
+        assertEquals("    a\n    b\n\n    c", r.text)
+        assertEquals(4, r.start); assertEquals(5 + 12, r.end)
+        assertEquals("  x", Assist.indent(Typed("x", 0), s.copy(tabWidth = 2)).text)
+    }
+    @Test fun softTabAlignsToTheStop() {
+        assertEquals("ab  ", Assist.indent(Typed("ab", 2), s).text)
+    }
+    @Test fun outdentRemovesOneUnitFromEachLine() {
+        val r = Assist.outdent(Typed("    a\n  b\nc", 0, 12), s)
+        assertEquals("a\nb\nc", r.text)
+        assertEquals(0, r.start)
+        val single = Assist.outdent(Typed("      x", 8), s)
+        assertEquals("  x", single.text); assertEquals(4, single.start)
+    }
+    @Test fun findHonoursCaseAndWholeWords() {
+        assertEquals(listOf(0..2, 4..6, 8..10), Assist.findAll("Cat cat cat", "cat", matchCase = false, wholeWord = false))
+        assertEquals(1, Assist.findAll("Cat cat concat", "cat", matchCase = true, wholeWord = true).size)
+        assertEquals(3, Assist.findAll("Cat cat concat", "cat", matchCase = false, wholeWord = false).size)
+        assertTrue(Assist.findAll("abc", "", false, false).isEmpty())
+    }
+    @Test fun replaceRangesWorks() {
+        val text = "one two one"
+        val hits = Assist.findAll(text, "one", true, false)
+        assertEquals("1 two 1", Assist.replace(text, hits, "1"))
+        assertEquals("one two one", Assist.replace(text, emptyList(), "x"))
+    }
+    @Test fun lineStartIsClamped() {
+        assertEquals(0, Assist.lineStart("a\nbb\nc", 1))
+        assertEquals(2, Assist.lineStart("a\nbb\nc", 2))
+        assertEquals(5, Assist.lineStart("a\nbb\nc", 3))
+        assertEquals(5, Assist.lineStart("a\nbb\nc", 99))
+    }
+}

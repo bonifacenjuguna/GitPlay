@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ModalDrawerSheet
@@ -71,6 +72,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,6 +128,8 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
     val numbers by prefs.lineNumbers.collectAsStateWithLifecycle()
     val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
+    val settings by prefs.editorSettings.collectAsStateWithLifecycle()
+    val tools = rememberEditorTools()
     var menu by remember { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
@@ -140,8 +145,11 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     val entry = vm.download
     val name = entry?.name.orEmpty()
     val ready = vm.phase == EditorPhase.READY
+    // A different file means a different search.
+    LaunchedEffect(vm.currentUri) { tools.closeFind() }
     BackHandler(enabled = vm.dirty) { guarded(onBack) }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    BackHandler(enabled = tools.findOpen) { tools.closeFind() } // the most recent handler wins, so Back closes find first
 
     LaunchedEffect(vm.notice) {
         val n = vm.notice ?: return@LaunchedEffect
@@ -193,6 +201,8 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
             },
         )
     }
+
+    EditorToolDialogs(tools, vm.value, vm::onChange, settings, prefs::setEditorSettings)
 
     if (renaming && entry != null) {
         val others = remember(renaming) { Downloads.list(context).map { it.name } }
@@ -303,6 +313,27 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                                         leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(20.dp)) },
                                         onClick = { menu = false; renaming = true },
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("Find and replace") },
+                                        leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
+                                        enabled = vm.tier == SizeTier.NORMAL && !preview,
+                                        onClick = {
+                                            menu = false
+                                            val sel = vm.value.selection
+                                            tools.openFind(vm.value.text.substring(minOf(sel.start, sel.end), maxOf(sel.start, sel.end)))
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Go to line") },
+                                        leadingIcon = { Icon(painterResource(Ic.Code), null, Modifier.size(20.dp)) },
+                                        enabled = !preview,
+                                        onClick = { menu = false; tools.goToOpen = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Editor settings") },
+                                        leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(20.dp)) },
+                                        onClick = { menu = false; tools.settingsOpen = true },
+                                    )
                                     if (name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "mdx")) {
                                         DropdownMenuItem(
                                             text = { Text(if (preview) "Back to editing" else "Preview Markdown") },
@@ -370,6 +401,8 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                     fontSize = fontSize,
                     wrap = wrap,
                     showNumbers = numbers,
+                    tools = tools,
+                    settings = settings,
                     modifier = Modifier.padding(padding).fillMaxSize().navigationBarsPadding().imePadding(),
                 )
             }
@@ -518,13 +551,27 @@ private fun EditorBody(
     fontSize: Float,
     wrap: Boolean,
     showNumbers: Boolean,
+    tools: EditorTools,
+    settings: EditorSettings,
     modifier: Modifier = Modifier,
 ) {
     val colors = rememberCodeColors()
     val lang = remember(fileName) { CodeLangs.of(fileName) }
     val colour = vm.tier == SizeTier.NORMAL
+    val extension = remember(fileName) { extensionOf(fileName) }
+    val found = rememberFound(tools, vm.value.text)
     Column(modifier) {
-        EditorSurface(vm.value, vm::onChange, colors, lang, colour, fontSize, wrap, showNumbers, Modifier.weight(1f))
+        if (tools.findOpen) FindPanel(tools, found, vm.value, vm::onChange, colors)
+        EditorSurface(
+            vm.value, vm::onChange, colors, lang, colour, fontSize, wrap, showNumbers, Modifier.weight(1f),
+            settings = settings,
+            extension = extension,
+            found = found,
+            foundCurrent = if (found.isEmpty()) -1 else tools.current.coerceIn(0, found.lastIndex),
+            reveal = tools.reveal,
+            onFocusChange = { tools.editorFocused = it },
+        )
+        SymbolRow(tools, vm.value, vm::onChange, settings, extension, colors)
         StatusStrip(
             value = vm.value,
             detailed = colour,
@@ -551,11 +598,30 @@ internal fun EditorSurface(
     wrap: Boolean,
     showNumbers: Boolean,
     modifier: Modifier = Modifier,
+    settings: EditorSettings = EditorSettings(),
+    extension: String = "",
+    found: List<IntRange> = emptyList(),
+    foundCurrent: Int = -1,
+    reveal: Int = 0,
+    onFocusChange: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val style = remember(fontSize, colors) { codeTextStyle(fontSize, colors.text) }
     val gutterStyle = remember(fontSize, colors) { codeTextStyle(fontSize, colors.lineNumber).copy(textAlign = TextAlign.End) }
-    val transformation = remember(lang, colors, colour) { EditorHighlight(lang, colors, if (colour) COLOUR_LIMIT else 0) }
+    val transformation = remember(lang, colors, colour, found, foundCurrent) {
+        EditorHighlight(lang, colors, if (colour) COLOUR_LIMIT else 0, found, foundCurrent)
+    }
+    // Typing help (auto-indent, paired brackets, Tab) looks at each change the keyboard makes and may improve it.
+    val handleChange: (TextFieldValue) -> Unit = { incoming ->
+        val fixed = if (incoming.text == value.text) null else Assist.adjust(
+            Typed(value.text, value.selection.start, value.selection.end),
+            Typed(incoming.text, incoming.selection.start, incoming.selection.end),
+            settings,
+            extension,
+        )
+        onValueChange(if (fixed != null) TextFieldValue(fixed.text, TextRange(fixed.start, fixed.end)) else incoming)
+    }
+    var handledReveal by remember { mutableIntStateOf(reveal) }
     val vScroll = rememberScrollState()
     val hScroll = rememberScrollState()
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -584,9 +650,11 @@ internal fun EditorSurface(
         val vPadPx = with(density) { vPad.toPx() }
 
         // Keep the line you are typing on in view, also when the keyboard opens and the screen gets shorter.
-        LaunchedEffect(layout, value.selection.end, viewportPx) {
+        LaunchedEffect(layout, value.selection.end, viewportPx, reveal) {
             val l = layout ?: return@LaunchedEffect
-            if (!focused) return@LaunchedEffect
+            val asked = reveal != handledReveal
+            if (!focused && !asked) return@LaunchedEffect
+            handledReveal = reveal
             val at = value.selection.end.coerceIn(0, l.layoutInput.text.length)
             val rect = l.getCursorRect(at)
             val top = rect.top + vPadPx
@@ -607,10 +675,20 @@ internal fun EditorSurface(
                 )
             }
             val box = if (wrap) Modifier.weight(1f) else Modifier.weight(1f).horizontalScroll(hScroll)
-            Box(box) {
+            val lineBand = settings.highlightLine && focused && value.selection.collapsed
+            Box(
+                box.drawBehind {
+                    val l = layout
+                    if (lineBand && l != null && l.layoutInput.text.length >= value.selection.end) {
+                        val line = l.getLineForOffset(value.selection.end.coerceIn(0, l.layoutInput.text.length))
+                        val top = l.getLineTop(line) + vPad.toPx()
+                        drawRect(colors.activeLine, Offset(0f, top), Size(size.width, l.getLineBottom(line) - l.getLineTop(line)))
+                    }
+                },
+            ) {
                 BasicTextField(
                     value = value,
-                    onValueChange = onValueChange,
+                    onValueChange = handleChange,
                     textStyle = style,
                     cursorBrush = SolidColor(colors.cursor),
                     visualTransformation = transformation,
@@ -618,7 +696,7 @@ internal fun EditorSurface(
                     onTextLayout = { layout = it },
                     modifier = (if (wrap) Modifier.fillMaxWidth() else Modifier.widthIn(min = 200.dp))
                         .heightIn(min = viewport)
-                        .onFocusChanged { focused = it.isFocused },
+                        .onFocusChanged { focused = it.isFocused; onFocusChange(it.isFocused) },
                     decorationBox = { inner ->
                         Box(Modifier.padding(horizontal = 12.dp, vertical = vPad)) { inner() }
                     },
@@ -646,9 +724,26 @@ private fun gutterOf(layout: TextLayoutResult?): Pair<String, Int> {
 }
 
 /** Colours the text as you type. Same length as the input and nothing added, so every cursor offset maps to itself. */
-private class EditorHighlight(private val lang: CodeLang, private val colors: CodeColors, private val limit: Int) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText =
-        TransformedText(highlightCode(text.text, lang, colors, limit), OffsetMapping.Identity)
+private class EditorHighlight(
+    private val lang: CodeLang,
+    private val colors: CodeColors,
+    private val limit: Int,
+    private val found: List<IntRange>,
+    private val current: Int,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val coloured = highlightCode(text.text, lang, colors, limit)
+        if (found.isEmpty()) return TransformedText(coloured, OffsetMapping.Identity)
+        // Search matches are painted over the colours as a background. Nothing is added or removed, so offsets still map to themselves.
+        val withMatches = AnnotatedString.Builder(coloured)
+        val length = text.text.length
+        for ((i, r) in found.withIndex()) {
+            if (r.last >= length) break
+            val color = if (i == current) colors.match else colors.match.copy(alpha = colors.match.alpha * 0.5f)
+            withMatches.addStyle(SpanStyle(background = color), r.first, r.last + 1)
+        }
+        return TransformedText(withMatches.toAnnotatedString(), OffsetMapping.Identity)
+    }
 }
 
 /** The thin strip under the text: line and column, the language, and any [details] such as encoding and line endings. */
