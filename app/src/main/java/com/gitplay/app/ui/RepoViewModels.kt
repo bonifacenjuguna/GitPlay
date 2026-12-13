@@ -347,6 +347,40 @@ class RepoDetailViewModel(
         }
     }
 
+    /**
+     * Renames or moves the open folder. Opens it again under its new path when done; with [newBranch] the commit goes
+     * to that new branch and GitPlay switches to it.
+     */
+    fun renameFolder(from: String, to: String, message: String, newBranch: String?, onDone: () -> Unit) {
+        if (_busy.value) return
+        val base = currentRef() ?: defaultBranch()
+        val target = to.trim().trim('/')
+        val branch = newBranch?.trim()?.ifEmpty { null }
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall {
+                gitHub.renameFolder(owner, name, base, from, target, message.ifBlank { "Rename $from to $target" }, branch)
+            }.fold(
+                onSuccess = { count ->
+                    cache.clear()
+                    if (branch != null) {
+                        loadBranches()
+                        selectBranch(branch)
+                    }
+                    open(target)
+                    loadReadme()
+                    if (commits.state.value.loaded) commits.refresh()
+                    _messages.tryEmit(
+                        (if (count == 1) "Moved 1 file" else "Moved $count files") + (if (branch != null) " on new branch $branch" else "")
+                    )
+                    onDone()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t rename the folder. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
     fun deleteBranch(branch: String) {
         viewModelScope.launch {
             safeCall { gitHub.deleteBranch(owner, name, branch) }.fold(

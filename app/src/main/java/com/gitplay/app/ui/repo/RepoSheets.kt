@@ -71,6 +71,50 @@ fun NewBranchSheet(vm: RepoDetailViewModel, branches: List<String>, current: Str
     }
 }
 
+/** Rename or move the open folder. Git has no folder rename, so every file in it is moved in one commit. */
+@Composable
+fun RenameFolderSheet(vm: RepoDetailViewModel, path: String, onDismiss: () -> Unit) {
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var newPath by remember { mutableStateOf(path) }
+    var message by remember { mutableStateOf("") }
+    var useBranch by remember { mutableStateOf(false) }
+    var branchName by remember { mutableStateOf(com.gitplay.app.ui.suggestBranchName("rename")) }
+    val target = newPath.trim().trim('/')
+    val changed = target.isNotEmpty() && target != path
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        SheetColumn {
+            Text("Rename folder", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(
+                newPath, { newPath = it }, label = { Text("Folder path (change it to rename or move)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Every file in the folder moves to the new path in a single commit. File contents don’t change.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                message, { message = it }, label = { Text("Commit message (optional)") },
+                placeholder = { Text(if (changed) "Rename $path to $target" else "Rename $path") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            SwitchRow("Commit to a new branch", useBranch, onChange = { useBranch = it })
+            if (useBranch) {
+                OutlinedTextField(
+                    branchName, { branchName = it.replace(' ', '-') }, label = { Text("Branch name") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Button(
+                onClick = { vm.renameFolder(path, target, message, if (useBranch) branchName else null, onDismiss) },
+                enabled = changed && !busy && (!useBranch || branchName.isNotBlank()),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Rename folder")
+            }
+        }
+    }
+}
+
 /** Start a workflow that has a workflow_dispatch trigger. */
 @Composable
 fun RunWorkflowSheet(vm: RepoDetailViewModel, branches: List<String>, current: String, onDismiss: () -> Unit) {

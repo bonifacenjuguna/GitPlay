@@ -49,6 +49,7 @@ import com.gitplay.app.data.model.GhGist
 import com.gitplay.app.data.model.GhLabel
 import com.gitplay.app.data.model.GhActor
 import com.gitplay.app.data.model.GhMergeResult
+import com.gitplay.app.data.model.GhTreeEntry
 import com.gitplay.app.data.model.GhReview
 import com.gitplay.app.data.model.GhWorkflow
 import kotlinx.serialization.SerializationException
@@ -715,6 +716,85 @@ class GitHubRepository(private val api: GitHubApi) {
             }
         }
         commit.sha
+    }
+
+    /**
+     * Renames or moves the folder [from] to [to] on [branch] as ONE commit: every file under it gets its new path
+     * and keeps its content (no file is downloaded or uploaded). Nothing changes until the last step moves the
+     * branch, so a failure half way leaves the repository untouched. Returns how many files moved.
+     * With [newBranchName] the commit goes to a new branch created from [branch] instead.
+     */
+    suspend fun renameFolder(
+        owner: String, name: String, branch: String, from: String, to: String,
+        message: String, newBranchName: String?,
+    ): Int = write {
+        val oldPath = from.trim().trim('/')
+        val newPath = to.trim().trim('/')
+        val head = api.getBranchRef(owner, name, encodePath(branch)).obj?.sha
+            ?: throw AuthException("Couldn’t find the branch “$branch”.")
+        val tree = api.getTree(owner, name, head)
+        if (tree.truncated) {
+            throw AuthException("This repository is too large for GitPlay to rename a folder safely. Use GitHub on the web.")
+        }
+        val moves = when (val check = planFolderRename(tree.tree, oldPath, newPath)) {
+            is FolderRenameCheck.Blocked -> throw AuthException(check.reason)
+            is FolderRenameCheck.Ready -> check.moves
+        }
+        fun item(path: String, entry: GhTreeEntry, sha: String?) = buildJsonObject {
+            put("path", path)
+            put("mode", entry.mode)
+            put("type", entry.type)
+            if (sha == null) put("sha", JsonNull) else put("sha", sha)
+        }
+        val newTree = withRetry {
+            api.createTree(
+                owner, name,
+                buildJsonObject {
+                    put("base_tree", tree.sha)
+                    putJsonArray("tree") {
+                        for (entry in moves) {
+                            add(item(entry.path, entry, null))
+                            add(item(newPath + entry.path.removePrefix(oldPath), entry, entry.sha))
+                        }
+                    }
+                },
+            )
+        }
+        val commit = withRetry {
+            api.createCommit(
+                owner, name,
+                buildJsonObject {
+                    put("message", message)
+                    put("tree", newTree.sha)
+                    putJsonArray("parents") { add(JsonPrimitive(head)) }
+                },
+            )
+        }
+        if (newBranchName != null) {
+            api.createRef(
+                owner, name,
+                buildJsonObject {
+                    put("ref", "refs/heads/${newBranchName.trim()}")
+                    put("sha", commit.sha)
+                },
+            )
+        } else {
+            try {
+                api.updateRef(
+                    owner, name, encodePath(branch),
+                    buildJsonObject {
+                        put("sha", commit.sha)
+                        put("force", false)
+                    },
+                )
+            } catch (e: HttpException) {
+                if (e.code() == 422 && errorDetail(e)?.contains("fast forward", ignoreCase = true) == true) {
+                    throw AuthException("“$branch” changed on GitHub while you were renaming, so nothing was committed. Try again.")
+                }
+                throw e
+            }
+        }
+        moves.size
     }
 
     /** Contents of one folder at [ref], used to compare against huge repositories whose full tree GitHub won't send. */

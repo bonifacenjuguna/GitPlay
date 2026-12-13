@@ -68,6 +68,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     var reportTarget by remember { mutableStateOf<com.gitplay.app.ui.report.ReportTarget?>(null) }
     var newIssue by remember { mutableStateOf(false) }
     var newBranch by remember { mutableStateOf(false) }
+    var renameFolder by remember { mutableStateOf(false) }
     var newRelease by remember { mutableStateOf(false) }
     var runWorkflow by remember { mutableStateOf(false) }
     var confirmFork by remember { mutableStateOf(false) }
@@ -178,6 +179,9 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                                 },
                             )
                             if (repo.canWrite && !repo.archived) {
+                                if (inFolder) {
+                                    DropdownMenuItem(text = { Text("Rename folder") }, onClick = { menu = false; renameFolder = true })
+                                }
                                 DropdownMenuItem(
                                     text = { Text("New file") },
                                     onClick = { menu = false; actions.editor(vm.owner, vm.name, "", vm.currentRef(), "") },
@@ -281,6 +285,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     }
     val current = vm.currentRef() ?: vm.defaultBranch()
     if (newBranch) NewBranchSheet(vm, branchNames, current) { newBranch = false }
+    if (renameFolder && inFolder) RenameFolderSheet(vm, path) { renameFolder = false }
     if (newRelease) ReleaseSheet(vm) { newRelease = false }
     if (runWorkflow) RunWorkflowSheet(vm, branchNames, current) { runWorkflow = false }
     if (licenseDialog) {
