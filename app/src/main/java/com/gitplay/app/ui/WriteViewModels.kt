@@ -14,9 +14,14 @@ import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
+import com.gitplay.app.ui.editor.EditorDrafts
+import com.gitplay.app.ui.editor.TextBuffer
+import com.gitplay.app.ui.editor.normalizeNewlines
+import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -76,8 +81,23 @@ class FileEditorViewModel(
     private val originalPath: String,
     ref: String?,
     dir: String,
+    appContext: Context,
 ) : ViewModel() {
     val isNew: Boolean = originalPath.isEmpty()
+    private val app = appContext.applicationContext
+
+    /** The text on screen with its cursor and undo history. [form] keeps a copy of the text for the commit logic. */
+    val buffer = TextBuffer()
+
+    /** One draft per file being edited (or one for "a new file in this repository"). Private to the app; deleted after a commit. */
+    private val draftKey = "repo:$owner/$name:${originalPath.ifEmpty { "<new>" }}"
+    private val _pendingDraft = MutableStateFlow<String?>(null)
+    /** Unsaved text from an earlier session, waiting for Restore or Discard. Stored as "path", a NUL, then the text. */
+    val pendingDraft: StateFlow<String?> = _pendingDraft.asStateFlow()
+    private var draftJob: Job? = null
+
+    /** The file used Windows line endings. The editor shows plain "\n", and the commit writes them back so no line looks changed. */
+    private var crlf = false
 
     private var baseBranch: String? = ref
     private var originalSha: String = ""
@@ -114,7 +134,7 @@ class FileEditorViewModel(
                     _branch.value = it.defaultBranch
                 }
             }
-            if (isNew) return@launch
+            if (isNew) { findDraft(); return@launch }
             _load.value = UiState.Loading
             val result = safeCall {
                 val info = gitHub.fileInfo(owner, name, originalPath, baseBranch)
@@ -127,19 +147,80 @@ class FileEditorViewModel(
                 info.sha to text
             }
             result.fold(
-                onSuccess = { (sha, text) ->
+                onSuccess = { (sha, raw) ->
+                    crlf = raw.contains("\r\n")
+                    val text = normalizeNewlines(raw)
                     originalSha = sha
                     originalText = text
                     _form.update { it.copy(text = text) }
+                    buffer.reset(text)
                     _load.value = UiState.Success(Unit)
+                    findDraft()
                 },
                 onFailure = { _load.value = UiState.Error(it.toUserMessage()) },
             )
         }
     }
 
-    fun setPath(path: String) = _form.update { it.copy(path = path) }
-    fun setText(text: String) = _form.update { it.copy(text = text) }
+    fun setPath(path: String) {
+        _form.update { it.copy(path = path) }
+        scheduleDraft()
+    }
+
+    fun setText(text: String) {
+        _form.update { it.copy(text = text) }
+        buffer.reset(text)
+    }
+
+    /** The editor reports a change: keep the commit form's copy of the text in step, and schedule a draft. */
+    fun onEdit(value: TextFieldValue) {
+        if (buffer.onChange(value)) {
+            _form.update { it.copy(text = buffer.value.text) }
+            scheduleDraft()
+        }
+    }
+
+    fun undo() { if (buffer.undo()) afterHistoryMove() }
+    fun redo() { if (buffer.redo()) afterHistoryMove() }
+
+    private fun afterHistoryMove() {
+        _form.update { it.copy(text = buffer.value.text) }
+        scheduleDraft()
+    }
+
+    private fun scheduleDraft() {
+        draftJob?.cancel()
+        draftJob = viewModelScope.launch {
+            delay(800)
+            val f = _form.value
+            if (hasChanges) EditorDrafts.write(app, draftKey, f.path + "\u0000" + f.text) else EditorDrafts.delete(app, draftKey)
+        }
+    }
+
+    private suspend fun findDraft() {
+        val draft = EditorDrafts.read(app, draftKey) ?: return
+        val at = draft.indexOf('\u0000')
+        val text = if (at >= 0) draft.substring(at + 1) else draft
+        val path = if (at >= 0) draft.substring(0, at) else _form.value.path
+        if (text == _form.value.text && path == _form.value.path) EditorDrafts.delete(app, draftKey) else _pendingDraft.value = draft
+    }
+
+    fun restoreDraft() {
+        val draft = _pendingDraft.value ?: return
+        _pendingDraft.value = null
+        val at = draft.indexOf('\u0000')
+        val text = if (at >= 0) draft.substring(at + 1) else draft
+        val path = if (at >= 0) draft.substring(0, at) else _form.value.path
+        _form.update { it.copy(path = path, text = text) }
+        buffer.replace(text)
+    }
+
+    /** Throws the draft away (you chose Discard, or the commit went through). */
+    fun discardDraft() {
+        _pendingDraft.value = null
+        draftJob?.cancel()
+        viewModelScope.launch { EditorDrafts.delete(app, draftKey) }
+    }
     fun setCommit(commit: CommitForm) = _form.update { it.copy(commit = commit) }
     fun clearError() { _error.value = null }
 
@@ -172,7 +253,7 @@ class FileEditorViewModel(
                         else -> "Update $path"
                     }
                 )
-                val bytes = f.text.toByteArray(Charsets.UTF_8)
+                val bytes = (if (crlf) f.text.replace("\n", "\r\n") else f.text).toByteArray(Charsets.UTF_8)
                 when {
                     isNew -> gitHub.saveFile(owner, name, path, message, bytes, null, target)
                     path == originalPath -> gitHub.saveFile(owner, name, path, message, bytes, originalSha, target)
@@ -185,7 +266,11 @@ class FileEditorViewModel(
                 target
             }
             result.fold(
-                onSuccess = { target -> _events.tryEmit(EditorEvent.Saved(target, f.commit.newBranch && f.commit.openPr, path)) },
+                onSuccess = { target ->
+                    draftJob?.cancel()
+                    EditorDrafts.delete(app, draftKey)
+                    _events.tryEmit(EditorEvent.Saved(target, f.commit.newBranch && f.commit.openPr, path))
+                },
                 onFailure = { _error.value = it.toUserMessage() },
             )
             _saving.value = false

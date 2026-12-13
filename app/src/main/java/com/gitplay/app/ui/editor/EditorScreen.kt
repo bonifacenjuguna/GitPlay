@@ -506,14 +506,26 @@ private fun EditorBody(
     val lang = remember(fileName) { CodeLangs.of(fileName) }
     val colour = vm.tier == SizeTier.NORMAL
     Column(modifier) {
-        EditorSurface(vm, colors, lang, colour, fontSize, wrap, showNumbers, Modifier.weight(1f))
-        StatusStrip(vm, colors, lang)
+        EditorSurface(vm.value, vm::onChange, colors, lang, colour, fontSize, wrap, showNumbers, Modifier.weight(1f))
+        StatusStrip(
+            value = vm.value,
+            detailed = colour,
+            colors = colors,
+            lang = lang,
+            details = buildList {
+                add(if (vm.bom) "UTF-8 BOM" else "UTF-8")
+                add(vm.ending.label)
+                if (vm.saving) add("Saving…")
+            },
+        )
     }
 }
 
+/** The text area: colours, line numbers, wrapping and keeping the cursor in view. Used by the file editor and the repository editor. */
 @Composable
-private fun EditorSurface(
-    vm: EditorViewModel,
+internal fun EditorSurface(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
     colors: CodeColors,
     lang: CodeLang,
     colour: Boolean,
@@ -554,10 +566,10 @@ private fun EditorSurface(
         val vPadPx = with(density) { vPad.toPx() }
 
         // Keep the line you are typing on in view, also when the keyboard opens and the screen gets shorter.
-        LaunchedEffect(layout, vm.value.selection.end, viewportPx) {
+        LaunchedEffect(layout, value.selection.end, viewportPx) {
             val l = layout ?: return@LaunchedEffect
             if (!focused) return@LaunchedEffect
-            val at = vm.value.selection.end.coerceIn(0, l.layoutInput.text.length)
+            val at = value.selection.end.coerceIn(0, l.layoutInput.text.length)
             val rect = l.getCursorRect(at)
             val top = rect.top + vPadPx
             val bottom = rect.bottom + vPadPx
@@ -579,8 +591,8 @@ private fun EditorSurface(
             val box = if (wrap) Modifier.weight(1f) else Modifier.weight(1f).horizontalScroll(hScroll)
             Box(box) {
                 BasicTextField(
-                    value = vm.value,
-                    onValueChange = vm::onChange,
+                    value = value,
+                    onValueChange = onValueChange,
                     textStyle = style,
                     cursorBrush = SolidColor(colors.cursor),
                     visualTransformation = transformation,
@@ -621,18 +633,16 @@ private class EditorHighlight(private val lang: CodeLang, private val colors: Co
         TransformedText(highlightCode(text.text, lang, colors, limit), OffsetMapping.Identity)
 }
 
+/** The thin strip under the text: line and column, the language, and any [details] such as encoding and line endings. */
 @Composable
-private fun StatusStrip(vm: EditorViewModel, colors: CodeColors, lang: CodeLang) {
-    val value = vm.value
-    val position = remember(value.text, value.selection.end, vm.tier) {
-        if (vm.tier == SizeTier.NORMAL) lineAndColumn(value.text, value.selection.end) else null
+internal fun StatusStrip(value: TextFieldValue, detailed: Boolean, colors: CodeColors, lang: CodeLang, details: List<String> = emptyList()) {
+    val position = remember(value.text, value.selection.end, detailed) {
+        if (detailed) lineAndColumn(value.text, value.selection.end) else null
     }
     val parts = buildList {
         add(position?.let { "Ln ${it.first}, Col ${it.second}" } ?: "Large file")
         if (!lang.isPlain) add(lang.label)
-        add(if (vm.bom) "UTF-8 BOM" else "UTF-8")
-        add(vm.ending.label)
-        if (vm.saving) add("Saving…")
+        addAll(details)
     }
     Row(
         Modifier.fillMaxWidth().background(colors.chrome).padding(horizontal = 12.dp, vertical = 6.dp),

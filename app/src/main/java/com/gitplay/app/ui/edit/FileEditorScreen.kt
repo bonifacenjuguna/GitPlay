@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,7 +22,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -61,22 +65,36 @@ import com.gitplay.app.ui.components.LoadingState
 import com.gitplay.app.ui.components.MarkdownText
 import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.formatSize
-import com.gitplay.app.ui.code.CodeEditorField
+import com.gitplay.app.data.UserPrefs
+import com.gitplay.app.ui.code.CodeLangs
+import com.gitplay.app.ui.code.rememberCodeColors
+import com.gitplay.app.ui.editor.EditorSurface
+import com.gitplay.app.ui.editor.StatusStrip
 
-/** Create a new text file, or edit / rename an existing one, and commit it. */
+/**
+ * Create a new text file, or edit / rename an existing one, and commit it. The text area is the same editor used for files in
+ * Downloads (colours, line numbers, undo and redo, status strip), and unsaved work is kept as a private draft. The commit
+ * options (message, branch, pull request) open from the Commit button.
+ */
 @Composable
-fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions) {
+fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs) {
     val form by vm.form.collectAsStateWithLifecycle()
     val load by vm.load.collectAsStateWithLifecycle()
     val saving by vm.saving.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val branch by vm.branch.collectAsStateWithLifecycle()
+    val draft by vm.pendingDraft.collectAsStateWithLifecycle()
+    val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
+    val numbers by prefs.lineNumbers.collectAsStateWithLifecycle()
+    val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
     var confirmDiscard by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
+    var commitSheet by remember { mutableStateOf(false) }
 
     val dirty = vm.hasChanges
     val isMarkdown = form.path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "mdx")
     val leave = { if (dirty && !saving) confirmDiscard = true else actions.back() }
+    val ready = load is UiState.Success
 
     BackHandler(enabled = dirty && !saving) { confirmDiscard = true }
     LaunchedEffect(Unit) {
@@ -89,16 +107,23 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             BackTopBar(
                 title = if (vm.isNew) "New file" else form.path.substringAfterLast('/'),
                 subtitle = "${vm.owner}/${vm.name}" + (branch?.let { " · $it" } ?: ""),
                 onBack = leave,
                 actions = {
+                    IconButton(onClick = vm::undo, enabled = ready && vm.buffer.canUndo && !preview, modifier = Modifier.size(42.dp)) {
+                        Icon(painterResource(Ic.Undo), "Undo", Modifier.size(22.dp))
+                    }
+                    IconButton(onClick = vm::redo, enabled = ready && vm.buffer.canRedo && !preview, modifier = Modifier.size(42.dp)) {
+                        Icon(painterResource(Ic.Redo), "Redo", Modifier.size(22.dp))
+                    }
                     if (isMarkdown) {
                         TextButton(onClick = { preview = !preview }) { Text(if (preview) "Edit" else "Preview") }
                     }
-                    TextButton(onClick = vm::save, enabled = !saving && load is UiState.Success) { Text("Commit") }
+                    TextButton(onClick = { commitSheet = true }, enabled = !saving && ready) { Text("Commit") }
                 },
             )
         },
@@ -106,31 +131,37 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions) {
         when (val state = load) {
             UiState.Loading -> LoadingState(Modifier.padding(padding))
             is UiState.Error -> ErrorState(state.message, vm::loadOriginal, Modifier.padding(padding))
-            is UiState.Success -> Column(
-                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(horizontal = ScreenPadding).imePadding().navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            is UiState.Success -> Column(Modifier.padding(padding).fillMaxSize().navigationBarsPadding().imePadding()) {
                 OutlinedTextField(
                     value = form.path,
                     onValueChange = vm::setPath,
                     label = { Text(if (vm.isNew) "File path" else "File path (change it to rename or move)") },
                     placeholder = { Text("docs/notes.md") },
-                    supportingText = { Text("Use / to put the file in a folder. Missing folders are created.") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 6.dp),
                 )
                 if (preview && isMarkdown) {
-                    MarkdownText(form.text, Modifier.fillMaxWidth().heightIn(min = 240.dp))
-                } else {
-                    CodeEditorField(
-                        value = form.text,
-                        onValueChange = vm::setText,
-                        fileName = form.path,
-                        minLines = 16,
-                        modifier = Modifier.fillMaxWidth(),
+                    MarkdownText(
+                        form.text,
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 8.dp),
                     )
+                } else {
+                    val colors = rememberCodeColors()
+                    val lang = remember(form.path) { CodeLangs.of(form.path) }
+                    val colour = form.text.length <= 2_000_000
+                    EditorSurface(vm.buffer.value, vm::onEdit, colors, lang, colour, fontSize, wrap, numbers, Modifier.weight(1f))
+                    StatusStrip(vm.buffer.value, colour, colors, lang, details = listOf("UTF-8"))
                 }
+            }
+        }
+    }
+
+    if (commitSheet) {
+        ModalBottomSheet(onDismissRequest = { commitSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).imePadding().navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 CommitOptions(
                     form = form.commit,
                     onChange = vm::setCommit,
@@ -150,7 +181,20 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions) {
         }
     }
 
+    if (draft != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Restore your unsaved text?") },
+            text = { Text("GitPlay kept a draft of this file that was never committed, perhaps because the app closed while you were typing.") },
+            confirmButton = { TextButton(onClick = vm::restoreDraft) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = vm::discardDraft) { Text("Discard draft") } },
+        )
+    }
+
     if (confirmDiscard) {
-        DiscardDialog(onDiscard = { confirmDiscard = false; actions.back() }, onStay = { confirmDiscard = false })
+        DiscardDialog(
+            onDiscard = { confirmDiscard = false; vm.discardDraft(); actions.back() },
+            onStay = { confirmDiscard = false },
+        )
     }
 }

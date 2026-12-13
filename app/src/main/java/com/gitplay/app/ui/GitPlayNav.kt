@@ -515,10 +515,11 @@ fun GitPlayRoot(container: AppContainer) {
             val path = decodePathArg(entry.arguments?.getString("path").orEmpty())
             val ref = decodePathArg(entry.arguments?.getString("ref").orEmpty()).ifEmpty { null }
             val dir = decodePathArg(entry.arguments?.getString("dir").orEmpty())
+            val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
             val vm: FileEditorViewModel = viewModel(
-                factory = viewModelFactory { initializer { FileEditorViewModel(container.gitHub, owner, name, path, ref, dir) } }
+                factory = viewModelFactory { initializer { FileEditorViewModel(container.gitHub, owner, name, path, ref, dir, appContext) } }
             )
-            FileEditorScreen(vm = vm, actions = actions)
+            FileEditorScreen(vm = vm, actions = actions, prefs = container.prefs)
         }
 
         page(
