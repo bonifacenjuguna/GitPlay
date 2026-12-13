@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,6 +56,14 @@ import com.gitplay.app.ui.components.MessageState
 import com.gitplay.app.ui.components.Mono
 import com.gitplay.app.ui.components.formatSize
 import com.gitplay.app.ui.components.ScreenPadding
+import com.gitplay.app.ui.editor.Decoded
+import com.gitplay.app.ui.editor.LARGE_LIMIT
+import com.gitplay.app.ui.editor.LineEnding
+import com.gitplay.app.ui.editor.decodeText
+import com.gitplay.app.ui.editor.encodeText
+import com.gitplay.app.ui.editor.isKnownBinary
+import com.gitplay.app.ui.editor.isKnownText
+import com.gitplay.app.ui.editor.isTextCandidate
 import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -206,6 +215,211 @@ object Downloads {
     fun confirmDelete(c: Context): Boolean = prefs(c).getBoolean("confirm_delete", true)
 
     fun setConfirmDelete(c: Context, on: Boolean) = prefs(c).edit().putBoolean("confirm_delete", on).apply()
+
+    // ---------- Editing files in place ----------
+
+    /** A file read for the editor. [text] always uses "\n"; [ending] and [bom] are how to write it back exactly as it was. */
+    class TextRead(
+        val text: String,
+        val ending: LineEnding,
+        val mixed: Boolean,
+        val bom: Boolean,
+        val bytes: Long,
+        val modified: Long,
+    )
+
+    sealed interface ReadOutcome {
+        class Ok(val file: TextRead) : ReadOutcome
+
+        /** [tooBig]: the file is over the editor's limit, so the only way to open it is another app. */
+        class Failed(val reason: String, val tooBig: Boolean = false) : ReadOutcome
+    }
+
+    sealed interface WriteOutcome {
+        class Saved(val download: Download, val bytes: Long, val modified: Long) : WriteOutcome
+
+        /** [canCopy]: saving the text to a new file may still work (the original can't be changed). */
+        class Failed(val reason: String, val canCopy: Boolean = true) : WriteOutcome
+    }
+
+    sealed interface RenameOutcome {
+        class Renamed(val download: Download) : RenameOutcome
+        class Failed(val reason: String) : RenameOutcome
+    }
+
+    /** Whether tapping a text file opens GitPlay's editor. On by default; off sends every file to other apps as before. */
+    fun openTextInEditor(c: Context): Boolean = prefs(c).getBoolean("open_in_editor", true)
+
+    fun setOpenTextInEditor(c: Context, on: Boolean) = prefs(c).edit().putBoolean("open_in_editor", on).apply()
+
+    private fun isFile(uri: Uri) = uri.scheme == "file"
+
+    private fun openIn(c: Context, uri: Uri): java.io.InputStream =
+        if (isFile(uri)) File(uri.path.orEmpty()).inputStream()
+        else checkNotNull(c.contentResolver.openInputStream(uri)) { "Android couldn’t open the file." }
+
+    /** Write mode "wt" cuts the file to zero first, so a shorter text never leaves old bytes at the end. */
+    private fun openOut(c: Context, uri: Uri): OutputStream =
+        if (isFile(uri)) File(uri.path.orEmpty()).outputStream()
+        else checkNotNull(c.contentResolver.openOutputStream(uri, "wt")) { "Android couldn’t open the file for writing." }
+
+    /** The file's size and last-modified time (milliseconds) as the system reports them, or -1 where it can't say. */
+    fun stamp(c: Context, d: Download): Pair<Long, Long> {
+        val uri = Uri.parse(d.uri)
+        if (isFile(uri)) return File(uri.path.orEmpty()).let { it.length() to it.lastModified() }
+        var size = -1L
+        var modified = -1L
+        runCatching {
+            c.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED), null, null, null)?.use { cur ->
+                if (cur.moveToFirst()) {
+                    if (!cur.isNull(0)) size = cur.getLong(0)
+                    if (!cur.isNull(1)) modified = cur.getLong(1) * 1000
+                }
+            }
+        }
+        return size to modified
+    }
+
+    fun displayName(c: Context, uri: Uri): String? = runCatching {
+        c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
+
+    /** Should tapping [d] open the editor? Settings on, not a known binary, not over the size limit, and text by name or by its first 8 KB. */
+    suspend fun opensInEditor(c: Context, d: Download): Boolean = withContext(Dispatchers.IO) {
+        if (!openTextInEditor(c) || d.bytes > LARGE_LIMIT) return@withContext false
+        if (isKnownText(d.name)) return@withContext true
+        if (isKnownBinary(d.name)) return@withContext false
+        val head = runCatching {
+            openIn(c, Uri.parse(d.uri)).use { input ->
+                val buffer = ByteArray(8 * 1024)
+                var filled = 0
+                while (filled < buffer.size) {
+                    val n = input.read(buffer, filled, buffer.size - filled)
+                    if (n < 0) break
+                    filled += n
+                }
+                buffer.copyOf(filled)
+            }
+        }.getOrNull()
+        isTextCandidate(d.name, head)
+    }
+
+    /** Reads a file for the editor, off the main thread. Never guesses an encoding: anything that isn't UTF-8 text is refused with a reason. */
+    suspend fun readText(c: Context, d: Download): ReadOutcome = withContext(Dispatchers.IO) {
+        try {
+            val out = java.io.ByteArrayOutputStream()
+            var total = 0L
+            openIn(c, Uri.parse(d.uri)).use { input ->
+                val chunk = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    total += n
+                    if (total > LARGE_LIMIT) return@withContext ReadOutcome.Failed("This file is over 10 MB, which is too big to edit here.", tooBig = true)
+                    out.write(chunk, 0, n)
+                }
+            }
+            when (val decoded = decodeText(out.toByteArray())) {
+                is Decoded.Unreadable -> ReadOutcome.Failed(decoded.reason)
+                is Decoded.Text -> {
+                    val (_, modified) = stamp(c, d)
+                    ReadOutcome.Ok(TextRead(decoded.text, decoded.ending, decoded.mixed, decoded.bom, total, modified))
+                }
+            }
+        } catch (e: java.io.FileNotFoundException) {
+            ReadOutcome.Failed("This file is gone from your phone.")
+        } catch (e: SecurityException) {
+            ReadOutcome.Failed("Android won’t let GitPlay read this file.")
+        } catch (e: OutOfMemoryError) {
+            ReadOutcome.Failed("This file is too big for the memory available.", tooBig = true)
+        } catch (e: Exception) {
+            ReadOutcome.Failed(e.message ?: "Couldn’t read the file.")
+        }
+    }
+
+    /**
+     * Saves the editor text back into the same file, with its own line endings and byte order mark. On failure nothing is
+     * thrown: the caller keeps the text on screen and says why. Updates the size shown in the Downloads list.
+     */
+    suspend fun writeText(c: Context, d: Download, text: String, ending: LineEnding, bom: Boolean): WriteOutcome = withContext(Dispatchers.IO) {
+        try {
+            val data = encodeText(text, ending, bom)
+            openOut(c, Uri.parse(d.uri)).use { it.write(data) }
+            val (size, modified) = stamp(c, d)
+            val now = d.copy(bytes = if (size >= 0) size else data.size.toLong())
+            save(c, list(c).map { if (it.uri == d.uri) now else it })
+            WriteOutcome.Saved(now, now.bytes, modified)
+        } catch (e: SecurityException) {
+            WriteOutcome.Failed("Android won’t let GitPlay change this file. It was probably saved by an earlier install of the app.")
+        } catch (e: java.io.FileNotFoundException) {
+            WriteOutcome.Failed(if (exists(c, d)) "Android couldn’t open the file for writing." else "This file is gone from your phone.")
+        } catch (e: java.io.IOException) {
+            val full = e.message?.contains("ENOSPC") == true || e.message?.contains("No space", ignoreCase = true) == true
+            WriteOutcome.Failed(if (full) "Your phone is out of storage space." else e.message ?: "Couldn’t write the file.")
+        } catch (e: Exception) {
+            WriteOutcome.Failed(e.message ?: "Couldn’t write the file.")
+        }
+    }
+
+    /** Creates a text file in Downloads/GitPlay and adds it to the list. Returns the entry, with the name Android really gave it. */
+    suspend fun createText(c: Context, name: String, text: String = "", ending: LineEnding = LineEnding.LF, bom: Boolean = false): Download? = withContext(Dispatchers.IO) {
+        runCatching {
+            val data = encodeText(text, ending, bom)
+            val mime = mimeFor(name)
+            val (uri, size) = write(c, name, mime) { out -> out.write(data); data.size.toLong() }
+            val entry = Download(displayName(c, uri) ?: name, uri.toString(), size, System.currentTimeMillis(), mime)
+            val hadNew = _unseen.value > 0
+            save(c, listOf(entry) + list(c))
+            // The editor made this file, so it isn't a "new download" for the menu number (unless real ones are already waiting).
+            if (!hadNew) markSeen(c)
+            entry
+        }.getOrNull()
+    }
+
+    /** Renames a file in place and rewrites its entry in the list. */
+    suspend fun rename(c: Context, d: Download, newName: String): RenameOutcome = withContext(Dispatchers.IO) {
+        val name = newName.trim()
+        if (list(c).any { it.uri != d.uri && it.name.equals(name, ignoreCase = true) }) {
+            return@withContext RenameOutcome.Failed("A file with that name already exists.")
+        }
+        try {
+            val uri = Uri.parse(d.uri)
+            val renamed: Download
+            if (isFile(uri)) {
+                val from = File(uri.path.orEmpty())
+                val to = File(from.parentFile, name)
+                if (to.exists()) return@withContext RenameOutcome.Failed("A file with that name already exists.")
+                if (!from.renameTo(to)) return@withContext RenameOutcome.Failed("Couldn’t rename the file.")
+                var scanned: Uri? = null
+                val done = java.util.concurrent.CountDownLatch(1)
+                MediaScannerConnection.scanFile(c, arrayOf(to.path), arrayOf(d.mime)) { _, u -> scanned = u; done.countDown() }
+                done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                renamed = d.copy(name = name, uri = (scanned ?: Uri.fromFile(to)).toString())
+            } else {
+                val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }
+                if (c.contentResolver.update(uri, values, null, null) <= 0) return@withContext RenameOutcome.Failed("Couldn’t rename the file.")
+                renamed = d.copy(name = displayName(c, uri) ?: name)
+            }
+            save(c, list(c).map { if (it.uri == d.uri) renamed else it })
+            RenameOutcome.Renamed(renamed)
+        } catch (e: SecurityException) {
+            RenameOutcome.Failed("Android won’t let GitPlay rename this file. It was probably saved by an earlier install of the app.")
+        } catch (e: Exception) {
+            RenameOutcome.Failed(e.message ?: "Couldn’t rename the file.")
+        }
+    }
+
+    /** Hands the file to another app (the system picks, or asks). Falls back to the system Downloads app when nothing can open it. */
+    fun openElsewhere(c: Context, d: Download) {
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(d.uri), d.mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { c.startActivity(intent) }.onFailure {
+            runCatching { c.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
+    /** Finds the list entry for a file by its Uri; null when it isn't (or is no longer) in the list. */
+    fun find(c: Context, uri: String): Download? = list(c).firstOrNull { it.uri == uri }
 
     // ---------- Starting a download ----------
 

@@ -1,0 +1,414 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.gitplay.app.ui.editor
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gitplay.app.data.UserPrefs
+import com.gitplay.app.ui.code.CODE_CHAR_WIDTH_EM
+import com.gitplay.app.ui.code.CodeColors
+import com.gitplay.app.ui.code.CodeLang
+import com.gitplay.app.ui.code.CodeLangs
+import com.gitplay.app.ui.code.codeTextStyle
+import com.gitplay.app.ui.code.highlightCode
+import com.gitplay.app.ui.code.rememberCodeColors
+import com.gitplay.app.ui.components.BackTopBar
+import com.gitplay.app.ui.components.Ic
+import com.gitplay.app.ui.components.LoadingState
+import com.gitplay.app.ui.components.MessageState
+import com.gitplay.app.ui.components.formatSize
+import com.gitplay.app.ui.downloads.Download
+import com.gitplay.app.ui.downloads.Downloads
+
+/** Above this many characters the editor stops colouring, so typing stays smooth. */
+private const val COLOUR_LIMIT = 80_000
+
+/** Full-screen editor for one file saved by GitPlay. */
+@Composable
+fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
+    val numbers by prefs.lineNumbers.collectAsStateWithLifecycle()
+    val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
+    var menu by remember { mutableStateOf(false) }
+    var askLeave by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+
+    val entry = vm.download
+    val name = entry?.name.orEmpty()
+    val leave = { if (vm.dirty) askLeave = true else onBack() }
+    BackHandler(enabled = vm.dirty) { askLeave = true }
+
+    LaunchedEffect(vm.notice) {
+        val n = vm.notice ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            n.text,
+            actionLabel = if (n.offerCopy) "Save a copy" else null,
+            duration = if (n.offerCopy) SnackbarDuration.Indefinite else SnackbarDuration.Short,
+        )
+        vm.noticeShown(n)
+        if (result == SnackbarResult.ActionPerformed) vm.saveCopy()
+    }
+
+    if (askLeave) {
+        AlertDialog(
+            onDismissRequest = { askLeave = false },
+            title = { Text("Save your changes?") },
+            text = { Text("“$name” has changes that aren’t saved.") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { askLeave = false; onBack() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { askLeave = false; vm.save { onBack() } }) { Text("Save") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showInfo && entry != null) {
+        val text = vm.value.text
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text("File info") },
+            text = {
+                Column {
+                    InfoLine("Name", entry.name)
+                    InfoLine("Size", formatSize(vm.fileBytes))
+                    InfoLine("Lines", lineCountOf(text).toString())
+                    InfoLine("Line endings", vm.ending.label)
+                    InfoLine("Encoding", if (vm.bom) "UTF-8 with byte order mark" else "UTF-8")
+                    InfoLine("Folder", "Downloads/GitPlay")
+                }
+            },
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Close") } },
+        )
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) },
+        topBar = {
+            BackTopBar(
+                title = if (vm.dirty) "$name  •" else name.ifEmpty { "Editor" },
+                onBack = leave,
+                actions = {
+                    val ready = vm.phase == EditorPhase.READY
+                    IconButton(onClick = vm::undo, enabled = ready && vm.canUndo) { Icon(painterResource(Ic.Undo), "Undo", Modifier.size(22.dp)) }
+                    IconButton(onClick = vm::redo, enabled = ready && vm.canRedo) { Icon(painterResource(Ic.Redo), "Redo", Modifier.size(22.dp)) }
+                    IconButton(onClick = { vm.save() }, enabled = ready && vm.dirty && !vm.saving) {
+                        Icon(painterResource(Ic.Save), "Save", Modifier.size(22.dp))
+                    }
+                    Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (ready) {
+                            DropdownMenuItem(
+                                text = { Text("Save") },
+                                leadingIcon = { Icon(painterResource(Ic.Save), null, Modifier.size(20.dp)) },
+                                enabled = vm.dirty && !vm.saving,
+                                onClick = { menu = false; vm.save() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Wrap long lines") },
+                                leadingIcon = { Icon(painterResource(Ic.Wrap), null, Modifier.size(20.dp)) },
+                                trailingIcon = { if (wrap) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                                onClick = { menu = false; prefs.setWrapLines(!wrap) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Line numbers") },
+                                leadingIcon = { Icon(painterResource(Ic.Code), null, Modifier.size(20.dp)) },
+                                trailingIcon = { if (numbers) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                                onClick = { menu = false; prefs.setLineNumbers(!numbers) },
+                            )
+                        }
+                        if (entry != null) {
+                            DropdownMenuItem(
+                                text = { Text("Open with other apps") },
+                                leadingIcon = { Icon(painterResource(Ic.OpenNew), null, Modifier.size(20.dp)) },
+                                onClick = { menu = false; Downloads.openElsewhere(context, entry) },
+                            )
+                        }
+                        if (ready && entry != null) {
+                            DropdownMenuItem(
+                                text = { Text("Share") },
+                                leadingIcon = { Icon(painterResource(Ic.Share), null, Modifier.size(20.dp)) },
+                                onClick = { menu = false; share(context, vm, entry) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("File info") },
+                                leadingIcon = { Icon(painterResource(Ic.File), null, Modifier.size(20.dp)) },
+                                onClick = { menu = false; showInfo = true },
+                            )
+                        }
+                        DropdownMenuItem(text = { Text("Close") }, onClick = { menu = false; leave() })
+                    }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        when (vm.phase) {
+            EditorPhase.LOADING -> LoadingState(Modifier.padding(padding))
+            EditorPhase.FAILED -> MessageState(
+                icon = painterResource(Ic.File),
+                title = if (vm.tooBig) "Too big to edit here" else "Can’t edit this file here",
+                message = vm.failure.orEmpty(),
+                modifier = Modifier.padding(padding),
+                actionLabel = "Open with other apps",
+                onAction = { entry?.let { Downloads.openElsewhere(context, it) } },
+            )
+            EditorPhase.READY -> EditorBody(
+                vm = vm,
+                fileName = name,
+                fontSize = fontSize,
+                wrap = wrap,
+                showNumbers = numbers,
+                modifier = Modifier.padding(padding).fillMaxSize().navigationBarsPadding().imePadding(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(112.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Shares the file. With unsaved changes a small text is shared as it is on screen; a big one has to be saved first. */
+private fun share(context: Context, vm: EditorViewModel, entry: Download) {
+    val send = if (vm.dirty) {
+        val text = vm.value.text
+        if (text.length > 100_000) return
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    } else {
+        Intent(Intent.ACTION_SEND).setType(entry.mime).putExtra(Intent.EXTRA_STREAM, Uri.parse(entry.uri))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { context.startActivity(Intent.createChooser(send, entry.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+@Composable
+private fun EditorBody(
+    vm: EditorViewModel,
+    fileName: String,
+    fontSize: Float,
+    wrap: Boolean,
+    showNumbers: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = rememberCodeColors()
+    val lang = remember(fileName) { CodeLangs.of(fileName) }
+    val colour = vm.tier == SizeTier.NORMAL
+    Column(modifier) {
+        EditorSurface(vm, colors, lang, colour, fontSize, wrap, showNumbers, Modifier.weight(1f))
+        StatusStrip(vm, colors, lang)
+    }
+}
+
+@Composable
+private fun EditorSurface(
+    vm: EditorViewModel,
+    colors: CodeColors,
+    lang: CodeLang,
+    colour: Boolean,
+    fontSize: Float,
+    wrap: Boolean,
+    showNumbers: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val style = remember(fontSize, colors) { codeTextStyle(fontSize, colors.text) }
+    val gutterStyle = remember(fontSize, colors) { codeTextStyle(fontSize, colors.lineNumber).copy(textAlign = TextAlign.End) }
+    val transformation = remember(lang, colors, colour) { EditorHighlight(lang, colors, if (colour) COLOUR_LIMIT else 0) }
+    val vScroll = rememberScrollState()
+    val hScroll = rememberScrollState()
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    val vPad = 12.dp
+
+    // A number for each line that starts after a real line break; wrapped continuations get none, so numbers stay true.
+    val gutter = remember(layout) { gutterOf(layout) }
+    val charWidth = with(density) { (fontSize * CODE_CHAR_WIDTH_EM).sp.toDp() }
+    val gutterWidth = if (showNumbers) charWidth * gutter.second.toString().length.coerceAtLeast(2) + 24.dp else 0.dp
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .background(colors.bg)
+            .drawBehind {
+                if (showNumbers) {
+                    val w = gutterWidth.toPx()
+                    drawRect(colors.gutter, size = Size(w, size.height))
+                    drawLine(colors.border, Offset(w - 0.5f, 0f), Offset(w - 0.5f, size.height), 1.dp.toPx())
+                }
+            },
+    ) {
+        val viewport = maxHeight
+        val viewportPx = with(density) { maxHeight.toPx() }
+        val vPadPx = with(density) { vPad.toPx() }
+
+        // Keep the line you are typing on in view, also when the keyboard opens and the screen gets shorter.
+        LaunchedEffect(layout, vm.value.selection.end, viewportPx) {
+            val l = layout ?: return@LaunchedEffect
+            if (!focused) return@LaunchedEffect
+            val at = vm.value.selection.end.coerceIn(0, l.layoutInput.text.length)
+            val rect = l.getCursorRect(at)
+            val top = rect.top + vPadPx
+            val bottom = rect.bottom + vPadPx
+            val shown = vScroll.value
+            if (top < shown) vScroll.scrollTo(top.toInt().coerceAtLeast(0))
+            else if (bottom > shown + viewportPx) vScroll.scrollTo((bottom - viewportPx).toInt())
+        }
+
+        Row(Modifier.fillMaxSize().verticalScroll(vScroll)) {
+            if (showNumbers) {
+                Text(
+                    gutter.first,
+                    style = gutterStyle,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.width(gutterWidth).padding(end = 10.dp, top = vPad, bottom = vPad),
+                )
+            }
+            val box = if (wrap) Modifier.weight(1f) else Modifier.weight(1f).horizontalScroll(hScroll)
+            Box(box) {
+                BasicTextField(
+                    value = vm.value,
+                    onValueChange = vm::onChange,
+                    textStyle = style,
+                    cursorBrush = SolidColor(colors.cursor),
+                    visualTransformation = transformation,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                    onTextLayout = { layout = it },
+                    modifier = (if (wrap) Modifier.fillMaxWidth() else Modifier.widthIn(min = 200.dp))
+                        .heightIn(min = viewport)
+                        .onFocusChanged { focused = it.isFocused },
+                    decorationBox = { inner ->
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = vPad)) { inner() }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Line numbers as one text block, and how many real lines there are. */
+private fun gutterOf(layout: TextLayoutResult?): Pair<String, Int> {
+    if (layout == null) return "1" to 1
+    val text = layout.layoutInput.text.text
+    val out = StringBuilder()
+    var number = 0
+    for (i in 0 until layout.lineCount) {
+        if (i > 0) out.append('\n')
+        val start = layout.getLineStart(i)
+        if (start == 0 || text.getOrNull(start - 1) == '\n') {
+            number++
+            out.append(number)
+        }
+    }
+    return out.toString() to maxOf(number, 1)
+}
+
+/** Colours the text as you type. Same length as the input and nothing added, so every cursor offset maps to itself. */
+private class EditorHighlight(private val lang: CodeLang, private val colors: CodeColors, private val limit: Int) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText =
+        TransformedText(highlightCode(text.text, lang, colors, limit), OffsetMapping.Identity)
+}
+
+@Composable
+private fun StatusStrip(vm: EditorViewModel, colors: CodeColors, lang: CodeLang) {
+    val value = vm.value
+    val position = remember(value.text, value.selection.end, vm.tier) {
+        if (vm.tier == SizeTier.NORMAL) lineAndColumn(value.text, value.selection.end) else null
+    }
+    val parts = buildList {
+        add(position?.let { "Ln ${it.first}, Col ${it.second}" } ?: "Large file")
+        if (!lang.isPlain) add(lang.label)
+        add(if (vm.bom) "UTF-8 BOM" else "UTF-8")
+        add(vm.ending.label)
+        if (vm.saving) add("Saving…")
+    }
+    Row(
+        Modifier.fillMaxWidth().background(colors.chrome).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            parts.joinToString("   ·   "),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

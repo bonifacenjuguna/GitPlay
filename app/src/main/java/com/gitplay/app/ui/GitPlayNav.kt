@@ -85,6 +85,7 @@ private const val STATS = "statistics"
 private const val ABOUT = "about"
 private const val FEEDBACK = "feedback"
 private const val DOWNLOADS = "downloads"
+private const val TEXT_EDITOR = "text-editor?uri={uri}"
 private const val THREAD = "thread/{owner}/{name}/{number}"
 private const val COMMIT = "commit/{owner}/{name}/{sha}"
 private const val RUN = "run/{owner}/{name}/{runId}"
@@ -125,6 +126,8 @@ class Actions(
     val about: () -> Unit,
     val feedback: () -> Unit,
     val downloads: () -> Unit,
+    /** Opens a file saved in Downloads/GitPlay in the in-app editor. [uri] is the file's Uri as a string. */
+    val textEditor: (uri: String) -> Unit,
     val run: (owner: String, name: String, runId: Long) -> Unit,
     val notifications: () -> Unit,
     val inbox: () -> Unit,
@@ -189,6 +192,7 @@ private fun actionsFor(nav: NavHostController): Actions {
     about = { go(ABOUT) },
     feedback = { go(FEEDBACK) },
     downloads = { go(DOWNLOADS) },
+    textEditor = { uri -> go("text-editor?uri=${encodePathArg(uri)}") },
     run = { o, n, id -> go("run/${e(o)}/${e(n)}/$id") },
     notifications = { go(NOTIFICATIONS) },
     inbox = { go(INBOX) },
@@ -397,7 +401,17 @@ fun GitPlayRoot(container: AppContainer) {
         }
 
         page(DOWNLOADS) {
-            com.gitplay.app.ui.downloads.DownloadsScreen(onBack = actions.back)
+            com.gitplay.app.ui.downloads.DownloadsScreen(onBack = actions.back, onEdit = actions.textEditor)
+        }
+
+        page(TEXT_EDITOR, arguments = listOf(navArgument("uri") { type = NavType.StringType; defaultValue = "" })) { entry ->
+            val uri = decodePathArg(entry.arguments?.getString("uri").orEmpty())
+            val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            val vm: com.gitplay.app.ui.editor.EditorViewModel = viewModel(
+                key = "text-editor:$uri",
+                factory = viewModelFactory { initializer { com.gitplay.app.ui.editor.EditorViewModel(appContext, uri) } },
+            )
+            com.gitplay.app.ui.editor.EditorScreen(vm = vm, prefs = container.prefs, onBack = actions.back)
         }
 
         page(SETTINGS) {

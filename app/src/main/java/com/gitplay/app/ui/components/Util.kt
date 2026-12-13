@@ -22,6 +22,9 @@ import java.util.Locale
 /** Drawable ids for the icons that aren't in material-icons-core. */
 object Ic {
     val Copy = R.drawable.ic_copy
+    val Undo = R.drawable.ic_undo
+    val Redo = R.drawable.ic_redo
+    val Save = R.drawable.ic_save
     val OpenNew = R.drawable.ic_open_new
     val History = R.drawable.ic_history
     val Explore = R.drawable.ic_explore

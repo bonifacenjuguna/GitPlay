@@ -96,7 +96,7 @@ import kotlinx.coroutines.withContext
 private class DeleteAsk(val files: List<Download>, val title: String? = null)
 
 @Composable
-fun DownloadsScreen(onBack: () -> Unit) {
+fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -107,6 +107,7 @@ fun DownloadsScreen(onBack: () -> Unit) {
     var missing by remember { mutableStateOf(emptySet<String>()) }
     var sort by remember { mutableStateOf(Downloads.sort(context)) }
     var askFirst by remember { mutableStateOf(Downloads.confirmDelete(context)) }
+    var inEditor by remember { mutableStateOf(Downloads.openTextInEditor(context)) }
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf(DownloadKind.ALL) }
     var menu by remember { mutableStateOf(false) }
@@ -150,11 +151,18 @@ fun DownloadsScreen(onBack: () -> Unit) {
             say("That file is gone from your phone", "Remove") { Downloads.forget(context, listOf(d)); reload() }
             return
         }
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(d.uri), d.mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        runCatching { context.startActivity(intent) }.onFailure {
-            runCatching { context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        // Text opens in GitPlay's own editor; everything else (and everything, if the setting is off) goes to other apps.
+        scope.launch {
+            if (Downloads.opensInEditor(context, d)) onEdit(d.uri) else Downloads.openElsewhere(context, d)
         }
+    }
+
+    fun openElsewhere(d: Download) {
+        if (d.uri in missing) {
+            say("That file is gone from your phone", "Remove") { Downloads.forget(context, listOf(d)); reload() }
+            return
+        }
+        Downloads.openElsewhere(context, d)
     }
 
     fun share(list: List<Download>) {
@@ -231,6 +239,8 @@ fun DownloadsScreen(onBack: () -> Unit) {
             onSort = { sort = it; Downloads.setSort(context, it) },
             askFirst = askFirst,
             onAskFirst = { askFirst = it; Downloads.setConfirmDelete(context, it) },
+            openInEditor = inEditor,
+            onOpenInEditor = { inEditor = it; Downloads.setOpenTextInEditor(context, it) },
             items = items,
             missingCount = missing.size,
             onDeleteOlder = { old, days -> settings = false; askDelete(old, "Delete files older than $days days?") },
@@ -362,6 +372,7 @@ fun DownloadsScreen(onBack: () -> Unit) {
                             onClick = { if (selection.active) selection.toggle(d.uri) else open(d) },
                             onLongClick = { if (selection.active) selection.toggle(d.uri) else selection.start(d.uri) },
                             onOpen = { open(d) },
+                            onOpenElsewhere = { openElsewhere(d) },
                             onShare = { share(listOf(d)) },
                             onRemove = { forgetWithUndo(listOf(d)) },
                             onDelete = { askDelete(listOf(d)) },
@@ -452,6 +463,7 @@ private fun DownloadRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onOpen: () -> Unit,
+    onOpenElsewhere: () -> Unit,
     onShare: () -> Unit,
     onRemove: () -> Unit,
     onDelete: () -> Unit,
@@ -496,6 +508,11 @@ private fun DownloadRow(
                                 onClick = { onMenu(false); onOpen() },
                             )
                             DropdownMenuItem(
+                                text = { Text("Open with other apps") },
+                                leadingIcon = { Icon(painterResource(Ic.OpenNew), null, Modifier.size(20.dp)) },
+                                onClick = { onMenu(false); onOpenElsewhere() },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Share") },
                                 leadingIcon = { Icon(painterResource(Ic.Share), null, Modifier.size(20.dp)) },
                                 onClick = { onMenu(false); onShare() },
@@ -531,6 +548,8 @@ private fun DownloadsSettings(
     onSort: (DownloadSort) -> Unit,
     askFirst: Boolean,
     onAskFirst: (Boolean) -> Unit,
+    openInEditor: Boolean,
+    onOpenInEditor: (Boolean) -> Unit,
     items: List<Download>,
     missingCount: Int,
     onDeleteOlder: (List<Download>, Int) -> Unit,
@@ -559,6 +578,16 @@ private fun DownloadsSettings(
                             }
                         }
                     }
+                }
+            }
+            SettingsGroup(title = "Opening") {
+                row {
+                    SwitchSetting(
+                        "Open text files in GitPlay editor",
+                        if (openInEditor) "On · tap a text file to edit it here" else "Off · every file opens in another app",
+                        openInEditor,
+                        onChange = onOpenInEditor,
+                    )
                 }
             }
             SettingsGroup(title = "Deleting") {

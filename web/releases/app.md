@@ -5,6 +5,11 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.2.0-beta.2 — 2026-12-13
+- In-app editor, first part: tap a text file in Downloads (notes, code, JSON, Markdown, config, logs, and any file that turns out to be plain text) and it opens in a full-screen editor inside GitPlay instead of another app. It colours the code, shows line numbers that stay true when long lines wrap, and follows your wrap, line-number and font-size settings from Settings. Save writes back to the same file in Downloads/GitPlay and keeps its line endings (LF or CRLF) and byte order mark exactly as they were, so a file you save is not silently rewritten. Undo and Redo are built in (fast typing is one step, a new line starts a new one), and a dot beside the file name shows unsaved changes. Leaving with unsaved changes asks Save, Discard or Cancel, and if a save fails (storage full, or a file from an earlier install that Android won't let GitPlay change) your text stays on screen with a Save a copy button. A strip under the text shows line and column, language, encoding and line endings. The ⋮ menu has Save, Wrap long lines, Line numbers, Open with other apps, Share, File info and Close.
+- Safe by design: files that aren't UTF-8 text (Latin-1, UTF-16, anything with binary data) are never opened for editing, because guessing could damage them; they offer Open with other apps instead. Files over 2 MB open with colours off, and files over 10 MB open in other apps. No new permission is needed.
+- Downloads: every file's ⋮ menu has Open with other apps, which keeps the old behaviour. Download settings has Open text files in GitPlay editor (on by default); turn it off and every file opens in another app as before. Apps, ZIPs, images and other binary files always open in another app.
+
 ## v1.2.0-beta.1 — 2026-12-13
 - Downloads shows what is new: the Downloads item in the menu has a number for files saved since you last opened it, and it clears when you open Downloads. Files from before this version don't count. A download that can't reach GitHub now says to check your internet connection instead of showing a technical error.
 - Inside a folder, the ⋮ menu no longer repeats Bookmark and Download ZIP. They are about the whole repository and stay on the repository's own menu.
