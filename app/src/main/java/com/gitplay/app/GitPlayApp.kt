@@ -8,6 +8,7 @@ import com.gitplay.app.data.DeepLink
 import com.gitplay.app.data.GitHubApi
 import com.gitplay.app.data.GitHubOAuthApi
 import com.gitplay.app.data.GitHubRepository
+import com.gitplay.app.data.RevalidateInterceptor
 import com.gitplay.app.data.StatsInterceptor
 import com.gitplay.app.data.UsageStats
 import com.gitplay.app.data.TokenStore
@@ -40,6 +41,11 @@ class GitPlayApp : Application() {
     }
 }
 
+/** Saved GitHub answers: never more than 24 MB, emptied when above 16 MB at start and at least every 3 days. */
+private const val CACHE_LIMIT_BYTES = 24L * 1024 * 1024
+private const val CACHE_CLEAN_ABOVE_BYTES = 16L * 1024 * 1024
+private const val CACHE_MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
+
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
     val tokenStore = TokenStore(context)
@@ -65,12 +71,31 @@ class AppContainer(context: Context) {
     private val converter = json.asConverterFactory("application/json".toMediaType())
 
     /** GitHub answers conditional requests (ETag) for free, so a disk cache saves rate limit and data. */
-    private val httpCache = Cache(File(context.cacheDir, "http"), 24L * 1024 * 1024)
+    private val httpCache = Cache(File(context.cacheDir, "http-v2"), CACHE_LIMIT_BYTES).also {
+        // Responses saved by older versions carry the old freshness rules and would keep showing stale lists.
+        runCatching { File(context.cacheDir, "http").deleteRecursively() }
+    }
+
+    init {
+        // The cache cleans itself: emptied every few days and whenever it grows past a limit.
+        // Off the main thread, because it touches the disk. OkHttp's own limit below still trims the oldest entries.
+        Thread {
+            runCatching {
+                val state = appContext.getSharedPreferences("gitplay_cache", Context.MODE_PRIVATE)
+                val now = System.currentTimeMillis()
+                val last = state.getLong("last_purge", 0L)
+                val tooOld = last != 0L && (now - last > CACHE_MAX_AGE_MS || last > now)
+                if (tooOld || httpCache.size() > CACHE_CLEAN_ABOVE_BYTES) httpCache.evictAll()
+                if (last == 0L || tooOld) state.edit().putLong("last_purge", now).apply()
+            }
+        }.apply { isDaemon = true }.start()
+    }
 
     val apiClient = OkHttpClient.Builder()
         .cache(httpCache)
         .addInterceptor(StatsInterceptor(stats))
         .addInterceptor(AuthInterceptor(tokenStore))
+        .addNetworkInterceptor(RevalidateInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()

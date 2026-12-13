@@ -5,6 +5,11 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.2.0-beta.3 — 2026-12-13
+- Fresh commits, releases and repositories: lists no longer show data from days ago. GitHub's answers are now checked for changes every time they open (unchanged lists still cost no rate limit), and the old saved copies are cleared once on update
+- Public repositories: a profile's repositories are ordered by latest push, so a repository you just pushed to is listed first instead of sinking below older ones
+- Self-cleaning cache: saved GitHub data is emptied every 3 days and whenever it grows past 16 MB, and can never exceed 24 MB
+
 ## v1.2.0-beta.2 — 2026-12-13
 - Typing help in the editors: a new line keeps the indent (and goes one deeper after { [ ( or a Python or YAML colon), brackets and quotes pair up and typing the closer steps over it, and Backspace removes an empty pair
 - Symbol row: Tab, Shift-Tab, arrows and brackets sit right above the keyboard while you edit, so you don't hunt through symbol pages

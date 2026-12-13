@@ -67,7 +67,7 @@ interface GitHubApi {
     suspend fun getRepos(
         @Query("per_page") perPage: Int,
         @Query("page") page: Int,
-        @Query("sort") sort: String = "updated",
+        @Query("sort") sort: String = "pushed", // "updated" ignores plain pushes, so freshly pushed repos sank
         @Query("affiliation") affiliation: String = "owner,collaborator,organization_member",
     ): List<GhRepo>
 
@@ -106,7 +106,7 @@ interface GitHubApi {
         @Path("login") login: String,
         @Query("per_page") perPage: Int = 30,
         @Query("page") page: Int = 1,
-        @Query("sort") sort: String = "updated",
+        @Query("sort") sort: String = "pushed",
     ): List<GhRepo>
 
     @GET("users/{login}/followers")
@@ -734,6 +734,23 @@ interface GitHubOAuthApi {
         @Field("device_code") deviceCode: String,
         @Field("grant_type") grantType: String = "urn:ietf:params:oauth:grant-type:device_code",
     ): AccessTokenResponse
+}
+
+/**
+ * GitHub tells clients a list is fresh for a while (max-age) and OkHttp may add its own guess from Last-Modified.
+ * That made commits, releases and public repositories show old data. Every GET is stored as "revalidate first":
+ * the ETag check answers 304 for free (it does not cost rate limit) and anything that changed arrives at once.
+ */
+class RevalidateInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        if (chain.request().method != "GET" || !response.isSuccessful) return response
+        return response.newBuilder()
+            .removeHeader("Expires")
+            .removeHeader("Pragma")
+            .header("Cache-Control", "private, no-cache")
+            .build()
+    }
 }
 
 class AuthInterceptor(private val tokenStore: TokenStore) : Interceptor {
