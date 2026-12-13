@@ -31,13 +31,27 @@ class GitPlayApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.gitplay.app.data.CrashLog.install(this)
+        com.gitplay.app.data.CrashLog.recoverIfLooping(this) // before anything reads saved state
         container = AppContainer(this)
-        RunNotifier.ensureChannels(this)
-        com.gitplay.app.ui.downloads.Downloads.ensureChannel(this)
-        com.gitplay.app.ui.downloads.Downloads.refreshUnseen(this)
-        RunWatcher.sync(this) // picks the watching back up after a reboot or an app update
-        com.gitplay.app.shortcuts.AppShortcuts.start(this)
-        com.gitplay.app.widget.WidgetSync.start(this)
+        // Staying up for 20 seconds counts as healthy and forgets earlier crashes.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ com.gitplay.app.data.CrashLog.markStable(this) }, 20_000)
+        // Each start-up step is on its own: one that fails (a notification channel, a widget, a shortcut) must
+        // never stop the app from opening.
+        step("channels") { RunNotifier.ensureChannels(this) }
+        step("download channel") { com.gitplay.app.ui.downloads.Downloads.ensureChannel(this) }
+        step("download count") { com.gitplay.app.ui.downloads.Downloads.refreshUnseen(this) }
+        step("watching") { RunWatcher.sync(this) } // picks the watching back up after a reboot or an app update
+        step("shortcuts") { com.gitplay.app.shortcuts.AppShortcuts.start(this) }
+        step("widgets") { com.gitplay.app.widget.WidgetSync.start(this) }
+    }
+
+    private inline fun step(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            android.util.Log.w("GitPlay", "Start-up step failed: $name", e)
+        }
     }
 }
 
@@ -95,6 +109,7 @@ class AppContainer(context: Context) {
         .cache(httpCache)
         .addInterceptor(StatsInterceptor(stats))
         .addInterceptor(AuthInterceptor(tokenStore))
+        .addInterceptor(com.gitplay.app.data.RetryInterceptor()) // repeats a read when the connection drops
         .addNetworkInterceptor(RevalidateInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)

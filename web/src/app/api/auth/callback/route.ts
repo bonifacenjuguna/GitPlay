@@ -115,7 +115,7 @@ a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#
   });
 }
 
-export async function GET(request: NextRequest) {
+async function handle(request: NextRequest) {
   const params = request.nextUrl.searchParams;
 
   // GitHub reported an error (e.g. the user denied access).
@@ -222,5 +222,14 @@ export async function GET(request: NextRequest) {
       return page(500, "Server not configured", "Authorization is temporarily unavailable.");
     default:
       return page(502, "GitHub unavailable", "Could not reach GitHub. Please try again in a moment.");
+  }
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    return await handle(request);
+  } catch (e) {
+    console.error(`[auth] callback failed unexpectedly: ${e instanceof Error ? e.name : "error"}`);
+    return page(500, "Something went wrong", "Please try again from the app.");
   }
 }

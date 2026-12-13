@@ -757,13 +757,18 @@ class AuthInterceptor(private val tokenStore: TokenStore) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         val builder = original.newBuilder()
-        val token = tokenStore.get()
+        // The token is GitHub's: it is never sent to another site (README images, links), and another site's 401
+        // can never sign the person out.
+        val toGitHub = TrustedHosts.isGitHub(original.url.host)
+        val token = if (toGitHub) tokenStore.get() else null
         if (token != null) builder.header("Authorization", "Bearer $token")
         if (original.header("Accept") == null) builder.header("Accept", "application/vnd.github+json")
         builder.header("X-GitHub-Api-Version", "2022-11-28")
-        builder.header("User-Agent", "GitPlay/1.1.0")
+        builder.header("User-Agent", "GitPlay/${com.gitplay.app.BuildConfig.VERSION_NAME}")
         val response = chain.proceed(builder.build())
-        if (response.code == 401 && token != null) tokenStore.clear()
+        // Only drop the account whose token was actually refused: a slow answer arriving after the person switched
+        // accounts or signed in again must not sign the new one out.
+        if (response.code == 401 && token != null && tokenStore.get() == token) tokenStore.clear()
         return response
     }
 }

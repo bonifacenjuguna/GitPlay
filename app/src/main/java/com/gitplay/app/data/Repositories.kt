@@ -67,7 +67,9 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import retrofit2.HttpException
 import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
 import java.net.UnknownHostException
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -96,7 +98,14 @@ fun Throwable.toUserMessage(): String = when (this) {
     is SocketTimeoutException -> "The request timed out. Try again."
     is HttpException -> httpMessage(this)
     is SerializationException -> "Unexpected response from GitHub."
+    is SSLException -> "Couldn’t make a secure connection. Check your phone’s date and time, or try another network."
+    is ConnectException -> "Couldn’t reach GitHub. Check your connection and try again."
     is IOException -> "Network error. Check your connection."
+    is OutOfMemoryError -> "Not enough memory to finish that. Close other apps and try again."
+    // Programming slips carry technical text nobody can act on.
+    is NullPointerException, is ClassCastException, is IndexOutOfBoundsException, is NoSuchElementException,
+    is NumberFormatException, is ArithmeticException, is UnsupportedOperationException ->
+        "Something went wrong. Try again, and tell us in Feedback if it keeps happening."
     else -> message ?: "Something went wrong."
 }
 
@@ -120,6 +129,9 @@ private fun errorDetail(e: HttpException): String? {
 
 private fun httpMessage(e: HttpException): String {
     val detail = errorDetail(e)
+    // A rate limit says how long to wait; check it first because 403 can also mean "no access".
+    RateLimitWait.describe(e.code(), detail, { name -> e.response()?.raw()?.header(name) }, System.currentTimeMillis() / 1000)
+        ?.let { return it }
     // 401/403/404: say whether it is repository access, a missing permission, or both (see AccessDiagnosis).
     if (e.code() == 401 || e.code() == 403 || e.code() == 404) {
         val raw = e.response()?.raw()
@@ -141,7 +153,10 @@ private fun httpMessage(e: HttpException): String {
         404 -> "Not found, or GitPlay doesn’t have access to it."
         405 -> detail ?: "GitHub won’t allow that right now."
         409 -> detail ?: "Conflict. The file or branch changed on GitHub. Reload and try again."
+        408 -> "The request timed out. Try again."
         410 -> "This feature is disabled for the repository."
+        451 -> "GitHub can’t show this for legal reasons."
+        500, 502, 503, 504 -> "GitHub is having trouble right now. Try again in a moment."
         422 -> detail ?: "GitHub couldn’t process that request."
         else -> "GitHub returned an error (${e.code()})."
     }

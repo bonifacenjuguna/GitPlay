@@ -58,6 +58,6 @@ export async function POST(request: NextRequest) {
     return json(result.status, result.body);
   } catch {
     console.error(`[webhook] handler failed event=${event} delivery=${delivery}`);
-    return json(500, { error: "handler_error" });
+    return json(500, { error: "handler_error" }, { "Retry-After": "60" });
   }
 }

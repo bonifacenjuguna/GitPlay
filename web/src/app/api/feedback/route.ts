@@ -11,7 +11,7 @@ const PAGE = 20;
 function unavailable(e: unknown) {
   if (e instanceof StoreError) {
     console.error("[feedback]", e.message);
-    return fail(503, "unavailable");
+    return fail(503, "unavailable", {}, { "Retry-After": "30" });
   }
   console.error("[feedback] unexpected failure");
   return fail(500, "server_error");

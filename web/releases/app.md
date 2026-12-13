@@ -6,6 +6,7 @@
 -->
 
 ## v1.2.0-beta.3 — 2026-12-13
+- Steadier when things go wrong: a dropped connection or a brief GitHub outage is retried automatically for reads, rate-limit messages now say how long to wait, connection and secure-connection problems get plain explanations, a slow answer can no longer sign out the account you just switched to, and a broken lock-screen key or a bad link no longer crashes the app. If GitPlay ever does close unexpectedly, the next launch offers to share the details (never your sign-in), and if it keeps crashing on start it clears its own saved data (never your accounts or app lock) and tells you. Your sign-in is now sent only to GitHub's own addresses, so a README image from another site can neither receive it nor sign you out
 - Fresh commits, releases and repositories: lists no longer show data from days ago. GitHub's answers are now checked for changes every time they open (unchanged lists still cost no rate limit), and the old saved copies are cleared once on update
 - Public repositories: a profile's repositories are ordered by latest push, so a repository you just pushed to is listed first instead of sinking below older ones
 - Self-cleaning cache: saved GitHub data is emptied every 3 days and whenever it grows past 16 MB, and can never exceed 24 MB

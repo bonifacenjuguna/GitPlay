@@ -26,7 +26,7 @@ function fail(status: number, message: string): NextResponse {
  * Starts the browser sign-in for the Android app. The app passes a fresh random key (`k`);
  * we keep it in a short-lived cookie so the callback can encrypt the token for the app.
  */
-export async function GET(request: NextRequest) {
+async function handle(request: NextRequest) {
   const key = request.nextUrl.searchParams.get("k");
   if (!key || !APP_KEY_RE.test(key)) return fail(400, "Invalid request.");
 
@@ -60,4 +60,13 @@ export async function GET(request: NextRequest) {
   res.cookies.set(APP_KEY_COOKIE, key, opts);
   res.cookies.set("gitplay_mod_flow", "", { ...opts, maxAge: 0 });
   return res;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    return await handle(request);
+  } catch {
+    console.error("[auth] start failed unexpectedly");
+    return fail(500, "Something went wrong. Please try again from the app.");
+  }
 }

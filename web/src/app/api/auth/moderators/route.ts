@@ -4,7 +4,7 @@ import { readEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handle() {
   const env = readEnv(["GITHUB_CLIENT_ID", "GITHUB_CALLBACK_URL", "MODERATORS_GITHUB_IDS", "MODERATORS_SESSION_SECRET"] as const);
   if (!env) return new NextResponse("Moderation is not configured.", { status: 500 });
   const state = randomBytes(32).toString("base64url");
@@ -19,4 +19,13 @@ export async function GET() {
   res.cookies.set("gitplay_pkce_verifier", "", { ...opts, maxAge: 0 });
   res.cookies.set("gitplay_app_key", "", { ...opts, maxAge: 0 });
   return res;
+}
+
+export async function GET() {
+  try {
+    return await handle();
+  } catch {
+    console.error("[auth] moderator sign-in failed unexpectedly");
+    return new NextResponse("Something went wrong. Please try again.", { status: 500 });
+  }
 }

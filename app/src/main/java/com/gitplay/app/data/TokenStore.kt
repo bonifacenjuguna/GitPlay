@@ -42,8 +42,12 @@ class TokenStore(context: Context) {
 
     /** A new sign-in just produced [token]. Which account it belongs to is learned when the profile loads ([register]). */
     fun save(token: String) = synchronized(lock) {
-        val (iv, data) = encrypt(token)
-        prefs.edit().putString(KEY_IV, iv).putString(KEY_DATA, data).remove(KEY_ACTIVE).apply()
+        // If the Keystore is broken (some devices after a lock-screen change), stay signed in for this session
+        // instead of crashing; the next launch asks to sign in again.
+        val sealed = runCatching { encrypt(token) }.getOrNull()
+        val edit = prefs.edit().remove(KEY_ACTIVE)
+        if (sealed != null) edit.putString(KEY_IV, sealed.first).putString(KEY_DATA, sealed.second) else edit.remove(KEY_IV).remove(KEY_DATA)
+        edit.apply()
         _active.value = null
         _token.value = token
     }
@@ -51,8 +55,12 @@ class TokenStore(context: Context) {
     /** Attaches the active token to the account it belongs to, and keeps its name and picture fresh. */
     fun register(login: String, name: String?, avatarUrl: String) = synchronized(lock) {
         val token = _token.value ?: return@synchronized
-        val (iv, data) = encrypt(token)
-        val entry = Entry(Account(login, name, avatarUrl), iv, data)
+        val sealed = runCatching { encrypt(token) }.getOrNull()
+        if (sealed == null) {
+            _active.value = login // session only: nothing could be stored safely
+            return@synchronized
+        }
+        val entry = Entry(Account(login, name, avatarUrl), sealed.first, sealed.second)
         val all = readEntries()
         val at = all.indexOfFirst { it.account.login.equals(login, ignoreCase = true) }
         writeEntries(if (at >= 0) all.toMutableList().also { it[at] = entry } else all + entry)

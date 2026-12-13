@@ -12,15 +12,4 @@ export function clientAddress(req: Request): string {
   return forwarded || req.headers.get("x-real-ip") || "unknown";
 }
 
-/** Reads a JSON body without trusting its size. Returns undefined for anything oversized or malformed. */
-export async function readJson(req: Request, maxBytes = 16_384): Promise<unknown | undefined> {
-  const declared = Number(req.headers.get("content-length") ?? 0);
-  if (declared > maxBytes) return undefined;
-  const text = await req.text();
-  if (text.length > maxBytes) return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
+export { readJson } from "./body";

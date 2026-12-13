@@ -1,5 +1,6 @@
 package com.gitplay.app.ui.downloads
 
+import com.gitplay.app.data.toUserMessage
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -536,7 +537,7 @@ object Downloads {
                     val why = (e as? Refused)?.message ?: when (e) {
                         is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException ->
                             "Can’t reach GitHub. Check your internet connection and try again."
-                        else -> e.message ?: "Something went wrong."
+                        else -> e.toUserMessage()
                     }
                     post(app, id, failedNotification(app, fileName, why))
                     toast(app, "Download failed: $why")

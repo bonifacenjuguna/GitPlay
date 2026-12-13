@@ -35,19 +35,21 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        com.gitplay.app.ui.report.BlockList.load(this)
+        runCatching { com.gitplay.app.ui.report.BlockList.load(this) }
         val container = (application as GitPlayApp).container
         handleLink(intent)
         // Pre-Android 12 splash lives in windowBackground; swap it for a plain colour so the logo never ghosts behind the UI.
         window.setBackgroundDrawableResource(R.color.splash_background)
         // Ask for the screen's fastest mode at its current resolution, so scrolling and animations run at 90 or 120 Hz where supported.
         @Suppress("DEPRECATION")
-        windowManager.defaultDisplay?.let { display ->
-            val now = display.mode
-            val fastest = display.supportedModes
-                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
-                .maxByOrNull { it.refreshRate }
-            if (fastest != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = fastest.modeId }
+        runCatching { // a display that reports no modes must not stop the app from opening
+            windowManager.defaultDisplay?.let { display ->
+                val now = display.mode
+                val fastest = display.supportedModes
+                    .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                    .maxByOrNull { it.refreshRate }
+                if (fastest != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = fastest.modeId }
+            }
         }
         setContent {
             val mode by container.prefs.themeMode.collectAsStateWithLifecycle()
@@ -94,7 +96,20 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // The user may have allowed notifications (or signed in) while we were away.
-        RunWatcher.sync(applicationContext)
+        runCatching { RunWatcher.sync(applicationContext) }
+        if (!crashChecked) {
+            crashChecked = true
+            val recovered = com.gitplay.app.data.CrashLog.takeRecoveryNotice(this)
+            if (recovered != null) {
+                com.gitplay.app.data.CrashLog.take(this) // the details belong to the crashes just cleaned up
+                runCatching {
+                    android.app.AlertDialog.Builder(this).setTitle("GitPlay repaired itself").setMessage(recovered)
+                        .setPositiveButton("OK", null).show()
+                }
+            } else {
+                com.gitplay.app.data.CrashLog.take(this)?.let { showCrashNotice(it) }
+            }
+        }
         val container = (application as GitPlayApp).container
         container.stats.sessionStart()
         container.lock.onReturned()
@@ -124,7 +139,33 @@ class MainActivity : FragmentActivity() {
         handleLink(intent)
     }
 
+    private var crashChecked = false
+
+    /** The last run ended in a crash: say so once and offer the details, which stay on the phone unless shared. */
+    private fun showCrashNotice(report: String) {
+        runCatching {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("GitPlay closed unexpectedly")
+                .setMessage("Sorry about that. You can send the details so it can be fixed. They contain no sign-in information and are only shared if you choose to.")
+                .setPositiveButton("Share details") { _, _ ->
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "GitPlay crash report")
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }
+                    runCatching { startActivity(Intent.createChooser(send, "Share crash details")) }
+                }
+                .setNegativeButton("Dismiss", null)
+                .show()
+        }
+    }
+
+    /** A bad or unexpected link must never crash the app: anything that cannot be understood is ignored. */
     private fun handleLink(intent: Intent?) {
+        runCatching { routeLink(intent) }
+    }
+
+    private fun routeLink(intent: Intent?) {
         val data = intent?.data ?: return
         when {
             data.scheme == "gitplay" && data.host == "installed" -> {
