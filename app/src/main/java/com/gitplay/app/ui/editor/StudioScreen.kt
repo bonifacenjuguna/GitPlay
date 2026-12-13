@@ -1,5 +1,15 @@
 package com.gitplay.app.ui.editor
 
+import com.gitplay.app.ui.components.glass
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -88,70 +98,85 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
         NewFileDialog(initial = first, onDismiss = { starting = null }, onCreated = { uri -> starting = null; actions.textEditor(uri) })
     }
 
-    LazyColumn(
-        modifier,
-        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = navBarClearance()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        item(key = "hero") {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(scheme.primary.copy(alpha = 0.10f))
-                    .border(1.dp, scheme.primary.copy(alpha = 0.25f), RoundedCornerShape(22.dp)).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Studio", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "Write and edit files right on your phone, with colours, undo and drafts that survive a crash. Files are saved in Downloads/GitPlay.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Button(onClick = { starting = "untitled.txt" }) {
-                    Icon(painterResource(Ic.FilePlus), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("New file")
-                }
+    // Create on the left, files on the right when there is room; one column on a phone.
+    val create: LazyListScope.(Int) -> Unit = { columns ->
+        item(key = "new") {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CreateTile("New file", "Saved on this phone", Ic.FilePlus, Modifier.weight(1f).fillMaxHeight()) { starting = "untitled.txt" }
+                CreateTile("New project", "A GitHub repository", Ic.Add, Modifier.weight(1f).fillMaxHeight()) { actions.newRepo() }
             }
         }
-        item(key = "startLabel") { SectionLabel("Start with") }
-        item(key = "starters") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(Starters) { s ->
-                    Column(
-                        Modifier.width(132.dp).clip(RoundedCornerShape(18.dp)).background(scheme.surfaceContainerHigh)
-                            .clickable { starting = s.file }.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+        item(key = "startLabel") { SectionLabel("Templates") }
+        items(Starters.chunked(columns), key = { it.first().file }) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { s ->
+                    Row(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).glass(RoundedCornerShape(12.dp), tint = 0.5f)
+                            .clickable(onClickLabel = "New ${s.label}") { starting = s.file }.heightIn(min = 52.dp).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        FileTypeIcon(s.file, isDir = false, size = 30.dp)
-                        Text(s.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(s.hint, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        FileTypeIcon(s.file, isDir = false, size = 24.dp)
+                        Column {
+                            Text(s.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            Text(s.file, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        item(key = "recentLabel") { SectionLabel("Recent files") }
+    }
+    val files: LazyListScope.() -> Unit = {
+        item(key = "recentLabel") { SectionLabel("Downloads/GitPlay") }
         if (loaded && recent.isEmpty()) {
             item(key = "empty") {
                 Text(
-                    "Nothing yet. Start a file above, or open a text file from a repository with “Open in Studio”.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    "No files yet. Create one, or use “Open in Studio” on a repository file.",
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
             }
         }
         items(recent, key = { it.uri }) { d ->
-            Row(
-                Modifier.fillMaxWidth().clickable { actions.textEditor(d.uri) }.padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                FileTypeIcon(d.name, isDir = false, size = 28.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(d.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().clickable { actions.textEditor(d.uri) }.heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FileTypeIcon(d.name, isDir = false, size = 24.dp)
+                    Text(d.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(formatSize(d.bytes), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 }
+                HorizontalDivider(color = scheme.outlineVariant)
             }
         }
+    }
+    BoxWithConstraints(modifier) {
+        val padding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = navBarClearance())
+        val gap = Arrangement.spacedBy(8.dp)
+        if (maxWidth >= 600.dp) {
+            Row(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.weight(1f), contentPadding = padding, verticalArrangement = gap) { create(2) }
+                LazyColumn(Modifier.weight(1f), contentPadding = padding) { files() }
+            }
+        } else {
+            val columns = if (maxWidth >= 300.dp) 2 else 1
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = gap) { create(columns); files() }
+        }
+    }
+}
+
+@Composable
+private fun CreateTile(title: String, detail: String, icon: Int, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.clip(shape).glass(shape).clickable(onClick = onClick).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -159,9 +184,8 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
     )
 }
 

@@ -79,8 +79,9 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
             onMenu = onMenu,
         )
         SearchField(filters.query, vm::setQuery, "Search name, topic or description")
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 40.dp) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(RepoFilter.entries.toList()) { f ->
@@ -143,6 +144,7 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
                     }
                 }
             }
+        }
         }
         GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
             when {

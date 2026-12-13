@@ -99,6 +99,7 @@ private const val UPLOAD = "upload/{owner}/{name}?ref={ref}&dir={dir}"
 private const val NEW_PULL = "new-pr/{owner}/{name}?head={head}"
 private const val EDIT_PROFILE = "settings/profile"
 private const val GISTS = "gists"
+private const val DIFF = "diff"
 private const val PROJECTS = "projects"
 private const val PROJECT = "project/{id}"
 private const val GIST = "gist/{id}"
@@ -128,6 +129,8 @@ class Actions(
     val downloads: () -> Unit,
     /** Opens a file saved in Downloads/GitPlay in the in-app editor. [uri] is the file's Uri as a string. */
     val textEditor: (uri: String) -> Unit,
+    /** Opens changed files (of a commit or pull request) full screen, starting at [index]. */
+    val diff: (title: String, subtitle: String, files: List<com.gitplay.app.data.model.GhFileChange>, index: Int) -> Unit,
     val run: (owner: String, name: String, runId: Long) -> Unit,
     val notifications: () -> Unit,
     val inbox: () -> Unit,
@@ -193,6 +196,10 @@ private fun actionsFor(nav: NavHostController): Actions {
     feedback = { go(FEEDBACK) },
     downloads = { go(DOWNLOADS) },
     textEditor = { uri -> go("text-editor?uri=${encodePathArg(uri)}") },
+    diff = { title, subtitle, files, index ->
+        com.gitplay.app.data.DiffHandoff.session = com.gitplay.app.data.DiffSession(title, subtitle, files, index)
+        go(DIFF)
+    },
     run = { o, n, id -> go("run/${e(o)}/${e(n)}/$id") },
     notifications = { go(NOTIFICATIONS) },
     inbox = { go(INBOX) },
@@ -402,6 +409,10 @@ fun GitPlayRoot(container: AppContainer) {
 
         page(DOWNLOADS) {
             com.gitplay.app.ui.downloads.DownloadsScreen(onBack = actions.back, onEdit = actions.textEditor)
+        }
+
+        page(DIFF) {
+            com.gitplay.app.ui.repo.DiffScreen(prefs = container.prefs, actions = actions)
         }
 
         page(TEXT_EDITOR, arguments = listOf(navArgument("uri") { type = NavType.StringType; defaultValue = "" })) { entry ->

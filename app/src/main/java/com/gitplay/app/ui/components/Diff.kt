@@ -75,7 +75,7 @@ private fun statusLetter(status: String): String = when (status) {
 
 /** One changed file: a collapsible header and, when expanded, its unified diff with coloured lines. */
 @Composable
-fun FileChangeCard(file: GhFileChange, modifier: Modifier = Modifier, initiallyExpanded: Boolean = false) {
+fun FileChangeCard(file: GhFileChange, modifier: Modifier = Modifier, initiallyExpanded: Boolean = false, onOpenFull: (() -> Unit)? = null) {
     var expanded by remember(file.filename) { mutableStateOf(initiallyExpanded) }
     Surface(
         modifier = modifier.fillMaxWidth().animateContentSize(),
@@ -127,6 +127,14 @@ fun FileChangeCard(file: GhFileChange, modifier: Modifier = Modifier, initiallyE
                 }
                 if (file.additions > 0) Text("+${file.additions}", style = MaterialTheme.typography.labelLarge, color = StatusColors.Open, fontWeight = FontWeight.SemiBold)
                 if (file.deletions > 0) Text("−${file.deletions}", style = MaterialTheme.typography.labelLarge, color = StatusColors.Closed, fontWeight = FontWeight.SemiBold)
+                if (onOpenFull != null && !file.patch.isNullOrEmpty()) {
+                    androidx.compose.material3.IconButton(onClick = onOpenFull, modifier = Modifier.size(32.dp)) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.ui.res.painterResource(Ic.Fullscreen), "Open full screen",
+                            Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             if (expanded) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -136,8 +144,9 @@ fun FileChangeCard(file: GhFileChange, modifier: Modifier = Modifier, initiallyE
     }
 }
 
+/** The unified diff of one file with coloured lines and pinned line numbers. [initialLines] caps what is drawn until "Show more". */
 @Composable
-private fun DiffBody(patch: String?, fileName: String) {
+internal fun DiffBody(patch: String?, fileName: String, fontSize: Float = 12f, initialLines: Int = INITIAL_LINES) {
     val code = rememberCodeColors()
     if (patch.isNullOrEmpty()) {
         Text(
@@ -151,7 +160,7 @@ private fun DiffBody(patch: String?, fileName: String) {
     val lang = remember(fileName) { CodeLangs.of(fileName) }
     val parsed = remember(patch) { parsePatch(patch) }
     var showAll by remember(patch) { mutableStateOf(false) }
-    val visible = if (showAll || parsed.size <= INITIAL_LINES) parsed else parsed.take(INITIAL_LINES)
+    val visible = if (showAll || parsed.size <= initialLines) parsed else parsed.take(initialLines)
 
     // Colour the code of every shown line (not the +/- marker), reading the lines as one document.
     val rows = remember(visible, lang, code) {
@@ -161,10 +170,9 @@ private fun DiffBody(patch: String?, fileName: String) {
         visible.map { l -> l to (if (isCode(l)) coloured[next++] else null) }
     }
 
-    val fontSize = 12f
-    val style = remember(code) { codeTextStyle(fontSize, code.text) }
+    val style = remember(code, fontSize) { codeTextStyle(fontSize, code.text) }
     // Smaller digits on the same line height as the code, so every row stays one even band.
-    val numberStyle = remember(code) { codeTextStyle(fontSize, code.lineNumber).copy(fontSize = (fontSize - 1.5f).sp, textAlign = TextAlign.End) }
+    val numberStyle = remember(code, fontSize) { codeTextStyle(fontSize, code.lineNumber).copy(fontSize = (fontSize - 1.5f).sp, textAlign = TextAlign.End) }
     val density = LocalDensity.current
     val digits = remember(parsed) { (parsed.maxOfOrNull { maxOf(it.oldNo, it.newNo) } ?: 0).toString().length.coerceAtLeast(2) }
     val numberWidth = with(density) { ((fontSize - 1.5f) * CODE_CHAR_WIDTH_EM).sp.toDp() } * digits + 12.dp
@@ -182,10 +190,10 @@ private fun DiffBody(patch: String?, fileName: String) {
                 }
             }
         }
-        if (!showAll && parsed.size > INITIAL_LINES) {
+        if (!showAll && parsed.size > initialLines) {
             HorizontalDivider(color = code.border)
             Text(
-                "Show ${parsed.size - INITIAL_LINES} more lines",
+                "Show ${parsed.size - initialLines} more lines",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth().background(code.chrome).clickable { showAll = true }.padding(horizontal = 14.dp, vertical = 10.dp),

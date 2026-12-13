@@ -61,6 +61,7 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
 
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(title = "Work", onMenu = onMenu)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 40.dp) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
             val segments = WorkKind.entries.size + 1
             WorkKind.entries.forEachIndexed { index, kind ->
@@ -78,12 +79,14 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
                 label = { Text("Studio", maxLines = 1) },
             )
         }
+        }
         if (studio) {
             com.gitplay.app.ui.editor.StudioPane(actions, Modifier.weight(1f).fillMaxWidth())
             return@Column
         }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 40.dp) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val roles = WorkRole.entries.filter { it != WorkRole.REVIEW || filters.kind == WorkKind.PULLS }
@@ -96,6 +99,7 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
             item {
                 FilterChip(selected = !filters.open, onClick = { vm.setOpen(false) }, label = { Text("Closed") })
             }
+        }
         }
         GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = vm.items::reload, modifier = Modifier.weight(1f)) {
             when {

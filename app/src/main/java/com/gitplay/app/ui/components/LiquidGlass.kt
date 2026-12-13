@@ -85,7 +85,7 @@ half4 main(float2 xy) {
     float2 bend = n * e * e * e * depth;
     float2 s = xy - bend;
     half4 c = img.eval(s);
-    c.rgb += pow(e, 6.0) * abs(dot(n, float2(-0.6, -0.8))) * 0.45;
+    c.rgb += pow(e, 8.0) * abs(dot(n, float2(-0.6, -0.8))) * 0.16;
     c.rgb *= 1.0 - shade * e * e * 0.14;
     return c;
 }
@@ -109,17 +109,8 @@ private fun DrawScope.paintAmbient(base: Color, w: Float, h: Float) {
         val c = Offset(w * x, h * y)
         drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent), c, w * r), w * r, c)
     }
-    if (dark) {
-        // AMOLED keeps its floor black; graphite gets a little more light to bend.
-        val k = if (base == Color.Black) 0.55f else 1f
-        light(Color.White, 0.10f * k, 0.05f, 0.12f, 0.80f)
-        light(Color.White, 0.06f * k, 1.00f, 0.45f, 0.75f)
-        light(Color.White, 0.05f * k, 0.10f, 0.80f, 0.70f)
-    } else {
-        light(Color.White, 0.95f, 0.05f, 0.12f, 0.85f)
-        light(Color.Black, 0.06f, 1.00f, 0.45f, 0.75f)
-        light(Color.Black, 0.05f, 0.10f, 0.85f, 0.70f)
-    }
+    // Neutral only. True black stays true black; graphite gets one soft light for the glass to catch.
+    if (dark && base != Color.Black) light(Color.White, 0.035f, 0.50f, 0.00f, 1.00f)
 }
 
 /** The ambient field painted once (small) and shared, so drawing it later is a single textured quad. */
@@ -184,16 +175,18 @@ fun Modifier.liquidGlass(
     blur: Dp = 3.dp,
     tint: Float? = null,
     exact: Boolean = false,
-    depth: Dp = 32.dp,
+    depth: Dp = 16.dp,
 ): Modifier = composed {
     val layer = rememberGraphicsLayer()
     val scheme = MaterialTheme.colorScheme
     val dark = LocalBase.current.luminance() < 0.5f
-    val body = if (dark) scheme.surfaceContainerHigh else Color.White
+    // Glass over live content (a custom [tint], or no blur support) stays dense. Cards are a clear white film.
+    val film = tint == null && Build.VERSION.SDK_INT >= 31
+    val body = if (dark && !film) scheme.surfaceContainerHigh else Color.White
     val shader = remember { if (Build.VERSION.SDK_INT >= 33) RuntimeShader(LENS) else null }
-    val opacity = if (Build.VERSION.SDK_INT >= 31) tint ?: (if (dark) 0.30f else 0.42f) else 0.94f
+    val opacity = if (Build.VERSION.SDK_INT >= 31) tint ?: (if (dark) 0.075f else 0.66f) else 0.94f
     val rim = glassRim()
-    val sheen = remember { Brush.verticalGradient(0f to Color.White.copy(alpha = 0.14f), 0.45f to Color.Transparent) }
+    val sheen = remember { Brush.verticalGradient(0f to Color.White.copy(alpha = 0.05f), 0.5f to Color.Transparent) }
     val step = if (exact) 0.5f else RECORD_STEP
     val built = remember(dark, blur, radius, depth) { arrayOf(Size.Unspecified) }
     // Where this surface is, kept outside the snapshot system so scrolling does not invalidate every card each frame.
@@ -220,7 +213,7 @@ fun Modifier.liquidGlass(
                         shader.setFloatUniform("size", size.width, size.height)
                         shader.setFloatUniform("radius", minOf(radius.toPx(), size.minDimension / 2))
                         shader.setFloatUniform("depth", minOf(depth.toPx(), size.minDimension / 2))
-                        shader.setFloatUniform("shade", if (dark) 0f else 1f)
+                        shader.setFloatUniform("shade", 0f)
                         RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader, "img"), frost)
                             .asComposeRenderEffect()
                     } else {

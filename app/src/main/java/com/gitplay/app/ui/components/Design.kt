@@ -309,7 +309,7 @@ fun SearchField(
     val focus = LocalFocusManager.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth().heightIn(min = 46.dp)
+        Modifier.padding(horizontal = ScreenPadding, vertical = 2.dp).fillMaxWidth().heightIn(min = 44.dp)
             .liquidGlass(CircleShape, 40.dp, rememberAmbient()).padding(start = 18.dp, end = if (value.isNotEmpty()) 6.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -7,7 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import com.gitplay.app.ui.DiffState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -171,6 +174,7 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
                         else -> "Update ${form.path.substringAfterLast('/')}"
                     },
                 )
+                ReviewChanges(vm, form.text, form.path)
                 error?.let { ErrorNote(it) }
                 Button(onClick = vm::save, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                     if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -196,5 +200,42 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
             onDiscard = { confirmDiscard = false; vm.discardDraft(); actions.back() },
             onStay = { confirmDiscard = false },
         )
+    }
+}
+
+/** "Review changes": what this commit will add and remove, worked out while the sheet is open. */
+@Composable
+private fun ReviewChanges(vm: FileEditorViewModel, text: String, path: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val state by androidx.compose.runtime.produceState<DiffState>(DiffState.Loading, text, vm) {
+        value = DiffState.Loading
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                if (text.length > 400_000) DiffState.Unavailable("This file is too large to compare line by line here.")
+                else DiffState.Ready(
+                    com.gitplay.app.data.upload.LineDiff.compute(vm.diffBase, text),
+                    if (vm.isNew) com.gitplay.app.data.upload.ChangeStatus.NEW else com.gitplay.app.data.upload.ChangeStatus.MODIFIED,
+                )
+            }.getOrElse { DiffState.Failed("Couldn’t compare the changes.") }
+        }
+    }
+    val ready = state as? DiffState.Ready
+    Row(
+        Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Review changes", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        if (ready != null) {
+            Text("+${ready.diff.added}", style = MaterialTheme.typography.labelLarge, color = com.gitplay.app.ui.theme.StatusColors.Open, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text("−${ready.diff.removed}", style = MaterialTheme.typography.labelLarge, color = com.gitplay.app.ui.theme.StatusColors.Closed, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        }
+        Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+    if (open) {
+        DiffPanel(state, path.substringAfterLast('/'), onRetry = {})
+        if (ready != null && !ready.diff.changed && vm.isMove(path)) {
+            Text("Only the file’s location changes, so it will be renamed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

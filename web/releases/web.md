@@ -6,6 +6,7 @@
 -->
 
 ## v1.0.0-beta.1 — 2026-12-13
+- Header and footer: tidier on phones, and switching theme now swipes across.
 - Home page: the phone preview is removed for now.
 - Legal: added Privacy Policy, Terms of Use and Data deletion pages.
 - Versions page: the Android app and website histories are now shown separately, each with release dates.

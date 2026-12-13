@@ -96,7 +96,8 @@ fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: (() -> Unit)?)
             modifier = Modifier.focusRequester(focusRequester),
             onSearch = vm::submit,
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 10.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 40.dp) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 4.dp)) {
             ExploreKind.entries.forEachIndexed { index, kind ->
                 SegmentedButton(
                     selected = state.kind == kind,
@@ -121,6 +122,7 @@ fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: (() -> Unit)?)
             }
         }
 
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.kind == ExploreKind.REPOS) {
                 when {

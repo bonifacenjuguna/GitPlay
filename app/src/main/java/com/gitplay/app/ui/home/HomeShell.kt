@@ -234,8 +234,8 @@ fun HomeShell(
         gesturesEnabled = tabIndex == startIndex || drawer.isOpen,
         drawerContent = {
             ModalDrawerSheet(
-                modifier = Modifier.fillMaxWidth(0.82f).widthIn(max = 310.dp).padding(8.dp).liquidGlass(
-                    RoundedCornerShape(36.dp), 36.dp, ambient,
+                modifier = Modifier.width(minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp * 0.8f, 300.dp)).liquidGlass(
+                    RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), 28.dp, ambient,
                     blur = 14.dp, tint = 0.88f,
                 ),
                 drawerContainerColor = androidx.compose.ui.graphics.Color.Transparent,

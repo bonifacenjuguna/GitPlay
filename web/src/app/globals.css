@@ -265,3 +265,23 @@ html { scroll-behavior: smooth; }
 .vs summary .fb-status { margin-left: 0; }
 .vs ul { list-style: disc; padding-left: 1.1rem; margin-top: .8rem; display: grid; gap: .6rem; color: var(--muted); overflow-wrap: anywhere; }
 .vs li b { color: var(--ink); }
+
+/* Header, footer and theme swipe */
+.bar-end nav { display: flex; gap: .25rem; }
+.foot-row { justify-content: flex-start; }
+.foot-row .brand { margin-right: auto; }
+.shape { border-bottom: 0; margin-bottom: 0; }
+@media (max-width: 34rem) {
+  .bar { flex-wrap: wrap; row-gap: .75rem; }
+  .bar-end { display: contents; }
+  .bar-end nav { order: 3; width: 100%; padding: .25rem; border: 1px solid var(--rim); border-radius: 99px; }
+  .bar-end .navlink { flex: 1; text-align: center; }
+  .foot-row { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem 1rem; }
+  .foot-row .brand { grid-column: 1 / -1; margin-bottom: .5rem; }
+  .foot-row .navlink { padding: .6rem 0; }
+}
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: wipe-right .55s cubic-bezier(.4, 0, .2, 1); }
+html[data-wipe="left"]::view-transition-new(root) { animation-name: wipe-left; }
+@keyframes wipe-right { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes wipe-left { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }

@@ -1,5 +1,8 @@
 package com.gitplay.app.ui.home
 
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.IconButton
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,37 +31,24 @@ fun FeedbackCard(open: () -> Unit) {
     var visible by remember { mutableStateOf(System.currentTimeMillis() >= prefs.getLong("until", 0L)) }
     if (!visible) return
 
-    Column(
-        Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp).fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("How’s GitPlay treating you?", style = MaterialTheme.typography.titleMedium)
-                Text("You’re testing the beta. Your note shapes it.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = {
-                prefs.edit().putLong("until", System.currentTimeMillis() + SNOOZE_MS).apply()
-                visible = false
-            }) { Text("Later") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // A small labelled pill on the right: love, bug, idea and snooze.
+    Box(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
+        Row(Modifier.glass(RoundedCornerShape(24.dp)).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Feedback", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 4.dp))
             listOf(
                 Triple("Love it", Ic.Heart, FeedbackCategory.PRAISE),
-                Triple("Broken", Ic.Bug, FeedbackCategory.BUG),
-                Triple("Idea", Ic.Idea, FeedbackCategory.IDEA),
+                Triple("Something is broken", Ic.Bug, FeedbackCategory.BUG),
+                Triple("I have an idea", Ic.Idea, FeedbackCategory.IDEA),
             ).forEach { (label, icon, category) ->
-                FilledTonalButton(
-                    onClick = { FeedbackShortcut.category = category; open() },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                ) {
-                    Icon(painterResource(icon), null, Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color(category.accent))
-                    Spacer(Modifier.width(6.dp))
-                    Text(label, maxLines = 1)
+                IconButton(onClick = { FeedbackShortcut.category = category; open() }, modifier = Modifier.size(40.dp)) {
+                    Icon(painterResource(icon), label, Modifier.size(20.dp), tint = androidx.compose.ui.graphics.Color(category.accent))
                 }
+            }
+            IconButton(onClick = {
+                prefs.edit().putLong("until", System.currentTimeMillis() + SNOOZE_MS).apply()
+                visible = false
+            }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.Close, "Ask about feedback later", Modifier.size(18.dp))
             }
         }
     }

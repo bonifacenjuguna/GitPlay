@@ -126,6 +126,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     val numbers by prefs.lineNumbers.collectAsStateWithLifecycle()
     val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
+    var preview by rememberSaveable { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
@@ -302,6 +303,13 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                                         leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(20.dp)) },
                                         onClick = { menu = false; renaming = true },
                                     )
+                                    if (name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "mdx")) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (preview) "Back to editing" else "Preview Markdown") },
+                                            leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(20.dp)) },
+                                            onClick = { menu = false; preview = !preview },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Wrap long lines") },
                                         leadingIcon = { Icon(painterResource(Ic.Wrap), null, Modifier.size(20.dp)) },
@@ -351,7 +359,12 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                     actionLabel = "Open with other apps",
                     onAction = { entry?.let { Downloads.openElsewhere(context, it) } },
                 )
-                EditorPhase.READY -> EditorBody(
+                EditorPhase.READY -> if (preview) {
+                    com.gitplay.app.ui.components.MarkdownText(
+                        vm.value.text,
+                        Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    )
+                } else EditorBody(
                     vm = vm,
                     fileName = name,
                     fontSize = fontSize,
@@ -378,11 +391,16 @@ internal fun NameDialog(
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.substringBeforeLast('.', initial).length))) }
     val focus = remember { FocusRequester() }
     val problem = remember(field.text, existing) { nameProblem(field.text, existing, ignore) }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
+            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(200) // the dialog window needs focus before the keyboard will open
+                focus.requestFocus()
+                keyboard?.show()
+            }
             OutlinedTextField(
                 value = field,
                 onValueChange = { field = it },
@@ -644,8 +662,14 @@ internal fun StatusStrip(value: TextFieldValue, detailed: Boolean, colors: CodeC
         if (!lang.isPlain) add(lang.label)
         addAll(details)
     }
+    StatusBar(parts, colors)
+}
+
+/** The thin strip under code: a few facts separated by dots. Used by the editors and the read-only file viewer. */
+@Composable
+internal fun StatusBar(parts: List<String>, colors: CodeColors, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().background(colors.chrome).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.fillMaxWidth().background(colors.chrome).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

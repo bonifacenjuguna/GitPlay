@@ -23,6 +23,7 @@ import java.util.Locale
 object Ic {
     val Copy = R.drawable.ic_copy
     val Undo = R.drawable.ic_undo
+    val Fullscreen = R.drawable.ic_fullscreen
     val Redo = R.drawable.ic_redo
     val Save = R.drawable.ic_save
     val OpenNew = R.drawable.ic_open_new

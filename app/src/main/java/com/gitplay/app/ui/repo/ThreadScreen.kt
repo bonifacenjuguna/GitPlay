@@ -181,7 +181,13 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
                                 }
                             }
                         }
-                        items(files.items, key = { "f${it.filename}" }) { f -> FileChangeCard(f, initiallyExpanded = files.items.size == 1) }
+                        items(files.items, key = { "f${it.filename}" }) { f ->
+                            FileChangeCard(
+                                f,
+                                initiallyExpanded = files.items.size == 1,
+                                onOpenFull = { actions.diff("Pull request #${vm.number}", "$owner/$name", files.items, files.items.indexOf(f)) },
+                            )
+                        }
                         pagerFooter(files, vm.files::loadMore, vm.files::loadMore)
                     }
                 }

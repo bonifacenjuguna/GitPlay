@@ -83,6 +83,7 @@ fun BackTopBar(
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     TopAppBar(
+        expandedHeight = 52.dp,
         modifier = modifier,
         title = { if (onSubtitleClick != null) Box(Modifier.clickable(onClick = onSubtitleClick)) { TitleBlock(title, subtitle) } else TitleBlock(title, subtitle) },
         navigationIcon = {
@@ -139,8 +140,9 @@ fun MenuTopBar(
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     TopAppBar(
+        expandedHeight = 52.dp,
         modifier = modifier,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         // Only the start screen carries the hamburger; the other tabs pass null.
         navigationIcon = {
             if (onMenu != null) GlassCapsule { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") } }

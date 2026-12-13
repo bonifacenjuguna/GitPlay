@@ -134,7 +134,11 @@ fun CommitScreen(vm: CommitViewModel, owner: String, name: String, actions: Acti
                         }
                     }
                     items(c.files, key = { it.filename }) { file ->
-                        FileChangeCard(file, initiallyExpanded = c.files.size == 1)
+                        FileChangeCard(
+                            file,
+                            initiallyExpanded = c.files.size == 1,
+                            onOpenFull = { actions.diff("Commit ${vm.sha.take(7)}", "$owner/$name", c.files, c.files.indexOf(file)) },
+                        )
                     }
                 }
             }

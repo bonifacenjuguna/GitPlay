@@ -2,12 +2,20 @@
 
 export default function ThemeToggle() {
   const toggle = () => {
-    const isDark = document.documentElement.classList.toggle("dark");
-    try {
-      localStorage.setItem("theme", isDark ? "dark" : "light");
-    } catch {
-      /* storage unavailable */
-    }
+    const root = document.documentElement;
+    const apply = () => {
+      const isDark = root.classList.toggle("dark");
+      try {
+        localStorage.setItem("theme", isDark ? "dark" : "light");
+      } catch {
+        /* storage unavailable */
+      }
+    };
+    // Swipe the new theme in: from the right going dark, from the left going light.
+    const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
+    if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply();
+    root.dataset.wipe = root.classList.contains("dark") ? "left" : "right";
+    doc.startViewTransition(apply);
   };
 
   return (

@@ -5,6 +5,15 @@ package com.gitplay.app.ui.home
 import com.gitplay.app.ui.components.liquidGlass
 import com.gitplay.app.ui.components.rememberAmbient
 import androidx.compose.foundation.background
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,15 +111,12 @@ fun DashboardScreen(
     val repoState by vm.repos.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
-    val recents by vm.prefs.recents.collectAsStateWithLifecycle()
     val watching by vm.prefs.watchedRuns.collectAsStateWithLifecycle()
     val finishedRuns by vm.prefs.recentRuns.collectAsStateWithLifecycle()
     val inboxMarks by vm.prefs.inboxMarks.collectAsStateWithLifecycle()
     val unreadRuns = remember(finishedRuns, inboxMarks) {
         finishedRuns.count { inboxMarks.isUnread("run-${it.runId}", it.at) && !inboxMarks.isCleared("run-${it.runId}", it.at) }
     }
-    val bookmarks by vm.prefs.bookmarks.collectAsStateWithLifecycle()
-    val updatedAt by vm.lastUpdated.collectAsStateWithLifecycle()
     val user = (userState as? UiState.Success)?.data
 
     // What needs you right now, in one line.
@@ -126,23 +132,6 @@ fun DashboardScreen(
         }.joinToString(" · ").ifEmpty { "You’re all caught up" }
     }
     val needsYou = (counts.reviews ?: 0) + (counts.assigned ?: 0) > 0
-    val synced = if (updatedAt == 0L) null else remember(updatedAt) {
-        if (System.currentTimeMillis() - updatedAt < 10_000) "synced just now"
-        else "synced " + android.text.format.DateUtils.getRelativeTimeSpanString(
-            updatedAt, System.currentTimeMillis(), android.text.format.DateUtils.SECOND_IN_MILLIS,
-            android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE,
-        ).toString().lowercase()
-    }
-    val shortcuts = remember(actions) {
-        listOf(
-            QuickAction("New repo", Ic.Add) { actions.newRepo() },
-            QuickAction("Bookmarks", Ic.BookmarkOutline) { actions.bookmarks() },
-            QuickAction("Starred", Ic.StarOutline) { actions.starred() },
-            QuickAction("Recent", Ic.History) { actions.recent() },
-            QuickAction("Gists", Ic.Code) { actions.gists() },
-        )
-    }
-
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(
             title = "GitPlay",
@@ -169,105 +158,90 @@ fun DashboardScreen(
                         modifier = Modifier.align(Alignment.Center),
                     )
                 user == null && repoState.loading -> SkeletonList(rows = 4)
-                else -> LazyColumn(contentPadding = PaddingValues(bottom = navBarClearance())) {
-                    // A real search field (not a bare icon): it reads as "type here", and opens Explore.
-                    item { SearchPill(onClick = onSearch) }
-
-                    item {
-                        HeroCard(
+                // Home never scrolls: the page is exactly as tall as the space, and shrinks to fit if it must.
+                // The scroll modifier is only there so pull-to-refresh still receives the gesture.
+                else -> BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = navBarClearance())) {
+                    val wide = maxWidth > maxHeight
+                    val height = maxHeight
+                    // Shrink type and spacing together on short screens, so the layout still fills the full width.
+                    val density = LocalDensity.current
+                    val factor = (maxHeight / (if (wide) 290.dp else 560.dp)).coerceIn(0.72f, 1f)
+                    val scaled = Density(density.density * factor, density.fontScale)
+                    val work: @Composable () -> Unit = {
+                        HomeGreeting(
                             avatar = user?.avatarUrl,
                             greeting = greeting(),
                             name = user?.name ?: user?.login ?: "Welcome",
-                            summary = summary,
-                            synced = synced,
+                            status = summary.orEmpty(),
                             onProfile = user?.let { u -> { actions.user(u.login) } },
                         )
-                    }
-
-                    item { QuickActions(shortcuts) }
-
-                    // Runs the user is watching right now
-                    if (watching.isNotEmpty()) {
-                        item { SectionHeader("Running now") }
-                        items(watching, key = { "watch-${it.runId}" }) { w ->
-                            Surface(
+                        WorkGraph(counts.assigned, counts.pulls, counts.reviews, onOpenWork)
+                        watching.firstOrNull()?.let { w ->
+                            TextButton(
                                 onClick = { actions.run(w.owner, w.repo, w.runId) },
-                                shape = androidx.compose.ui.graphics.RectangleShape,
-                                color = Color.Transparent,
-                                modifier = Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().rowRule(),
+                                modifier = Modifier.padding(horizontal = ScreenPadding),
                             ) {
-                                Row(
-                                    Modifier.padding(vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(w.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            listOfNotNull(
-                                                w.fullName,
-                                                w.branch,
-                                                if (w.jobsTotal > 0) "${w.jobsDone}/${w.jobsTotal} jobs" else null,
-                                            ).joinToString(" · "),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text(
+                                    "  Running: ${w.label}" + if (watching.size > 1) " (+${watching.size - 1})" else "",
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    val code: @Composable () -> Unit = {
+                        val mine = repoState.repos
+                        if (mine.isNotEmpty()) {
+                            val languages = remember(mine) {
+                                mine.mapNotNull { it.language }.groupingBy { it }.eachCount().map { it.key to it.value.toLong() }
+                            }
+                            if (!wide) Text(
+                                "Your code", style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                            )
+                            CodeCard(languages, mine.size, mine.sumOf { it.stars }, mine.sumOf { it.forks }, user?.followers ?: 0)
+                        } else if (!repoState.loading && repoState.error == null) {
+                            EmptyRepositories(access = access)
+                        }
+                    }
+                    Box(Modifier.verticalScroll(rememberScrollState()).height(height)) {
+                        CompositionLocalProvider(LocalDensity provides scaled) {
+                            val actionPills: @Composable () -> Unit = {
+                                HomeActions(onRecent = { actions.recent() }, onNewRepo = { actions.newRepo() })
+                            }
+                            if (wide) {
+                                Row(Modifier.fitHeight().padding(horizontal = 8.dp)) {
+                                    Column(Modifier.weight(1f)) { SearchPill(onClick = onSearch); work() }
+                                    Column(Modifier.weight(1f)) { FeedbackCard(actions.feedback); code(); actionPills() }
+                                }
+                            } else {
+                                Column(Modifier.fitHeight()) {
+                                    SearchPill(onClick = onSearch)
+                                    work()
+                                    Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
+                                    FeedbackCard(actions.feedback)
+                                    code()
+                                    Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
+                                    actionPills()
                                 }
                             }
                         }
                     }
-
-                    item {
-                        Box(Modifier.padding(top = 10.dp)) {
-                            AttentionTiles(counts.assigned, counts.pulls, counts.reviews, onOpenWork)
-                        }
-                    }
-
-                    item { FeedbackCard(actions.feedback) }
-
-                    // Continue where you left off
-                    val byName = repoState.repos.associateBy { it.fullName.lowercase() }
-                    if (recents.isNotEmpty()) {
-                        item {
-                            SectionHeader("Continue where you left off", action = { SeeAll(actions.recent) })
-                        }
-                        item { RepoCarousel(recents.take(CAROUSEL_MAX), byName, actions) }
-                    }
-
-                    // Saved for later
-                    if (bookmarks.isNotEmpty()) {
-                        item {
-                            SectionHeader("Bookmarks", action = { SeeAll(actions.bookmarks) })
-                        }
-                        item { RepoCarousel(bookmarks.take(CAROUSEL_MAX), byName, actions) }
-                    }
-
-                    // Your repositories, most recently active first
-                    // Continue is what you opened; this is what changed. Anything already shown above is left out,
-                    // so the two lists never repeat each other.
-                    val opened = recents.take(CAROUSEL_MAX).map { it.lowercase() }.toSet()
-                    val active = repoState.repos
-                        .filter { it.fullName.lowercase() !in opened }
-                        .sortedByDescending { it.lastActivity ?: "" }.take(3)
-                    if (active.isNotEmpty()) {
-                        item { SectionHeader("Recently active", action = { SeeAll(onOpenRepos, "All repos") }) }
-                        items(active, key = { "active-${it.id}" }) { repo ->
-                            Box(Modifier.padding(horizontal = ScreenPadding)) {
-                                RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
-                            }
-                        }
-                    }
-
-                    // Language mix and totals live in Statistics now.
-                    if (repoState.repos.isEmpty() && !repoState.loading && repoState.error == null) {
-                        item { EmptyRepositories(access = access) }
-                    }
                 }
             }
+        }
+    }
+}
+
+/** Fills the available height, and scales the content down evenly when it is naturally taller than that. */
+private fun Modifier.fitHeight(): Modifier = layout { measurable, constraints ->
+    val page = measurable.measure(constraints.copy(minHeight = constraints.maxHeight, maxHeight = Constraints.Infinity))
+    val scale = minOf(1f, constraints.maxHeight.toFloat() / page.height.coerceAtLeast(1))
+    layout(page.width, constraints.maxHeight) {
+        page.placeWithLayer(0, 0) {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0.5f, 0f)
         }
     }
 }
@@ -297,28 +271,3 @@ private fun SearchPill(onClick: () -> Unit) {
     }
 }
 
-private const val CAROUSEL_MAX = 8
-
-@Composable
-private fun SeeAll(onClick: () -> Unit, label: String = "See all") {
-    TextButton(onClick = onClick) { Text(label, style = MaterialTheme.typography.labelLarge) }
-}
-
-/** Horizontal cards for repositories known by name. One card is shown full width, several scroll sideways. */
-@Composable
-private fun RepoCarousel(names: List<String>, known: Map<String, GhRepo>, actions: Actions) {
-    if (names.size == 1) {
-        val repo = known[names[0].lowercase()] ?: stubRepo(names[0])
-        Box(Modifier.padding(horizontal = ScreenPadding)) {
-            RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) }, modifier = Modifier.fillMaxWidth())
-        }
-    } else LazyRow(
-        contentPadding = PaddingValues(horizontal = ScreenPadding),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(names, key = { it.lowercase() }) { full ->
-            val repo = known[full.lowercase()] ?: stubRepo(full)
-            RepoTile(repo, onClick = { actions.repo(repo.owner.login, repo.name) })
-        }
-    }
-}

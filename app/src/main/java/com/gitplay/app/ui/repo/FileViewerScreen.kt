@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -145,6 +146,11 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                     },
                     navigationIcon = { IconButton(onClick = actions.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                     actions = {
+                        if (text != null) {
+                            IconButton(onClick = { actions.editor(vm.repoOwner, vm.repoName, vm.path, vm.refName, "") }) {
+                                Icon(Icons.Default.Edit, "Edit file")
+                            }
+                        }
                         if (showingCode) {
                             IconButton(onClick = { finding = !finding; if (!finding) { query = ""; scrolledTo = "" } }) {
                                 Icon(Icons.Default.Search, "Find in file")
@@ -275,6 +281,23 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                         }
                     }
                 }
+            }
+            if (text != null && showingCode) {
+                val colors = rememberCodeColors()
+                val lang = remember(fileName) { CodeLangs.of(fileName) }
+                val size = data?.sizeBytes ?: 0L
+                val lines = remember(text) { text.count { it == '\n' } + 1 }
+                com.gitplay.app.ui.editor.StatusBar(
+                    buildList {
+                        add(if (markedLine > 0) "Ln $markedLine" else "$lines lines")
+                        if (!lang.isPlain) add(lang.label)
+                        if (markedLine > 0) add("$lines lines")
+                        if (size > 0) add(android.text.format.Formatter.formatShortFileSize(context, size))
+                        add("Read only")
+                    },
+                    colors,
+                    Modifier.navigationBarsPadding(),
+                )
             }
         }
     }

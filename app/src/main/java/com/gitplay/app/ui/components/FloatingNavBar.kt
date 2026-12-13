@@ -92,15 +92,15 @@ import kotlin.math.roundToInt
 @Immutable
 class NavBarItem(val label: String, val icon: @Composable () -> Painter)
 
-private val BarHeight = 64.dp
-private val BarShape = RoundedCornerShape(32.dp)
-private val PillInset = 5.dp
-private val NavBarLift = 22.dp
+private val BarHeight = 54.dp
+private val BarShape = RoundedCornerShape(27.dp)
+private val PillInset = 4.dp
+private val NavBarLift = 14.dp
 
 /** Bottom space a scrolling list needs so its last item can rise clear of the floating bar. */
 @Composable
 fun navBarClearance(): androidx.compose.ui.unit.Dp =
-    BarHeight + 6.dp + NavBarLift + 8.dp +
+    (if (useSideRail()) 8.dp else BarHeight + 6.dp + NavBarLift + 8.dp) +
         androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /**
@@ -214,7 +214,7 @@ fun FloatingNavBar(
                     val inset = w / 2
                     drawRoundRect(
                         Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = if (dark) 0.30f else 0.95f),
+                            0f to (if (dark) Color.White.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.07f)),
                             0.35f to (if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)),
                             1f to (if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)),
                         ),

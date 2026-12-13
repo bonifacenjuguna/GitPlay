@@ -1212,7 +1212,7 @@ private const val FIRST_LINES = 120
 private const val MORE_LINES = 200
 
 @Composable
-private fun DiffPanel(diff: DiffState?, fileName: String, onRetry: () -> Unit) {
+internal fun DiffPanel(diff: DiffState?, fileName: String, onRetry: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),

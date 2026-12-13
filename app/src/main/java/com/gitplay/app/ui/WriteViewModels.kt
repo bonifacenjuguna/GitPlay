@@ -103,6 +103,10 @@ class FileEditorViewModel(
     private var originalSha: String = ""
     private var originalText: String = ""
 
+    /** The text as it is on GitHub right now, or null for a new file. The commit sheet diffs against it. */
+    fun isMove(path: String): Boolean = !isNew && path.trim().trim('/') != originalPath
+    val diffBase: String? get() = if (isNew) null else originalText
+
     private val _form = MutableStateFlow(
         EditorForm(
             path = if (isNew) dir.trim('/').let { if (it.isEmpty()) "" else "$it/" } else originalPath,

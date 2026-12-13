@@ -72,7 +72,8 @@ class MainActivity : FragmentActivity() {
                     navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            GitPlayTheme(darkTheme = dark, dynamicColor = dynamic, pureBlack = pureBlack) {
+            com.gitplay.app.ui.theme.ThemeWipe(com.gitplay.app.ui.theme.Look(dark, dynamic, pureBlack)) { look ->
+            GitPlayTheme(darkTheme = look.dark, dynamicColor = look.dynamic, pureBlack = look.pureBlack) {
                 CompositionLocalProvider(
                     com.gitplay.app.ui.components.LocalFileIconStyle provides fileIcons,
                     LocalHapticFeedback provides haptics,
@@ -85,6 +86,7 @@ class MainActivity : FragmentActivity() {
                         if (locked) LockScreen(container.prefs, container.lock)
                     }
                 }
+            }
             }
         }
     }

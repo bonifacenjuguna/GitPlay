@@ -54,119 +54,100 @@ private val Teal = Color(0xFF14B8A6)
 private fun Modifier.card(radius: Int = 28) =
     liquidGlass(RoundedCornerShape(radius.dp), radius.dp, rememberAmbient())
 
-/**
- * The greeting. Beyond "good evening" it says what needs you right now ([summary]) and how fresh that is ([synced]),
- * so a glance at Home answers "do I have anything to do?". Plain text on the glass card, nothing decorative.
- * Tapping the picture opens your profile; the picture can be viewed and downloaded from there.
- */
+/** The greeting set straight on the page: the type is the design, so it needs no container. */
 @Composable
-fun HeroCard(
-    avatar: String?,
-    greeting: String,
-    name: String,
-    summary: String?,
-    synced: String?,
-    onProfile: (() -> Unit)? = null,
-) {
-    val today = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) }
+fun HomeGreeting(avatar: String?, greeting: String, name: String, status: String, onProfile: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth().card(24)
-            .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(greeting, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(greeting, style = MaterialTheme.typography.titleMedium, color = scheme.onSurfaceVariant)
             Text(
                 name.substringBefore(' '),
-                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
+                lineHeight = 38.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (summary != null) {
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurface,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            Text(
-                if (synced != null) "$today · $synced" else today,
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Text(status, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         if (avatar != null) {
             Box(
                 Modifier.size(64.dp).clip(CircleShape)
-                    .border(1.dp, scheme.onSurface.copy(alpha = .12f), CircleShape)
-                    .then(
-                        if (onProfile != null) Modifier.clickable(onClickLabel = "Open your profile", onClick = onProfile)
-                        else Modifier,
-                    ),
+                    .clickable(enabled = onProfile != null, onClickLabel = "Open your profile") { onProfile?.invoke() },
             ) { Avatar(avatar, 64.dp, openable = false) }
         }
     }
 }
 
-/** One shortcut on Home. [icon] is a drawable id from [Ic]. */
-class QuickAction(val label: String, val icon: Int, val onClick: () -> Unit)
-
-/** A row of glass pills that jump straight to the things you open most. */
+/**
+ * Your open work drawn as a branch: one commit node per queue. A node is solid when something is waiting
+ * and hollow when the queue is clear, so the shape alone answers "do I have anything to do?".
+ */
 @Composable
-fun QuickActions(actions: List<QuickAction>) {
-    val ambient = rememberAmbient()
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+fun WorkGraph(issues: Int?, pulls: Int?, reviews: Int?, open: (WorkKind, WorkRole) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Branch("Reviews", "waiting for you", reviews, Blue, first = true) { open(WorkKind.PULLS, WorkRole.REVIEW) }
+        Branch("Issues", "assigned to you", issues, Teal) { open(WorkKind.ISSUES, WorkRole.ASSIGNED) }
+        Branch("Pull requests", "you opened", pulls, Violet, last = true) { open(WorkKind.PULLS, WorkRole.CREATED) }
+    }
+}
+
+@Composable
+private fun Branch(
+    title: String, detail: String, count: Int?, accent: Color,
+    first: Boolean = false, last: Boolean = false, onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val trunk = scheme.onSurface.copy(alpha = 0.18f)
+    val page = LocalBase.current
+    val active = (count ?: 0) > 0
+    Row(
+        Modifier.height(48.dp).fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(actions, key = { it.label }) { action ->
-            Row(
-                Modifier.liquidGlass(CircleShape, 22.dp, ambient).clip(CircleShape).clickable(onClick = action.onClick)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(painterResource(action.icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-                Text(action.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Canvas(Modifier.width(32.dp).fillMaxHeight()) {
+            val x = 9.dp.toPx()
+            val y = size.height / 2
+            val line = 2.dp.toPx()
+            drawLine(trunk, Offset(x, if (first) y else 0f), Offset(x, if (last) y else size.height), line)
+            if (active) drawCircle(accent, 8.dp.toPx(), Offset(x, y))
+            else {
+                // Break the trunk inside the ring so a clear queue reads as hollow.
+                drawCircle(page, 7.dp.toPx(), Offset(x, y))
+                drawCircle(accent, 7.dp.toPx(), Offset(x, y), style = Stroke(line))
             }
         }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        Text(
+            count?.toString() ?: "–",
+            style = MaterialTheme.typography.headlineMedium,
+            color = if (active) scheme.onSurface else scheme.onSurface.copy(alpha = 0.45f),
+        )
     }
 }
 
+/** Two separate shortcut pills, side by side and within thumb reach. */
 @Composable
-fun AttentionTiles(issues: Int?, pulls: Int?, reviews: Int?, open: (WorkKind, WorkRole) -> Unit) {
-    Row(Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val m = Modifier.weight(1f).fillMaxHeight()
-        Tile("Issues", issues, Ic.Issue, Teal, m) { open(WorkKind.ISSUES, WorkRole.ASSIGNED) }
-        Tile("Open PRs", pulls, Ic.Pull, Violet, m) { open(WorkKind.PULLS, WorkRole.CREATED) }
-        Tile("Reviews", reviews, Ic.Eye, Blue, m) { open(WorkKind.PULLS, WorkRole.REVIEW) }
-    }
-}
-
-@Composable
-private fun Tile(label: String, count: Int?, icon: Int, accent: Color, modifier: Modifier, onClick: () -> Unit) {
-    val active = (count ?: 0) > 0
-    Column(
-        modifier.card(20).clip(RoundedCornerShape(20.dp))
-            .background(accent.copy(alpha = if (active) .18f else .05f))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+fun HomeActions(onRecent: () -> Unit, onNewRepo: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(26.dp).background(accent.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(14.dp), tint = accent)
+        listOf(Triple("Recent", Ic.History, onRecent), Triple("New repo", Ic.Add, onNewRepo)).forEach { (label, icon, click) ->
+            Row(
+                Modifier.weight(1f).height(42.dp).card(21).clickable(onClick = click),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                Icon(painterResource(icon), null, Modifier.size(18.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge)
+            }
         }
-        // A new number slides in, so a change is easy to notice.
-        AnimatedContent(
-            targetState = count,
-            transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) },
-            label = "count",
-        ) { value ->
-            Text(value?.toString() ?: "–", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
