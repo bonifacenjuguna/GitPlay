@@ -185,7 +185,7 @@ interface GitHubApi {
     suspend fun getContributors(
         @Path("owner") owner: String,
         @Path("repo") repo: String,
-        @Query("per_page") perPage: Int = 12,
+        @Query("per_page") perPage: Int = 100,
     ): List<GhContributor>
 
     @GET("repos/{owner}/{repo}/git/trees/{ref}")

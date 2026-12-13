@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import Phone from "@/components/Phone";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import SiteHeader from "@/components/SiteHeader";
@@ -30,8 +29,6 @@ export default function Home() {
               <span className="cta">Android app coming soon</span>
             )}
           </div>
-
-          <Phone />
         </section>
 
         <section className="features" id="features" aria-label="What you can do">

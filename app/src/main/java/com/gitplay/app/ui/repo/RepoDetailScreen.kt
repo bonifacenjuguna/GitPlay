@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,6 +83,18 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     val fullName = repo?.fullName ?: "${vm.owner}/${vm.name}"
     val webUrl = repo?.htmlUrl?.ifBlank { null } ?: "https://github.com/${vm.owner}/${vm.name}"
 
+    val path by vm.path.collectAsStateWithLifecycle()
+    // Inside a folder the header and section pills make way for the files.
+    val inFolder = tab == RepoTab.CODE && path.isNotEmpty()
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var shownPath by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(path) {
+        if (path != shownPath) { shownPath = path; list.scrollToItem(0) }
+    }
+    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    androidx.activity.compose.BackHandler(enabled = inFolder) { vm.up() }
+
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(tab) {
         when (tab) {
@@ -99,10 +114,11 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             BackTopBar(
-                title = vm.name,
-                subtitle = vm.owner,
-                onSubtitleClick = { actions.user(vm.owner) },
-                onBack = actions.back,
+                // The header already names the repository, so the bar stays empty until it scrolls away.
+                title = if (inFolder) path.substringAfterLast('/') else if (scrolled) vm.name else "",
+                subtitle = if (inFolder) vm.name else if (scrolled) vm.owner else null,
+                onSubtitleClick = if (scrolled && !inFolder) ({ actions.user(vm.owner) }) else null,
+                onBack = { if (inFolder) vm.up() else actions.back() },
                 actions = {
                     IconButton(onClick = { actions.find(vm.owner, vm.name, ref) }) { Icon(Icons.Default.Search, "Find in repository") }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
@@ -223,16 +239,13 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
             is UiState.Error -> ErrorState(s.message, vm::loadInfo, Modifier.padding(padding))
             is UiState.Success -> {
                 val r = s.data
-                LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
-                    item(key = "header") { RepoHeader(r, vm, starred, starDelta, actions, onFork = { confirmFork = true }) }
-                    stickyHeader(key = "tabs") {
-                        PrimaryScrollableTabRow(
-                            selectedTabIndex = tabIndex,
-                            containerColor = MaterialTheme.colorScheme.background,
-                            edgePadding = 12.dp,
-                        ) {
-                            RepoTab.entries.forEachIndexed { i, t ->
-                                Tab(selected = tabIndex == i, onClick = { tabIndex = i }, text = { Text(t.label) })
+                LazyColumn(Modifier.padding(padding), state = list, contentPadding = PaddingValues(bottom = 96.dp)) {
+                    if (!inFolder) {
+                        item(key = "header") { RepoHeader(r, vm, starred, starDelta, actions, onFork = { confirmFork = true }) }
+                        stickyHeader(key = "tabs") {
+                            PillTabs(RepoTab.entries.map { it.label }, tabIndex) { i ->
+                                tabIndex = i
+                                if (scrolled) scope.launch { list.scrollToItem(1) }
                             }
                         }
                     }
@@ -323,28 +336,44 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
     val contributors by vm.contributors.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
 
-    Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var clipped by remember { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // The owner's picture opens the owner's profile; the picture itself can be viewed and saved from there.
             Avatar(
-                repo.owner.avatarUrl, 48.dp,
+                repo.owner.avatarUrl, 44.dp,
                 Modifier.clickable { actions.user(repo.owner.login) },
                 shape = MaterialTheme.shapes.medium,
                 openable = false,
             )
             Column(Modifier.weight(1f)) {
-                Text(repo.fullName, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(repo.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        repo.owner.login,
+                        Modifier.weight(1f, fill = false).clickable { actions.user(repo.owner.login) },
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                     VisibilityBadge(repo.isPrivate)
                     if (repo.fork) ForkTag()
                     if (repo.archived) ArchivedTag()
                 }
             }
         }
-        if (!repo.description.isNullOrBlank()) Text(repo.description, style = MaterialTheme.typography.bodyMedium)
+        if (!repo.description.isNullOrBlank()) {
+            Column(Modifier.clickable(enabled = clipped || expanded) { expanded = !expanded }) {
+                Text(
+                    repo.description, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow },
+                )
+                if (clipped || expanded) Text(if (expanded) "Less" else "More", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+        }
         if (repo.topics.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                repo.topics.take(8).forEach { TopicPill(it) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repo.topics.forEach { TopicPill(it) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,11 +394,6 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 Spacer(Modifier.width(6.dp))
                 Text("Fork", maxLines = 1)
             }
-            OutlinedButton(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), onClick = { actions.find(vm.owner, vm.name, vm.currentRef()) }, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Find")
-            }
         }
         IconStatStrip(
             listOf(
@@ -379,27 +403,18 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                 Triple(painterResource(Ic.Eye), compactCount(repo.watchers), "Watching"),
             ),
         )
-        (languages as? UiState.Success)?.data?.takeIf { it.isNotEmpty() }?.let { LanguageBar(it.toList()) }
+        (languages as? UiState.Success)?.data?.let { CompactLanguages(it.toList()) }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             repo.license?.name?.let { MetaLine(Ic.Book, it) }
             repo.homepage?.takeIf { it.isNotBlank() }?.let { site ->
                 val url = if (site.startsWith("http")) site else "https://$site"
-                MetaLine(Ic.Link, site, MaterialTheme.colorScheme.primary, Modifier.clickable { uriHandler.openUri(url) })
+                MetaLine(Ic.Link, site.removePrefix("https://").removeSuffix("/"), MaterialTheme.colorScheme.primary, Modifier.clickable { uriHandler.openUri(url) })
             }
             val updated = relativeTime(repo.lastActivity)
             if (updated.isNotEmpty()) MetaLine(Ic.History, "Updated $updated · ${formatSize(repo.size * 1024)}")
         }
-        if (contributors.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Top contributors", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    contributors.forEach { c ->
-                        Avatar(c.avatarUrl, 34.dp, Modifier.clickable { actions.user(c.login) }, openable = false)
-                    }
-                }
-            }
-        }
+        ContributorsRow(contributors, actions.user)
     }
 }
 
@@ -408,7 +423,7 @@ private fun MetaLine(icon: Int, text: String, color: androidx.compose.ui.graphic
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(icon), null, Modifier.size(16.dp), tint = color)
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
