@@ -124,6 +124,7 @@ fun DownloadsScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(1500); reload() } }
     // Files you removed in a file manager stay in the list, marked as missing, until you clear them.
     LaunchedEffect(items) {
+        Downloads.markSeen(context) // being here is what clears the new-downloads number in the menu
         missing = withContext(Dispatchers.IO) { items.filterNot { Downloads.exists(context, it) }.map { it.uri }.toSet() }
         selection.retain(items.map { it.uri })
     }

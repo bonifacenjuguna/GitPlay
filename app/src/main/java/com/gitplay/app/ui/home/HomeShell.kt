@@ -153,6 +153,7 @@ fun HomeShell(
     val accounts by main.accounts.collectAsStateWithLifecycle()
     val activeLogin by main.activeLogin.collectAsStateWithLifecycle()
     val bookmarks by prefs.bookmarks.collectAsStateWithLifecycle()
+    val newDownloads by com.gitplay.app.ui.downloads.Downloads.unseen.collectAsStateWithLifecycle()
     val finishedRuns by prefs.recentRuns.collectAsStateWithLifecycle()
     val inboxMarks by prefs.inboxMarks.collectAsStateWithLifecycle()
     val unread = remember(finishedRuns, inboxMarks) {
@@ -267,7 +268,12 @@ fun HomeShell(
                             "Review requests", painterResource(R.drawable.ic_menu_review),
                             badge = counts.reviews?.takeIf { it > 0 }?.toString(),
                         ) { openWork(WorkKind.PULLS, WorkRole.REVIEW) }
-                        DrawerItem("Downloads", painterResource(R.drawable.ic_menu_download)) { fromMenu(actions.downloads) }
+                        DrawerItem(
+                            "Downloads",
+                            painterResource(R.drawable.ic_menu_download),
+                            badge = newDownloads.takeIf { it > 0 }?.toString(),
+                            highlight = true,
+                        ) { fromMenu(actions.downloads) }
                         DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
 
                         DrawerLabel("App")

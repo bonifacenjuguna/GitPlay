@@ -99,6 +99,11 @@ object Downloads {
     /** Downloads running right now. Drives the arrow on Home and the progress rows on the Downloads screen. */
     val active: StateFlow<List<ActiveDownload>> = _active.asStateFlow()
 
+    private val _unseen = MutableStateFlow(0)
+
+    /** Finished downloads you haven't looked at yet. Drives the number beside Downloads in the menu. */
+    val unseen: StateFlow<Int> = _unseen.asStateFlow()
+
     const val CHANNEL = "downloads"
     private const val NOTIFICATION_BASE = 0x67710000
 
@@ -111,11 +116,32 @@ object Downloads {
         }
     }
 
+    /** When Downloads was last opened. Set once on first run so files from before this feature don't count as new. */
+    private fun seenAt(c: Context): Long {
+        val p = prefs(c)
+        if (!p.contains("seen_at")) p.edit().putLong("seen_at", System.currentTimeMillis()).apply()
+        return p.getLong("seen_at", 0L)
+    }
+
+    /** Recounts what is new. Called at start-up and whenever the list changes. */
+    fun refreshUnseen(c: Context) {
+        val since = seenAt(c)
+        _unseen.value = list(c).count { it.at > since }
+    }
+
+    /** The Downloads screen is open: everything saved so far counts as seen and the number clears. */
+    fun markSeen(c: Context) {
+        val latest = list(c).maxOfOrNull { it.at } ?: 0L
+        prefs(c).edit().putLong("seen_at", maxOf(System.currentTimeMillis(), latest)).apply()
+        _unseen.value = 0
+    }
+
     @Synchronized
     private fun save(c: Context, items: List<Download>) {
         val a = JSONArray()
         items.forEach { a.put(JSONObject().put("n", it.name).put("u", it.uri).put("b", it.bytes).put("t", it.at).put("m", it.mime)) }
         prefs(c).edit().putString("items", a.toString()).apply()
+        refreshUnseen(c)
     }
 
     fun delete(c: Context, d: Download): Int = delete(c, listOf(d))
@@ -293,7 +319,11 @@ object Downloads {
                 if (!isActive) { // cancelled while blocked in the network call
                     cancelNotification(app, id)
                 } else {
-                    val why = (e as? Refused)?.message ?: e.message ?: "Something went wrong."
+                    val why = (e as? Refused)?.message ?: when (e) {
+                        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException ->
+                            "Can’t reach GitHub. Check your internet connection and try again."
+                        else -> e.message ?: "Something went wrong."
+                    }
                     post(app, id, failedNotification(app, fileName, why))
                     toast(app, "Download failed: $why")
                 }

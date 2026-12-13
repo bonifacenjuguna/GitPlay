@@ -125,18 +125,21 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                     IconButton(onClick = { actions.find(vm.owner, vm.name, ref) }) { Icon(Icons.Default.Search, "Find in repository") }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        val saved = bookmarks.any { it.equals(fullName, ignoreCase = true) }
-                        DropdownMenuItem(
-                            text = { Text(if (saved) "Remove bookmark" else "Bookmark") },
-                            leadingIcon = {
-                                Icon(androidx.compose.ui.res.painterResource(if (saved) com.gitplay.app.ui.components.Ic.Bookmark else com.gitplay.app.ui.components.Ic.BookmarkOutline), null)
-                            },
-                            onClick = {
-                                menu = false
-                                val on = prefs.toggleBookmark(fullName)
-                                android.widget.Toast.makeText(context, if (on) "Bookmarked ${vm.name}" else "Removed ${vm.name} from bookmarks", android.widget.Toast.LENGTH_SHORT).show()
-                            },
-                        )
+                        // Bookmark and Download ZIP are about the whole repository, so they stay out of folders.
+                        if (!inFolder) {
+                            val saved = bookmarks.any { it.equals(fullName, ignoreCase = true) }
+                            DropdownMenuItem(
+                                text = { Text(if (saved) "Remove bookmark" else "Bookmark") },
+                                leadingIcon = {
+                                    Icon(androidx.compose.ui.res.painterResource(if (saved) com.gitplay.app.ui.components.Ic.Bookmark else com.gitplay.app.ui.components.Ic.BookmarkOutline), null)
+                                },
+                                onClick = {
+                                    menu = false
+                                    val on = prefs.toggleBookmark(fullName)
+                                    android.widget.Toast.makeText(context, if (on) "Bookmarked ${vm.name}" else "Removed ${vm.name} from bookmarks", android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                        }
                         DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(webUrl) })
                         DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, webUrl) })
                         DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "Repository link", webUrl) })
@@ -171,13 +174,15 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                                     onClick = { menu = false; vm.toggleWatch() },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Download ZIP") },
-                                onClick = {
-                                    menu = false
-                                    download(vm.owner, vm.name, vm.currentRef() ?: repo.defaultBranch)
-                                },
-                            )
+                            if (!inFolder) {
+                                DropdownMenuItem(
+                                    text = { Text("Download ZIP") },
+                                    onClick = {
+                                        menu = false
+                                        download(vm.owner, vm.name, vm.currentRef() ?: repo.defaultBranch)
+                                    },
+                                )
+                            }
                             if (repo.canWrite && !repo.archived) {
                                 if (inFolder) {
                                     DropdownMenuItem(text = { Text("Rename folder") }, onClick = { menu = false; renameFolder = true })
