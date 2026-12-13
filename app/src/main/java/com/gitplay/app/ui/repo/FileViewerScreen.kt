@@ -173,6 +173,17 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                             }
                             if (text != null) {
                                 DropdownMenuItem(
+                                    text = { Text("Open in Studio") },
+                                    onClick = {
+                                        menu = false
+                                        scope.launch {
+                                            val uri = com.gitplay.app.ui.editor.importForEditing(context, fileName, text)
+                                            if (uri != null) actions.textEditor(uri)
+                                            else android.widget.Toast.makeText(context, "Couldn’t copy the file", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Edit file") },
                                     onClick = { menu = false; actions.editor(vm.repoOwner, vm.repoName, vm.path, vm.refName, "") },
                                 )

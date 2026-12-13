@@ -37,4 +37,16 @@
             android:targetClass="com.gitplay.app.MainActivity"
             android:targetPackage="com.gitplay.app" />
     </shortcut>
+    <shortcut
+        android:shortcutId="new_file"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_file"
+        android:shortcutShortLabel="@string/shortcut_new_file"
+        android:shortcutLongLabel="@string/shortcut_new_file_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="gitplay://go/new-file"
+            android:targetClass="com.gitplay.app.MainActivity"
+            android:targetPackage="com.gitplay.app" />
+    </shortcut>
 </shortcuts>

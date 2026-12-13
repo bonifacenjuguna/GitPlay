@@ -366,7 +366,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
 
 /** Asks for a file name, checking it as you type. The extension is not selected, so typing replaces just the name. */
 @Composable
-private fun NameDialog(
+internal fun NameDialog(
     title: String,
     initial: String,
     confirm: String,

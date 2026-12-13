@@ -56,19 +56,31 @@ fun openThread(actions: Actions, issue: GhIssue, fallbackOwner: String? = null, 
 fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
     val filters by vm.filters.collectAsStateWithLifecycle()
     val state by vm.items.state.collectAsStateWithLifecycle()
+    val studio by vm.studio.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(title = "Work", onMenu = onMenu)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
+            val segments = WorkKind.entries.size + 1
             WorkKind.entries.forEachIndexed { index, kind ->
                 SegmentedButton(
-                    selected = filters.kind == kind,
-                    onClick = { vm.setKind(kind) },
-                    shape = SegmentedButtonDefaults.itemShape(index, WorkKind.entries.size),
-                    label = { Text(kind.label) },
+                    selected = !studio && filters.kind == kind,
+                    onClick = { vm.showStudio(false); vm.setKind(kind) },
+                    shape = SegmentedButtonDefaults.itemShape(index, segments),
+                    label = { Text(kind.label, maxLines = 1) },
                 )
             }
+            SegmentedButton(
+                selected = studio,
+                onClick = { vm.showStudio(true) },
+                shape = SegmentedButtonDefaults.itemShape(WorkKind.entries.size, segments),
+                label = { Text("Studio", maxLines = 1) },
+            )
+        }
+        if (studio) {
+            com.gitplay.app.ui.editor.StudioPane(actions, Modifier.weight(1f).fillMaxWidth())
+            return@Column
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 10.dp),

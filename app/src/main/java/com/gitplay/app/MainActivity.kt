@@ -141,7 +141,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
             data.scheme == "gitplay" && data.host == "go" -> {
-                intent.data = null // from an app shortcut or a widget: gitplay://go/{inbox|assigned|reviews|new-issue} or gitplay://go/repo/{owner}/{repo}
+                intent.data = null // from an app shortcut or a widget: gitplay://go/{inbox|assigned|reviews|new-issue|studio|new-file} or gitplay://go/repo/{owner}/{repo}
                 val seg = data.pathSegments
                 val container = (application as GitPlayApp).container
                 if (seg.firstOrNull() == "repo") {

@@ -547,6 +547,11 @@ class WorkViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Whether the Work tab shows Studio (the editor's home) instead of issues and pull requests. */
+    private val _studio = MutableStateFlow(false)
+    val studio: StateFlow<Boolean> = _studio.asStateFlow()
+    fun showStudio(on: Boolean = true) { _studio.value = on }
+
     fun ensureLoaded() = items.ensureLoaded()
 
     /** Auto refresh: swap in a fresh first page of the open list, only if it changed. */
@@ -572,6 +577,7 @@ class WorkViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Jump to a preset, used by the Home tiles. */
     fun show(kind: WorkKind, role: WorkRole) {
+        _studio.value = false
         _filters.value = WorkFilters(kind = kind, role = role, open = true)
         items.refresh()
     }

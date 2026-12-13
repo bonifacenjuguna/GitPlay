@@ -7,7 +7,7 @@ import android.widget.RemoteViews
 import com.gitplay.app.R
 import com.gitplay.app.data.LaunchTarget
 
-/** Four buttons in a row: Notifications, Assigned to me, Review requests and New issue. Shows no account data. */
+/** Five buttons in a row: Notifications, Assigned to me, Review requests, New issue and New file. Shows no account data. */
 class QuickActionsWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -16,6 +16,7 @@ class QuickActionsWidget : AppWidgetProvider() {
         WidgetKit.tap(context, views, R.id.action_assigned, LaunchTarget.ASSIGNED)
         WidgetKit.tap(context, views, R.id.action_reviews, LaunchTarget.REVIEWS)
         WidgetKit.tap(context, views, R.id.action_new_issue, LaunchTarget.NEW_ISSUE)
+        WidgetKit.tap(context, views, R.id.action_new_file, LaunchTarget.NEW_FILE)
         ids.forEach { manager.updateAppWidget(it, views) }
     }
 }

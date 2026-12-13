@@ -42,14 +42,14 @@ object LaunchLinks {
 
 /**
  * Launcher shortcuts (long-press the app icon).
- *  - Static, in res/xml/shortcuts.xml: Notifications, Assigned to me, New issue.
+ *  - Static, in res/xml/shortcuts.xml: Notifications, Assigned to me, New issue, New file.
  *  - Dynamic: your bookmarked repositories, then recent ones, for as many slots as the launcher leaves free.
  *  - Pinned: "Add to home screen" in a repository's menu.
  * Names of repositories only appear on the launcher while you are signed in and the app lock is off.
  */
 object AppShortcuts {
     /** Shortcuts declared in res/xml/shortcuts.xml. They use up slots before dynamic ones. */
-    private const val STATIC_COUNT = 3
+    private const val STATIC_COUNT = 4
     private const val MAX_DYNAMIC = 3
 
     private class Source(val show: Boolean, val bookmarks: List<String>, val recents: List<String>)

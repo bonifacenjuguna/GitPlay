@@ -42,7 +42,8 @@ sealed interface DeepLink {
  * pinned shortcuts and widgets already on someone's home screen keep using it.
  */
 enum class LaunchTarget(val path: String) {
-    INBOX("inbox"), ASSIGNED("assigned"), REVIEWS("reviews"), NEW_ISSUE("new-issue");
+    INBOX("inbox"), ASSIGNED("assigned"), REVIEWS("reviews"), NEW_ISSUE("new-issue"),
+    STUDIO("studio"), NEW_FILE("new-file");
 
     companion object {
         fun fromPath(path: String?): LaunchTarget? = entries.firstOrNull { it.path == path }

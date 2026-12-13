@@ -74,4 +74,21 @@
             android:src="@drawable/ic_menu_new_issue"
             android:tint="@color/widget_text" />
     </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/action_new_file"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_ripple"
+        android:contentDescription="New file">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_file_plus"
+            android:tint="@color/widget_text" />
+    </FrameLayout>
 </LinearLayout>

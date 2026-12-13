@@ -8,6 +8,8 @@
     <string name="shortcut_assigned_long">Issues assigned to me</string>
     <string name="shortcut_new_issue">New issue</string>
     <string name="shortcut_new_issue_long">Create a new issue</string>
+    <string name="shortcut_new_file">New file</string>
+    <string name="shortcut_new_file_long">Write a new file in Studio</string>
 
     <!-- Widgets -->
     <string name="widget_work_name">Work summary</string>
@@ -15,7 +17,7 @@
     <string name="widget_bookmarks_name">Bookmarks</string>
     <string name="widget_bookmarks_description">Your newest bookmarked repositories, one tap away.</string>
     <string name="widget_quick_name">Quick actions</string>
-    <string name="widget_quick_description">Notifications, assigned issues, review requests and a new issue in one row.</string>
+    <string name="widget_quick_description">Notifications, assigned issues, review requests, a new issue and a new file in one row.</string>
     <string name="widget_refresh">Refresh</string>
     <string name="widget_assigned">Assigned</string>
     <string name="widget_reviews">To review</string>

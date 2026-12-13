@@ -161,6 +161,7 @@ fun HomeShell(
     }
     var accountSheet by remember { mutableStateOf(false) }
     var createKind by remember { mutableStateOf<CreateKind?>(null) }
+    var newFile by remember { mutableStateOf(false) }
     val reposState by main.repos.collectAsStateWithLifecycle()
     val counts by main.counts.collectAsStateWithLifecycle()
     // Work shortcuts switch tab, so unlike the other menu items they close the menu.
@@ -170,6 +171,12 @@ fun HomeShell(
         scope.launch { drawer.close() }
     }
 
+
+    val openStudio: () -> Unit = {
+        work.showStudio()
+        tabIndex = Tab.WORK.ordinal
+        scope.launch { drawer.close() }
+    }
 
     // Repository access lives on GitHub. Remember that we sent the user there so we reload when they come back.
     val openAccess: () -> Unit = {
@@ -194,6 +201,8 @@ fun HomeShell(
             com.gitplay.app.data.LaunchTarget.REVIEWS -> { work.show(WorkKind.PULLS, WorkRole.REVIEW); tabIndex = Tab.WORK.ordinal }
             com.gitplay.app.data.LaunchTarget.NEW_ISSUE -> createKind = CreateKind.ISSUE
             com.gitplay.app.data.LaunchTarget.INBOX -> actions.inbox()
+            com.gitplay.app.data.LaunchTarget.STUDIO -> { work.showStudio(); tabIndex = Tab.WORK.ordinal }
+            com.gitplay.app.data.LaunchTarget.NEW_FILE -> newFile = true
         }
         scope.launch { drawer.close() }
     }
@@ -244,12 +253,14 @@ fun HomeShell(
                         DrawerItem("Starred", painterResource(R.drawable.ic_menu_star)) { fromMenu(actions.starred) }
                         DrawerItem("Bookmarks", painterResource(Ic.BookmarkOutline), badge = bookmarks.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.bookmarks) }
                         DrawerItem("Recent", painterResource(Ic.History)) { fromMenu(actions.recent) }
+                        DrawerItem("Studio", painterResource(Ic.Code)) { openStudio() }
                         DrawerItem("Gists", painterResource(R.drawable.ic_menu_gist)) { fromMenu(actions.gists) }
                         DrawerItem("Projects", painterResource(R.drawable.ic_menu_project)) { fromMenu(actions.projects) }
                         DrawerItem("Organizations", painterResource(R.drawable.ic_menu_org)) { fromMenu(actions.orgs) }
 
                         DrawerLabel("Create")
                         DrawerItem("New repository", painterResource(R.drawable.ic_menu_new_repo)) { fromMenu(actions.newRepo) }
+                        DrawerItem("New file", painterResource(Ic.FilePlus)) { newFile = true }
                         DrawerItem("New issue", painterResource(R.drawable.ic_menu_new_issue)) { createKind = CreateKind.ISSUE }
                         DrawerItem("New pull request", painterResource(Ic.Pull)) { createKind = CreateKind.PULL }
                         DrawerItem("New branch", painterResource(Ic.Branch)) { createKind = CreateKind.BRANCH }
@@ -367,6 +378,17 @@ fun HomeShell(
             main = main,
             actions = actions,
             onDismiss = { createKind = null },
+        )
+    }
+
+    if (newFile) {
+        com.gitplay.app.ui.editor.NewFileDialog(
+            onDismiss = { newFile = false },
+            onCreated = { uri ->
+                newFile = false
+                scope.launch { drawer.close() }
+                actions.textEditor(uri)
+            },
         )
     }
 
