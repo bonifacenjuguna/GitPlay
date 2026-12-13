@@ -45,9 +45,10 @@ import com.gitplay.app.ui.Actions
 import com.gitplay.app.ui.RepoDetailViewModel
 import com.gitplay.app.ui.components.*
 
+// Ordered by how often people need them.
 private enum class RepoTab(val label: String) {
     CODE("Code"), ISSUES("Issues"), PULLS("Pull requests"),
-    COMMITS("Commits"), RELEASES("Releases"), ACTIONS("Actions"),
+    RELEASES("Releases"), COMMITS("Commits"), ACTIONS("Actions"),
 }
 
 @Composable

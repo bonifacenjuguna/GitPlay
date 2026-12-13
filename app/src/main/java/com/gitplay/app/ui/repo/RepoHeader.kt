@@ -22,14 +22,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.data.model.GhContributor
 import com.gitplay.app.ui.components.*
 
-/** One glass capsule of sections. A solid pill slides to the selected one, which is kept in view. */
+/**
+ * One glass capsule of sections. The pills are sized so four show in full and the fifth is cut in half,
+ * which tells people to swipe. A solid pill slides to the selected one.
+ */
 @Composable
 fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val scroll = rememberScrollState()
@@ -40,12 +43,21 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val x by animateDpAsState(with(density) { (spot?.first ?: 0).toDp() }, label = "pillX")
     val width by animateDpAsState(with(density) { (spot?.second ?: 0).toDp() }, label = "pillWidth")
     LaunchedEffect(selected, spot, viewport) {
-        spot?.let { scroll.animateScrollTo((it.first + it.second / 2 - viewport / 2).coerceAtLeast(0)) }
+        val before = spots[selected - 1]?.second ?: 0
+        spot?.let { scroll.animateScrollTo(if (selected == 0) 0 else (it.first - before / 2).coerceAtLeast(0)) }
+    }
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelLarge
+    // Padding that makes 4 pills plus half of the 5th fill the capsule, within comfortable limits.
+    val side = with(density) {
+        val texts = labels.take(5).map { measurer.measure(it, labelStyle, maxLines = 1).size.width }
+        val used = texts.take(4).sum() + texts.last() / 2
+        ((viewport - 4.dp.toPx() - used) / 9f).toDp().coerceIn(6.dp, 20.dp)
     }
     val shape = CircleShape
 
     // Opaque behind the capsule so rows do not show through while it is pinned.
-    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = ScreenPadding, vertical = 6.dp)) {
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Box(
             Modifier.fillMaxWidth()
                 .liquidGlass(shape, 24.dp, rememberAmbient(), depth = 12.dp)
@@ -65,7 +77,7 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                             .height(36.dp)
                             .clip(shape)
                             .selectable(selected = i == selected, role = Role.Tab) { onSelect(i) }
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = side),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
