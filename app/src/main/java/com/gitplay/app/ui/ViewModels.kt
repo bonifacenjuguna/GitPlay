@@ -178,6 +178,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     /** True once after sign-in when the app isn't installed anywhere: the UI opens GitHub's repository-access page. */
     val installPrompt: StateFlow<Boolean> = _installPrompt.asStateFlow()
     fun consumeInstallPrompt() { _installPrompt.value = false }
+
+    /** Hands the latest counts to the Work summary widget, so it matches what Home shows. */
+    private fun publishCounts() {
+        val c = _counts.value
+        com.gitplay.app.widget.WorkSummaryWidget.publish(container.appContext, container.tokenStore.activeLogin.value, c.assigned, c.pulls, c.reviews)
+    }
     private var awaitingInstall = false
     private var job: Job? = null
     private var quietJob: Job? = null
@@ -268,6 +274,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             val p = pulls.await().getOrNull()
             val r = reviews.await().getOrNull()
             _counts.value = WorkCounts(assigned = a ?: before.assigned, pulls = p ?: before.pulls, reviews = r ?: before.reviews)
+            publishCounts()
 
             reposCall?.await()?.getOrNull()?.let { list ->
                 reposCheckedAt = now
@@ -326,6 +333,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 pulls = pullsCall.await().getOrNull(),
                 reviews = reviewCall.await().getOrNull(),
             )
+            publishCounts()
             reposCheckedAt = System.currentTimeMillis()
             _lastUpdated.value = reposCheckedAt
         }

@@ -1,3 +1,9 @@
 <resources>
     <color name="splash_background">#FF000000</color>
+
+    <color name="widget_surface">#FF1C1D21</color>
+    <color name="widget_tile">#FF2A2B30</color>
+    <color name="widget_text">#FFF2F2F5</color>
+    <color name="widget_muted">#FFA9ABB3</color>
+    <color name="widget_ripple">#33FFFFFF</color>
 </resources>

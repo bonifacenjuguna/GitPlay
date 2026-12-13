@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static launcher shortcuts. Keep STATIC_COUNT in AppShortcuts.kt equal to the number of shortcuts here. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="inbox"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_inbox"
+        android:shortcutShortLabel="@string/shortcut_inbox"
+        android:shortcutLongLabel="@string/shortcut_inbox_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="gitplay://go/inbox"
+            android:targetClass="com.gitplay.app.MainActivity"
+            android:targetPackage="com.gitplay.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="assigned"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_assigned"
+        android:shortcutShortLabel="@string/shortcut_assigned"
+        android:shortcutLongLabel="@string/shortcut_assigned_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="gitplay://go/assigned"
+            android:targetClass="com.gitplay.app.MainActivity"
+            android:targetPackage="com.gitplay.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_issue"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_issue"
+        android:shortcutShortLabel="@string/shortcut_new_issue"
+        android:shortcutLongLabel="@string/shortcut_new_issue_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="gitplay://go/new-issue"
+            android:targetClass="com.gitplay.app.MainActivity"
+            android:targetPackage="com.gitplay.app" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="horizontal"
+    android:padding="6dp">
+
+    <FrameLayout
+        android:id="@+id/action_inbox"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_ripple"
+        android:contentDescription="Notifications">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_bell_outline"
+            android:tint="@color/widget_text" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/action_assigned"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_ripple"
+        android:contentDescription="Assigned to me">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_menu_assigned"
+            android:tint="@color/widget_text" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/action_reviews"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_ripple"
+        android:contentDescription="Review requests">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_menu_review"
+            android:tint="@color/widget_text" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/action_new_issue"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_ripple"
+        android:contentDescription="New issue">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_menu_new_issue"
+            android:tint="@color/widget_text" />
+    </FrameLayout>
+</LinearLayout>

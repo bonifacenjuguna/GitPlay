@@ -33,6 +33,20 @@ sealed interface DeepLink {
     data class Commit(val owner: String, val name: String, val sha: String) : DeepLink
     /** A workflow run, opened from a notification. */
     data class Run(val owner: String, val name: String, val runId: Long) : DeepLink
+    /** A place opened from an app shortcut or a home-screen widget. */
+    data class Go(val target: LaunchTarget) : DeepLink
+}
+
+/**
+ * Places that app shortcuts and widgets open directly. The [path] is the part after gitplay://go/, so it must never change:
+ * pinned shortcuts and widgets already on someone's home screen keep using it.
+ */
+enum class LaunchTarget(val path: String) {
+    INBOX("inbox"), ASSIGNED("assigned"), REVIEWS("reviews"), NEW_ISSUE("new-issue");
+
+    companion object {
+        fun fromPath(path: String?): LaunchTarget? = entries.firstOrNull { it.path == path }
+    }
 }
 
 /** How Bookmarks and Recent are ordered. SAVED keeps the order they were added (or opened). */

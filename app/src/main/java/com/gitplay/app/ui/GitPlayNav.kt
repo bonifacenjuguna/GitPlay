@@ -279,6 +279,11 @@ fun GitPlayRoot(container: AppContainer) {
             is DeepLink.Thread -> actions.thread(link.owner, link.name, link.number)
             is DeepLink.Commit -> actions.commit(link.owner, link.name, link.sha)
             is DeepLink.Run -> actions.run(link.owner, link.name, link.runId)
+            is DeepLink.Go -> {
+                // Start from Home, so back never lands in whatever was open when the shortcut was tapped.
+                nav.popBackStack(HOME, inclusive = false)
+                if (link.target == com.gitplay.app.data.LaunchTarget.INBOX) actions.inbox() else container.homeCommand.value = link.target
+            }
         }
     }
 
@@ -319,7 +324,7 @@ fun GitPlayRoot(container: AppContainer) {
         page(LOGIN) { ScrollWhenShort { LoginScreen(authVm, accounts = mainVm.accounts, onUseAccount = mainVm::switchAccount) } }
 
         page(HOME, maxWidth = androidx.compose.ui.unit.Dp.Unspecified) {
-            HomeShell(main = mainVm, explore = exploreVm, work = workVm, prefs = container.prefs, actions = actions)
+            HomeShell(main = mainVm, explore = exploreVm, work = workVm, prefs = container.prefs, actions = actions, commands = container.homeCommand)
         }
 
         page(REPO, arguments = listOf(stringArg("owner"), stringArg("name"))) { entry ->

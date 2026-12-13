@@ -143,6 +143,12 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                             text = { Text("Copy clone URL") },
                             onClick = { menu = false; copyText(context, "Clone URL", "$webUrl.git") },
                         )
+                        if (com.gitplay.app.shortcuts.AppShortcuts.canPin(context)) {
+                            DropdownMenuItem(
+                                text = { Text("Add to home screen") },
+                                onClick = { menu = false; com.gitplay.app.shortcuts.AppShortcuts.pinRepo(context, vm.owner, vm.name) },
+                            )
+                        }
                         DropdownMenuItem(text = { Text("View ${vm.owner}") }, onClick = { menu = false; actions.user(vm.owner) })
                         if (repo?.canAdmin != true) {
                             DropdownMenuItem(

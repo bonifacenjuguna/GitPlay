@@ -24,6 +24,7 @@ import com.gitplay.app.ui.lock.LockScreen
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gitplay.app.data.DeepLink
+import com.gitplay.app.data.LaunchTarget
 import com.gitplay.app.notify.RunWatcher
 import com.gitplay.app.ui.GitPlayRoot
 import com.gitplay.app.ui.theme.GitPlayTheme
@@ -137,6 +138,16 @@ class MainActivity : FragmentActivity() {
                 val id = seg.getOrNull(2)?.toLongOrNull()
                 if (seg.size >= 3 && id != null) {
                     (application as GitPlayApp).container.pendingLink.value = DeepLink.Run(seg[0], seg[1], id)
+                }
+            }
+            data.scheme == "gitplay" && data.host == "go" -> {
+                intent.data = null // from an app shortcut or a widget: gitplay://go/{inbox|assigned|reviews|new-issue} or gitplay://go/repo/{owner}/{repo}
+                val seg = data.pathSegments
+                val container = (application as GitPlayApp).container
+                if (seg.firstOrNull() == "repo") {
+                    if (seg.size >= 3) container.pendingLink.value = DeepLink.Repo(seg[1], seg[2])
+                } else {
+                    LaunchTarget.fromPath(seg.firstOrNull())?.let { container.pendingLink.value = DeepLink.Go(it) }
                 }
             }
             data.scheme == "https" && data.host in GITHUB_HOSTS -> {

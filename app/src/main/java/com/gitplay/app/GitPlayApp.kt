@@ -34,6 +34,8 @@ class GitPlayApp : Application() {
         RunNotifier.ensureChannels(this)
         com.gitplay.app.ui.downloads.Downloads.ensureChannel(this)
         RunWatcher.sync(this) // picks the watching back up after a reboot or an app update
+        com.gitplay.app.shortcuts.AppShortcuts.start(this)
+        com.gitplay.app.widget.WidgetSync.start(this)
     }
 }
 
@@ -50,6 +52,9 @@ class AppContainer(context: Context) {
 
     /** Set when a github.com link is opened with GitPlay; consumed by the navigation host. */
     val pendingLink = MutableStateFlow<DeepLink?>(null)
+
+    /** Set by a shortcut or widget that needs Home to do something (open Work, start a new issue); Home clears it. */
+    val homeCommand = MutableStateFlow<com.gitplay.app.data.LaunchTarget?>(null)
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -115,7 +120,7 @@ class AppContainer(context: Context) {
         stats.reset()
         clearCache()
         prefs.wipeEverything()
-        listOf("gitplay_stats", "gitplay_login", "feedback_card").forEach {
+        listOf("gitplay_stats", "gitplay_login", "feedback_card", "gitplay_widgets").forEach {
             appContext.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
     }

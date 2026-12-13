@@ -58,7 +58,38 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="github.com" />
             </intent-filter>
+            <!-- Long-press the app icon: Notifications, Assigned to me, New issue (plus your bookmarked repositories, added in code). -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Home-screen widgets. -->
+        <receiver
+            android:name=".widget.WorkSummaryWidget"
+            android:exported="false"
+            android:label="@string/widget_work_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_work_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.BookmarksWidget"
+            android:exported="false"
+            android:label="@string/widget_bookmarks_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bookmarks_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.QuickActionsWidget"
+            android:exported="false"
+            android:label="@string/widget_quick_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_info" />
+        </receiver>
 
         <!-- Buttons on workflow notifications ("Mute repo", "Stop watching"). -->
         <receiver

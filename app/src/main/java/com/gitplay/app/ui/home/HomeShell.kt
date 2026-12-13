@@ -136,6 +136,7 @@ fun HomeShell(
     work: WorkViewModel,
     prefs: UserPrefs,
     actions: Actions,
+    commands: kotlinx.coroutines.flow.MutableStateFlow<com.gitplay.app.data.LaunchTarget?>,
 ) {
     // The hamburger lives on the start screen only, so it follows the "Start screen" setting live.
     val startIndex = prefs.startTab.collectAsStateWithLifecycle().value.ordinal
@@ -182,6 +183,19 @@ fun HomeShell(
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { main.onAppResumed() }
+    // An app shortcut or widget asked Home to open something.
+    val command by commands.collectAsStateWithLifecycle()
+    LaunchedEffect(command) {
+        val target = command ?: return@LaunchedEffect
+        commands.value = null
+        when (target) {
+            com.gitplay.app.data.LaunchTarget.ASSIGNED -> { work.show(WorkKind.ISSUES, WorkRole.ASSIGNED); tabIndex = Tab.WORK.ordinal }
+            com.gitplay.app.data.LaunchTarget.REVIEWS -> { work.show(WorkKind.PULLS, WorkRole.REVIEW); tabIndex = Tab.WORK.ordinal }
+            com.gitplay.app.data.LaunchTarget.NEW_ISSUE -> createKind = CreateKind.ISSUE
+            com.gitplay.app.data.LaunchTarget.INBOX -> actions.inbox()
+        }
+        scope.launch { drawer.close() }
+    }
     // Auto refresh: only what changes while you watch (counters, repositories, the open Work list).
     // Explore is public trending, so it is left alone. Seconds are set in Settings.
     val autoSeconds by prefs.autoRefreshSeconds.collectAsStateWithLifecycle()
