@@ -7,6 +7,32 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.gitplay.app.ui.components.FileTypeIcon
+import com.gitplay.app.ui.components.matchesQuery
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,18 +119,28 @@ private const val COLOUR_LIMIT = 80_000
 @Composable
 fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
     val wrap by prefs.wrapLines.collectAsStateWithLifecycle()
     val numbers by prefs.lineNumbers.collectAsStateWithLifecycle()
     val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
-    var askLeave by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+
+    /** Something that would replace the text on screen (leaving, another file, a new file) waits here while unsaved changes are dealt with. */
+    var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun guarded(action: () -> Unit) {
+        if (vm.dirty) waiting = action else action()
+    }
 
     val entry = vm.download
     val name = entry?.name.orEmpty()
-    val leave = { if (vm.dirty) askLeave = true else onBack() }
-    BackHandler(enabled = vm.dirty) { askLeave = true }
+    val ready = vm.phase == EditorPhase.READY
+    BackHandler(enabled = vm.dirty) { guarded(onBack) }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
     LaunchedEffect(vm.notice) {
         val n = vm.notice ?: return@LaunchedEffect
@@ -117,18 +153,69 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
         if (result == SnackbarResult.ActionPerformed) vm.saveCopy()
     }
 
-    if (askLeave) {
+    waiting?.let { action ->
         AlertDialog(
-            onDismissRequest = { askLeave = false },
+            onDismissRequest = { waiting = null },
             title = { Text("Save your changes?") },
             text = { Text("“$name” has changes that aren’t saved.") },
             confirmButton = {
                 Row {
-                    TextButton(onClick = { askLeave = false; onBack() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { askLeave = false; vm.save { onBack() } }) { Text("Save") }
+                    TextButton(onClick = { waiting = null; vm.discard(); action() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { waiting = null; vm.save { action() } }) { Text("Save") }
                 }
             },
-            dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { waiting = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (vm.pendingDraft != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Restore your unsaved text?") },
+            text = { Text("GitPlay kept a draft of “$name” that was never saved, perhaps because the app closed while you were typing.") },
+            confirmButton = { TextButton(onClick = vm::restoreDraft) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = vm::dropDraft) { Text("Discard draft") } },
+        )
+    }
+
+    if (vm.conflict) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("This file changed") },
+            text = { Text("Another app changed “$name” after you opened it. Saving now would replace that change.") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = vm::reload) { Text("Reload") }
+                    TextButton(onClick = vm::copyInsteadOfOverwrite) { Text("Save a copy") }
+                    TextButton(onClick = vm::overwrite) { Text("Overwrite", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+        )
+    }
+
+    if (renaming && entry != null) {
+        val others = remember(renaming) { Downloads.list(context).map { it.name } }
+        NameDialog(
+            title = "Rename file",
+            initial = entry.name,
+            confirm = "Rename",
+            existing = others,
+            ignore = entry.name,
+            onConfirm = { renaming = false; if (it != entry.name) vm.rename(it) },
+            onDismiss = { renaming = false },
+        )
+    }
+
+    if (creating) {
+        val others = remember(creating) { Downloads.list(context).map { it.name } }
+        NameDialog(
+            title = "New file",
+            initial = "untitled.txt",
+            confirm = "Create",
+            existing = others,
+            ignore = null,
+            onConfirm = { creating = false; vm.createFile(it) },
+            onDismiss = { creating = false },
         )
     }
 
@@ -151,88 +238,236 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
         )
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) },
-        topBar = {
-            BackTopBar(
-                title = if (vm.dirty) "$name  •" else name.ifEmpty { "Editor" },
-                onBack = leave,
-                actions = {
-                    val ready = vm.phase == EditorPhase.READY
-                    IconButton(onClick = vm::undo, enabled = ready && vm.canUndo) { Icon(painterResource(Ic.Undo), "Undo", Modifier.size(22.dp)) }
-                    IconButton(onClick = vm::redo, enabled = ready && vm.canRedo) { Icon(painterResource(Ic.Redo), "Redo", Modifier.size(22.dp)) }
-                    IconButton(onClick = { vm.save() }, enabled = ready && vm.dirty && !vm.saving) {
-                        Icon(painterResource(Ic.Save), "Save", Modifier.size(22.dp))
-                    }
-                    Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (ready) {
-                            DropdownMenuItem(
-                                text = { Text("Save") },
-                                leadingIcon = { Icon(painterResource(Ic.Save), null, Modifier.size(20.dp)) },
-                                enabled = vm.dirty && !vm.saving,
-                                onClick = { menu = false; vm.save() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Wrap long lines") },
-                                leadingIcon = { Icon(painterResource(Ic.Wrap), null, Modifier.size(20.dp)) },
-                                trailingIcon = { if (wrap) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
-                                onClick = { menu = false; prefs.setWrapLines(!wrap) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Line numbers") },
-                                leadingIcon = { Icon(painterResource(Ic.Code), null, Modifier.size(20.dp)) },
-                                trailingIcon = { if (numbers) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
-                                onClick = { menu = false; prefs.setLineNumbers(!numbers) },
-                            )
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = false, // a swipe from the edge would fight with the back gesture and with selecting text
+        drawerContent = {
+            ModalDrawerSheet {
+                EditorPanel(
+                    currentUri = vm.currentUri,
+                    visible = drawer.isOpen,
+                    onNew = { scope.launch { drawer.close() }; guarded { creating = true } },
+                    onPick = { picked ->
+                        scope.launch { drawer.close() }
+                        if (picked.uri != vm.currentUri) guarded { vm.open(picked.uri) }
+                    },
+                )
+            }
+        },
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) },
+            topBar = {
+                BackTopBar(
+                    title = if (vm.dirty) "$name  •" else name.ifEmpty { "Editor" },
+                    onBack = { guarded(onBack) },
+                    actions = {
+                        IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.size(42.dp)) {
+                            Icon(Icons.Default.Menu, "Files", Modifier.size(22.dp))
                         }
-                        if (entry != null) {
-                            DropdownMenuItem(
-                                text = { Text("Open with other apps") },
-                                leadingIcon = { Icon(painterResource(Ic.OpenNew), null, Modifier.size(20.dp)) },
-                                onClick = { menu = false; Downloads.openElsewhere(context, entry) },
-                            )
+                        IconButton(onClick = vm::undo, enabled = ready && vm.canUndo, modifier = Modifier.size(42.dp)) {
+                            Icon(painterResource(Ic.Undo), "Undo", Modifier.size(22.dp))
                         }
-                        if (ready && entry != null) {
-                            DropdownMenuItem(
-                                text = { Text("Share") },
-                                leadingIcon = { Icon(painterResource(Ic.Share), null, Modifier.size(20.dp)) },
-                                onClick = { menu = false; share(context, vm, entry) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("File info") },
-                                leadingIcon = { Icon(painterResource(Ic.File), null, Modifier.size(20.dp)) },
-                                onClick = { menu = false; showInfo = true },
-                            )
+                        IconButton(onClick = vm::redo, enabled = ready && vm.canRedo, modifier = Modifier.size(42.dp)) {
+                            Icon(painterResource(Ic.Redo), "Redo", Modifier.size(22.dp))
                         }
-                        DropdownMenuItem(text = { Text("Close") }, onClick = { menu = false; leave() })
-                    }
-                    }
-                },
+                        IconButton(onClick = { vm.save() }, enabled = ready && vm.dirty && !vm.saving, modifier = Modifier.size(42.dp)) {
+                            Icon(painterResource(Ic.Save), "Save", Modifier.size(22.dp))
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.MoreVert, "More") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (ready) {
+                                    DropdownMenuItem(
+                                        text = { Text("New file") },
+                                        leadingIcon = { Icon(painterResource(Ic.FilePlus), null, Modifier.size(20.dp)) },
+                                        onClick = { menu = false; guarded { creating = true } },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Save") },
+                                        leadingIcon = { Icon(painterResource(Ic.Save), null, Modifier.size(20.dp)) },
+                                        enabled = vm.dirty && !vm.saving,
+                                        onClick = { menu = false; vm.save() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Save a copy") },
+                                        leadingIcon = { Icon(painterResource(Ic.Copy), null, Modifier.size(20.dp)) },
+                                        enabled = !vm.saving,
+                                        onClick = { menu = false; vm.saveCopy() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Rename") },
+                                        leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(20.dp)) },
+                                        onClick = { menu = false; renaming = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Wrap long lines") },
+                                        leadingIcon = { Icon(painterResource(Ic.Wrap), null, Modifier.size(20.dp)) },
+                                        trailingIcon = { if (wrap) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                                        onClick = { menu = false; prefs.setWrapLines(!wrap) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Line numbers") },
+                                        leadingIcon = { Icon(painterResource(Ic.Code), null, Modifier.size(20.dp)) },
+                                        trailingIcon = { if (numbers) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                                        onClick = { menu = false; prefs.setLineNumbers(!numbers) },
+                                    )
+                                }
+                                if (entry != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Open with other apps") },
+                                        leadingIcon = { Icon(painterResource(Ic.OpenNew), null, Modifier.size(20.dp)) },
+                                        onClick = { menu = false; Downloads.openElsewhere(context, entry) },
+                                    )
+                                }
+                                if (ready && entry != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Share") },
+                                        leadingIcon = { Icon(painterResource(Ic.Share), null, Modifier.size(20.dp)) },
+                                        onClick = { menu = false; share(context, vm, entry) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("File info") },
+                                        leadingIcon = { Icon(painterResource(Ic.File), null, Modifier.size(20.dp)) },
+                                        onClick = { menu = false; showInfo = true },
+                                    )
+                                }
+                                DropdownMenuItem(text = { Text("Close") }, onClick = { menu = false; guarded(onBack) })
+                            }
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            when (vm.phase) {
+                EditorPhase.LOADING -> LoadingState(Modifier.padding(padding))
+                EditorPhase.FAILED -> MessageState(
+                    icon = painterResource(Ic.File),
+                    title = if (vm.tooBig) "Too big to edit here" else "Can’t edit this file here",
+                    message = vm.failure.orEmpty(),
+                    modifier = Modifier.padding(padding),
+                    actionLabel = "Open with other apps",
+                    onAction = { entry?.let { Downloads.openElsewhere(context, it) } },
+                )
+                EditorPhase.READY -> EditorBody(
+                    vm = vm,
+                    fileName = name,
+                    fontSize = fontSize,
+                    wrap = wrap,
+                    showNumbers = numbers,
+                    modifier = Modifier.padding(padding).fillMaxSize().navigationBarsPadding().imePadding(),
+                )
+            }
+        }
+    }
+}
+
+/** Asks for a file name, checking it as you type. The extension is not selected, so typing replaces just the name. */
+@Composable
+private fun NameDialog(
+    title: String,
+    initial: String,
+    confirm: String,
+    existing: List<String>,
+    ignore: String?,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.substringBeforeLast('.', initial).length))) }
+    val focus = remember { FocusRequester() }
+    val problem = remember(field.text, existing) { nameProblem(field.text, existing, ignore) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = field,
+                onValueChange = { field = it },
+                singleLine = true,
+                isError = problem != null && field.text.isNotBlank(),
+                supportingText = { Text(if (field.text.isBlank()) "Include the extension, like notes.md" else problem ?: "Saved in Downloads/GitPlay") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         },
-    ) { padding ->
-        when (vm.phase) {
-            EditorPhase.LOADING -> LoadingState(Modifier.padding(padding))
-            EditorPhase.FAILED -> MessageState(
-                icon = painterResource(Ic.File),
-                title = if (vm.tooBig) "Too big to edit here" else "Can’t edit this file here",
-                message = vm.failure.orEmpty(),
-                modifier = Modifier.padding(padding),
-                actionLabel = "Open with other apps",
-                onAction = { entry?.let { Downloads.openElsewhere(context, it) } },
+        confirmButton = { TextButton(onClick = { onConfirm(field.text.trim()) }, enabled = problem == null) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The side panel: New file, a search box, and your text files in Downloads/GitPlay, most recently edited first. */
+@Composable
+private fun EditorPanel(currentUri: String, visible: Boolean, onNew: () -> Unit, onPick: (Download) -> Unit) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    var query by rememberSaveable { mutableStateOf("") }
+    var files by remember { mutableStateOf<List<Download>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        files = withContext(Dispatchers.IO) {
+            Downloads.list(context)
+                .filter { isKnownText(it.name) || it.uri == currentUri }
+                .filter { Downloads.exists(context, it) }
+                .map { it to (Downloads.stamp(context, it).second.takeIf { t -> t > 0 } ?: it.at) }
+                .sortedByDescending { it.second }
+                .map { it.first }
+        }
+        loaded = true
+    }
+
+    val shown = remember(files, query) { files.filter { matchesQuery(it.name, query) } }
+    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        Text("Files", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        FilledTonalButton(onClick = onNew, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+            Icon(painterResource(Ic.FilePlus), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("New file")
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            placeholder = { Text("Search files") },
+            leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
+        )
+        if (loaded && shown.isEmpty()) {
+            Text(
+                if (files.isEmpty()) "No text files yet. Create one, or download one from a repository." else "Nothing matches “$query”.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
-            EditorPhase.READY -> EditorBody(
-                vm = vm,
-                fileName = name,
-                fontSize = fontSize,
-                wrap = wrap,
-                showNumbers = numbers,
-                modifier = Modifier.padding(padding).fillMaxSize().navigationBarsPadding().imePadding(),
-            )
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(shown, key = { it.uri }) { d ->
+                val current = d.uri == currentUri
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(if (current) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { onPick(d) }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FileTypeIcon(d.name, isDir = false, size = 28.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            d.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (current) scheme.primary else scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(formatSize(d.bytes), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }

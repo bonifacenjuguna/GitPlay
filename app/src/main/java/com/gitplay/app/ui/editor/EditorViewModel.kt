@@ -12,7 +12,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gitplay.app.ui.downloads.Download
 import com.gitplay.app.ui.downloads.Downloads
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A short message for the snackbar. [offerCopy] adds a "Save a copy" button, for when the file itself can't be changed. */
 class Notice(val text: String, val offerCopy: Boolean = false) {
@@ -25,8 +29,11 @@ enum class EditorPhase { LOADING, READY, FAILED }
  * Holds one open file: its text and cursor, what is on disk, undo history and the save in progress. Lives through
  * rotation. The text is never dropped by a failed save: the buffer stays and a [Notice] says why.
  */
-class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
+class EditorViewModel(app: Context, firstUri: String) : ViewModel() {
     private val app = app.applicationContext
+
+    /** The file on screen. Changes when you pick another file in the panel, create one, or save a copy. */
+    var currentUri by mutableStateOf(firstUri); private set
 
     var phase by mutableStateOf(EditorPhase.LOADING); private set
     var failure by mutableStateOf<String?>(null); private set
@@ -48,6 +55,14 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
     var saving by mutableStateOf(false); private set
     var notice by mutableStateOf<Notice?>(null); private set
 
+    /** Unsaved text found from an earlier session, waiting for "Restore" or "Discard". */
+    var pendingDraft by mutableStateOf<String?>(null); private set
+
+    /** The file on disk no longer matches what was opened: another app changed it. Waiting for Overwrite, Save a copy or Reload. */
+    var conflict by mutableStateOf(false); private set
+    private var conflictAfter: (() -> Unit)? = null
+    private var draftJob: Job? = null
+
     private val history = UndoHistory()
     var canUndo by mutableStateOf(false); private set
     var canRedo by mutableStateOf(false); private set
@@ -57,8 +72,10 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
     fun load() {
         phase = EditorPhase.LOADING
         failure = null
+        pendingDraft = null
+        val uri = currentUri
         viewModelScope.launch {
-            val entry = Downloads.find(app, uri) ?: fallbackEntry()
+            val entry = Downloads.find(app, uri) ?: fallbackEntry(uri)
             download = entry
             when (val r = Downloads.readText(app, entry)) {
                 is Downloads.ReadOutcome.Failed -> {
@@ -83,13 +100,21 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
                         tier == SizeTier.LARGE -> Notice("Large file: colours are off to keep typing smooth.")
                         else -> null
                     }
+                    val draft = EditorDrafts.read(app, uri)
+                    if (draft == null) {
+                        // nothing waiting
+                    } else if (draft == f.text) {
+                        EditorDrafts.delete(app, uri)
+                    } else {
+                        pendingDraft = draft
+                    }
                 }
             }
         }
     }
 
     /** The file isn't in the Downloads list (it was removed from it): edit it anyway, named after its path. */
-    private suspend fun fallbackEntry(): Download {
+    private fun fallbackEntry(uri: String): Download {
         val parsed = Uri.parse(uri)
         val name = Downloads.displayName(app, parsed) ?: parsed.lastPathSegment?.substringAfterLast('/') ?: "file"
         return Download(name, uri, 0L, 0L, "text/plain")
@@ -103,8 +128,40 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
             history.record(old.text, next.text, old.selection.start, next.selection.end, SystemClock.elapsedRealtime())
             dirty = next.text != saved
             syncHistory()
+            scheduleDraft(next.text)
         }
         value = next
+    }
+
+    /** A moment after you stop typing, the text is copied to a private draft (or the draft is removed if it matches the file again). */
+    private fun scheduleDraft(text: String) {
+        draftJob?.cancel()
+        val key = currentUri
+        draftJob = viewModelScope.launch {
+            delay(800)
+            if (dirty) EditorDrafts.write(app, key, text) else EditorDrafts.delete(app, key)
+        }
+    }
+
+    fun restoreDraft() {
+        val draft = pendingDraft ?: return
+        pendingDraft = null
+        history.record(saved, draft, 0, draft.length, SystemClock.elapsedRealtime())
+        value = TextFieldValue(draft, TextRange(draft.length))
+        dirty = draft != saved
+        syncHistory()
+    }
+
+    fun dropDraft() {
+        pendingDraft = null
+        discard()
+    }
+
+    /** Throws away the draft of the open file. Called when you choose Discard. */
+    fun discard() {
+        draftJob?.cancel()
+        val key = currentUri
+        viewModelScope.launch { EditorDrafts.delete(app, key) }
     }
 
     fun undo() {
@@ -119,6 +176,7 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
         value = TextFieldValue(a.text, TextRange(a.cursor))
         dirty = a.text != saved
         syncHistory()
+        scheduleDraft(a.text)
     }
 
     private fun syncHistory() {
@@ -126,14 +184,26 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
         canRedo = history.canRedo
     }
 
-    /** Writes the text to the same file. [after] runs once it is safely on disk (or at once if there was nothing to save). */
-    fun save(after: (() -> Unit)? = null) {
+    /**
+     * Writes the text to the same file. [after] runs once it is safely on disk (or at once if there was nothing to save).
+     * Unless [force], it first checks the file still holds what was opened; if another app changed it, [conflict] asks you.
+     */
+    fun save(force: Boolean = false, after: (() -> Unit)? = null) {
         val entry = download ?: return
         if (saving || phase != EditorPhase.READY) return
         if (!dirty) { after?.invoke(); return }
         saving = true
         val text = value.text
         viewModelScope.launch {
+            if (!force) {
+                val onDisk = (Downloads.readText(app, entry) as? Downloads.ReadOutcome.Ok)?.file?.text
+                if (onDisk != null && onDisk != saved) {
+                    conflictAfter = after
+                    conflict = true
+                    saving = false
+                    return@launch
+                }
+            }
             when (val r = Downloads.writeText(app, entry, text, ending, bom)) {
                 is Downloads.WriteOutcome.Saved -> {
                     saved = text
@@ -141,12 +211,41 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
                     download = r.download
                     fileBytes = r.bytes
                     notice = Notice("Saved")
+                    if (!dirty) {
+                        draftJob?.cancel()
+                        EditorDrafts.delete(app, currentUri)
+                    }
                     after?.invoke()
                 }
                 is Downloads.WriteOutcome.Failed -> notice = Notice(r.reason, offerCopy = r.canCopy)
             }
             saving = false
         }
+    }
+
+    /** The conflict dialog's three answers. */
+    fun overwrite() {
+        val after = conflictAfter
+        conflict = false
+        conflictAfter = null
+        save(force = true, after = after)
+    }
+
+    fun reload() {
+        conflict = false
+        conflictAfter = null
+        draftJob?.cancel()
+        val key = currentUri
+        viewModelScope.launch {
+            EditorDrafts.delete(app, key)
+            load()
+        }
+    }
+
+    fun copyInsteadOfOverwrite() {
+        conflict = false
+        conflictAfter = null
+        saveCopy()
     }
 
     /** Puts the current text in a new file next to the original and carries on editing that one. */
@@ -161,14 +260,61 @@ class EditorViewModel(app: Context, private val uri: String) : ViewModel() {
             if (made == null) {
                 notice = Notice("Couldn’t save a copy. Your text is still here.")
             } else {
+                draftJob?.cancel()
+                EditorDrafts.delete(app, currentUri) // its text now lives in the copy
                 saved = text
                 dirty = value.text != text
                 download = made
+                currentUri = made.uri
                 fileBytes = made.bytes
                 notice = Notice("Saved a copy as ${made.name}")
             }
             saving = false
         }
+    }
+
+    /** Renames the open file in place. Unsaved text stays, and its draft moves with the file if the Uri changes. */
+    fun rename(newName: String) {
+        val entry = download ?: return
+        if (saving || phase != EditorPhase.READY) return
+        viewModelScope.launch {
+            when (val r = Downloads.rename(app, entry, newName)) {
+                is Downloads.RenameOutcome.Renamed -> {
+                    val old = currentUri
+                    download = r.download
+                    if (r.download.uri != old) {
+                        currentUri = r.download.uri
+                        EditorDrafts.move(app, old, r.download.uri)
+                    }
+                    notice = Notice("Renamed to ${r.download.name}")
+                }
+                is Downloads.RenameOutcome.Failed -> notice = Notice(r.reason)
+            }
+        }
+    }
+
+    /** Creates a new file (with a starter for its type) and opens it. The caller has already dealt with unsaved changes. */
+    fun createFile(name: String) {
+        if (saving) return
+        viewModelScope.launch {
+            val made = Downloads.createText(app, name.trim(), starterFor(name.trim()))
+            if (made == null) notice = Notice("Couldn’t create the file.") else open(made.uri)
+        }
+    }
+
+    /** Switches to another file. The caller has already dealt with unsaved changes. */
+    fun open(newUri: String) {
+        if (newUri == currentUri && phase == EditorPhase.READY) return
+        draftJob?.cancel()
+        currentUri = newUri
+        value = TextFieldValue("")
+        saved = ""
+        dirty = false
+        history.clear()
+        syncHistory()
+        conflict = false
+        conflictAfter = null
+        load()
     }
 
     fun noticeShown(n: Notice) {

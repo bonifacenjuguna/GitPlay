@@ -133,6 +133,14 @@ class EditorLogicTest {
         assertEquals(".env (copy)", copyName(".env", emptyList()))
     }
 
+    @Test fun startersMatchTheExtension() {
+        assertEquals("", starterFor("notes.txt"))
+        assertEquals("# readme\n\n", starterFor("readme.md"))
+        assertTrue(starterFor("page.HTML").startsWith("<!DOCTYPE html>"))
+        assertTrue(starterFor("run.sh").startsWith("#!/usr/bin/env bash"))
+        assertEquals("{\n  \n}\n", starterFor("data.json"))
+    }
+
     // ---- undo ----
 
     private class Doc(var text: String = "") {

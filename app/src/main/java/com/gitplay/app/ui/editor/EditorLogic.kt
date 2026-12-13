@@ -183,6 +183,18 @@ fun copyName(name: String, existing: Collection<String>): String {
     return candidate
 }
 
+/** What a brand-new file starts with, chosen by its extension. Most start empty. */
+fun starterFor(name: String): String = when (extensionOf(name)) {
+    "html", "htm" -> "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>${name.substringBeforeLast('.')}</title>\n</head>\n<body>\n\n</body>\n</html>\n"
+    "md", "markdown" -> "# ${name.substringBeforeLast('.')}\n\n"
+    "json" -> "{\n  \n}\n"
+    "xml" -> "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+    "sh", "bash" -> "#!/usr/bin/env bash\nset -euo pipefail\n\n"
+    "py" -> "def main():\n    pass\n\n\nif __name__ == \"__main__\":\n    main()\n"
+    "yml", "yaml" -> "# ${name}\n"
+    else -> ""
+}
+
 // ---------------------------------------------------------------------------------------------------- undo
 
 /** One change to the text: [removed] at [at] was replaced by [inserted]. Selections are where the cursor was before and after. */
