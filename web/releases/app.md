@@ -6,6 +6,7 @@
 -->
 
 ## v1.2.0-beta.1 — 2026-12-13
+- About and menu: reordered About by importance, one outlined icon style in the side menu, and clearer section titles.
 - Repository page: a shorter header, a pinned pill strip with sections in order of use, a one-row contributor list, and a clean file view inside folders.
 - Sign-in: links to the Terms of Use and Privacy Policy, and no decorative GitHub logo on the welcome and sign-in screens.
 - Legal and safety: Terms acceptance before posting feedback, a Block user option that hides their comments, legal links and open-source notices in About.

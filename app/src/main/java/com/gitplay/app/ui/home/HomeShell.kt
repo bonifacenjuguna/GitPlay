@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.home
 
+import com.gitplay.app.R
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -225,16 +226,16 @@ fun HomeShell(
                         )
 
                         DrawerLabel("Library")
-                        DrawerItem("Starred", rememberVectorPainter(Icons.Default.Star)) { fromMenu(actions.starred) }
+                        DrawerItem("Starred", painterResource(R.drawable.ic_menu_star)) { fromMenu(actions.starred) }
                         DrawerItem("Bookmarks", painterResource(Ic.BookmarkOutline), badge = bookmarks.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.bookmarks) }
                         DrawerItem("Recent", painterResource(Ic.History)) { fromMenu(actions.recent) }
-                        DrawerItem("Gists", painterResource(Ic.Code)) { fromMenu(actions.gists) }
-                        DrawerItem("Projects", painterResource(Ic.Project)) { fromMenu(actions.projects) }
-                        DrawerItem("Organizations", painterResource(Ic.Org)) { fromMenu(actions.orgs) }
+                        DrawerItem("Gists", painterResource(R.drawable.ic_menu_gist)) { fromMenu(actions.gists) }
+                        DrawerItem("Projects", painterResource(R.drawable.ic_menu_project)) { fromMenu(actions.projects) }
+                        DrawerItem("Organizations", painterResource(R.drawable.ic_menu_org)) { fromMenu(actions.orgs) }
 
                         DrawerLabel("Create")
-                        DrawerItem("New repository", painterResource(Ic.Add)) { fromMenu(actions.newRepo) }
-                        DrawerItem("New issue", painterResource(Ic.Issue)) { createKind = CreateKind.ISSUE }
+                        DrawerItem("New repository", painterResource(R.drawable.ic_menu_new_repo)) { fromMenu(actions.newRepo) }
+                        DrawerItem("New issue", painterResource(R.drawable.ic_menu_new_issue)) { createKind = CreateKind.ISSUE }
                         DrawerItem("New pull request", painterResource(Ic.Pull)) { createKind = CreateKind.PULL }
                         DrawerItem("New branch", painterResource(Ic.Branch)) { createKind = CreateKind.BRANCH }
                         DrawerItem("Upload files", painterResource(Ic.Upload)) { createKind = CreateKind.UPLOAD }
@@ -245,20 +246,20 @@ fun HomeShell(
                             badge = unread.takeIf { it > 0 }?.let { if (it > 9) "9+" else it.toString() }, highlight = true,
                         ) { fromMenu(actions.notifications) }
                         DrawerItem(
-                            "Assigned to me", painterResource(Ic.Issue),
+                            "Assigned to me", painterResource(R.drawable.ic_menu_assigned),
                             badge = counts.assigned?.takeIf { it > 0 }?.toString(),
                         ) { openWork(WorkKind.ISSUES, WorkRole.ASSIGNED) }
                         DrawerItem(
-                            "Review requests", painterResource(Ic.Pull),
+                            "Review requests", painterResource(R.drawable.ic_menu_review),
                             badge = counts.reviews?.takeIf { it > 0 }?.toString(),
                         ) { openWork(WorkKind.PULLS, WorkRole.REVIEW) }
-                        DrawerItem("Downloads", painterResource(Ic.Download)) { fromMenu(actions.downloads) }
+                        DrawerItem("Downloads", painterResource(R.drawable.ic_menu_download)) { fromMenu(actions.downloads) }
                         DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
 
                         DrawerLabel("App")
-                        DrawerItem("Settings", rememberVectorPainter(Icons.Default.Settings)) { fromMenu(actions.settings) }
+                        DrawerItem("Settings", painterResource(R.drawable.ic_menu_settings)) { fromMenu(actions.settings) }
                         DrawerItem("Feedback", painterResource(Ic.Feedback)) { fromMenu(actions.feedback) }
-                        DrawerItem("About", rememberVectorPainter(Icons.Default.Info)) { fromMenu(actions.about) }
+                        DrawerItem("About", painterResource(R.drawable.ic_menu_info)) { fromMenu(actions.about) }
                         Text(
                             "GitPlay v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelMedium,
@@ -451,7 +452,7 @@ private fun DrawerLabel(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.outline,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 4.dp),
     )
 }

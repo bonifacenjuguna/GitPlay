@@ -128,13 +128,6 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             AppHeader(releases.getOrNull(1)?.title)
-            UnofficialCard()
-            FeedbackCard(onPost = onFeedback, onEmail = { emailDeveloper(context) })
-
-            Column {
-                SectionTitle("What’s new")
-                WhatsNew(releases) { uriHandler.openUri("$WEB_BASE_URL/versions") }
-            }
 
             Column {
                 SectionTitle("GitHub")
@@ -157,53 +150,50 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
             }
 
             Column {
-                SectionTitle("Report & safety")
-                Row(
-                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    LinkTile(
-                        "Report content", "Spam, abuse, malware or anything illegal", Ic.Shield,
-                        Modifier.weight(1f).fillMaxHeight(),
-                    ) { reportOpen = true }
-                    LinkTile(
-                        "Report a problem", "Something wrong with GitPlay itself", Ic.Bug,
-                        Modifier.weight(1f).fillMaxHeight(),
-                    ) { onFeedback() }
-                }
+                SectionTitle("Help and feedback")
+                FeedbackCard(onPost = onFeedback, onEmail = { emailDeveloper(context) })
+            }
+
+            Column {
+                SectionTitle("What’s new")
+                WhatsNew(releases.take(1)) { uriHandler.openUri("$WEB_BASE_URL/versions") }
+            }
+
+            Column {
+                SectionTitle("Safety")
+                LinkTile(
+                    "Report content", "Spam, abuse, malware or anything illegal", Ic.Shield,
+                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+                ) { reportOpen = true }
                 Text(
-                    "You can also report a single repository, comment, issue, gist or profile from its ⋮ menu. " +
-                        "Reports go to GitHub, which can review and remove content; GitPlay only displays what GitHub serves.",
+                    "You can also report or block from the ⋮ menu on a profile or comment. Reports go to GitHub.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = ScreenPadding + 4.dp, vertical = 8.dp),
                 )
-            }
-
-            Column {
-                SectionTitle("Developer")
-                LinkTile(
-                    DEVELOPER_NAME, FEEDBACK_EMAIL, Ic.Mail,
-                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
-                ) { emailDeveloper(context) }
-            }
-
-            Column {
-                SectionTitle("Privacy")
-                PrivacyCard()
-            }
-
-            Column {
-                SectionTitle("Legal")
-                var licences by remember { mutableStateOf(false) }
-                listOf("Privacy Policy" to "privacy", "Terms of Use" to "terms", "Data deletion" to "delete-data").forEach { (label, path) ->
-                    TextButton(onClick = { uriHandler.openUri("$WEB_BASE_URL/$path") }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text(label) }
-                }
                 BlockList.load(context)
                 BlockList.all().forEach { login ->
                     TextButton(onClick = { BlockList.toggle(context, login) }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text("Unblock @$login") }
                 }
-                TextButton(onClick = { licences = true }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text("Open-source notices") }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Privacy and legal")
+                PrivacyCard()
+                var licences by remember { mutableStateOf(false) }
+                Surface(
+                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        fun web(path: String) = uriHandler.openUri("$WEB_BASE_URL/$path")
+                        LegalRow(Ic.Lock, "Privacy Policy") { web("privacy") }
+                        LegalRow(Ic.File, "Terms of Use") { web("terms") }
+                        LegalRow(Ic.Shield, "Data deletion") { web("delete-data") }
+                        LegalRow(Ic.Code, "Open-source notices") { licences = true }
+                    }
+                }
                 if (licences) AlertDialog(
                     onDismissRequest = { licences = false },
                     title = { Text("Open-source notices") },
@@ -214,7 +204,29 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
                     confirmButton = { TextButton(onClick = { licences = false }) { Text("Close") } },
                 )
             }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Developer")
+                LinkTile(
+                    DEVELOPER_NAME, FEEDBACK_EMAIL, Ic.Mail,
+                    Modifier.padding(horizontal = ScreenPadding).fillMaxWidth(),
+                ) { emailDeveloper(context) }
+                UnofficialCard()
+            }
         }
+    }
+}
+
+@Composable
+private fun LegalRow(icon: Int, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(20.dp))
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text("›", style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -259,7 +271,7 @@ private fun SectionTitle(text: String) {
     )
 }
 
-/** The app icon, the version, and three promises worth stating up front. */
+/** The app icon, the versions, and what the app is. */
 @Composable
 private fun AppHeader(website: String?) {
     val scheme = MaterialTheme.colorScheme
@@ -289,11 +301,7 @@ private fun AppHeader(website: String?) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Tag("No ads", icon = Ic.Shield)
-                Tag("No analytics", icon = Ic.Shield)
-                Tag("Encrypted token", icon = Ic.Lock)
-            }
+            Text("Unofficial GitHub app", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         }
     }
 }
@@ -449,7 +457,7 @@ private fun PrivacyCard() {
         Column(Modifier.padding(vertical = 6.dp)) {
             PrivacyPoint(Ic.Lock, "Your token stays encrypted", "Your GitHub token is stored with the Android Keystore.")
             PrivacyDivider()
-            PrivacyPoint(Ic.Shield, "No analytics, no ads", "GitPlay only talks to GitHub.")
+            PrivacyPoint(Ic.Shield, "No analytics, no ads", "No tracking. GitHub data comes straight from GitHub.")
             PrivacyDivider()
             PrivacyPoint(Ic.Stats, "Statistics stay here", "They’re counted and kept on this device.")
         }
