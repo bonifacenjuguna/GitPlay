@@ -198,7 +198,26 @@ class GitHubRepository(private val api: GitHubApi) {
         return out
     }
 
-    suspend fun orgs(): List<GhUser> = api.getOrgs()
+    /**
+     * Your organizations. GitHub App sign-ins often get an empty answer from "user/orgs" without saying why, so this
+     * also asks for your memberships and lists the organizations where GitPlay is installed, and merges them.
+     * Fails only when every way of asking failed.
+     */
+    suspend fun orgs(): List<GhUser> {
+        val found = LinkedHashMap<String, GhUser>()
+        fun add(u: GhUser) { found.putIfAbsent(u.login.lowercase(), u) }
+        val primary = runCatching { api.getOrgs() }
+        primary.getOrNull()?.forEach(::add)
+        val memberships = runCatching { api.getOrgMemberships() }
+        memberships.getOrNull()?.filter { it.state == "active" }?.forEach { add(it.organization) }
+        val installs = runCatching { api.getInstallations().installations }
+        installs.getOrNull()?.mapNotNull { it.account }?.filter { it.type.equals("Organization", ignoreCase = true) }
+            ?.forEach { add(GhUser(login = it.login, avatarUrl = it.avatarUrl, type = "Organization")) }
+        if (found.isEmpty() && primary.isFailure && memberships.isFailure && installs.isFailure) {
+            throw primary.exceptionOrNull() ?: IllegalStateException("Couldn’t load organizations.")
+        }
+        return found.values.toList()
+    }
 
     suspend fun installations(): List<GhInstallation> = api.getInstallations().installations
 

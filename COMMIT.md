@@ -1,9 +1,8 @@
-fix: slim the offline bar, reload on reconnect and keep Star size on own repos
+fix: list organizations reliably and use the organization icon in the menu
 
-- Show a compact offline bar with an icon and the text You're offline
-- Stop adding the status bar space twice under the offline bar
-- Add a cloud off icon
-- Reload failed screens automatically when the connection returns
-- Reload the load more error in lists when the connection returns
-- Wait for the connection to settle before reloading
-- Keep the Star button at its normal size and place on your own repositories
+- Merge organizations from user orgs, memberships and app installations
+- Fail the organizations list only when every lookup fails
+- Explain an empty organizations list and add an install button
+- Add an account type to app installation owners
+- Use the organization icon for the Organizations menu item
+- Document the organization members permission

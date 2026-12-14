@@ -78,6 +78,10 @@ interface GitHubApi {
     @GET("user/orgs")
     suspend fun getOrgs(@Query("per_page") perPage: Int = 100): List<GhUser>
 
+    /** Another way to ask for your organizations; some sign-in types answer this when "user/orgs" comes back empty. */
+    @GET("user/memberships/orgs")
+    suspend fun getOrgMemberships(@Query("per_page") perPage: Int = 100): List<GhOrgMembership>
+
     @GET("rate_limit")
     suspend fun getRateLimit(): GhRateLimit
 

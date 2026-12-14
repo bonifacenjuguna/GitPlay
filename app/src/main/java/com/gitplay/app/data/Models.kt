@@ -44,6 +44,16 @@ data class GhActor(
 data class GhOwner(
     val login: String,
     @SerialName("avatar_url") val avatarUrl: String = "",
+    /** "User" or "Organization". */
+    val type: String = "User",
+)
+
+/** Your membership of one organization. */
+@Serializable
+data class GhOrgMembership(
+    val state: String = "active",
+    val role: String = "member",
+    val organization: GhUser,
 )
 
 // ---------- Repositories ----------

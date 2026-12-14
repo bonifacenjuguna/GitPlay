@@ -258,7 +258,7 @@ fun HomeShell(
                         DrawerItem("Studio", painterResource(Ic.Code)) { openStudio() }
                         DrawerItem("Gists", painterResource(R.drawable.ic_menu_gist)) { fromMenu(actions.gists) }
                         DrawerItem("Projects", painterResource(R.drawable.ic_menu_project)) { fromMenu(actions.projects) }
-                        DrawerItem("Organizations", painterResource(R.drawable.ic_menu_org)) { fromMenu(actions.orgs) }
+                        DrawerItem("Organizations", painterResource(com.gitplay.app.ui.components.Ic.Org)) { fromMenu(actions.orgs) }
 
                         DrawerLabel("Create")
                         DrawerItem("New repository", painterResource(R.drawable.ic_menu_new_repo)) { fromMenu(actions.newRepo) }

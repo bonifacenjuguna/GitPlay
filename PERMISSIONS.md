@@ -18,6 +18,7 @@ GitPlay now reads **and writes**. Which write features work depends on what the 
 | Follow / unfollow | | Followers: Read and write |
 | Edit profile | | Profile: Read and write |
 | Gists | | Gists: Read and write |
+| Organizations list | | Organization permission **Members**: Read, or install the app on the organization |
 | Projects (organization boards: view, move cards) | | Organization permission **Projects**: Read and write |
 
 Notes

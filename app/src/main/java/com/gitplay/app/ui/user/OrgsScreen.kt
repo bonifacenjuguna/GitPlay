@@ -156,11 +156,17 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                         if (visible.isEmpty()) {
                             item {
+                                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                                 MessageState(
                                     icon = painterResource(Ic.Org),
-                                    title = if (all.isEmpty()) "No organizations" else "Nothing matches",
-                                    message = if (all.isEmpty()) "Organizations you belong to will appear here." else "Try another name.",
+                                    title = if (all.isEmpty()) "No organizations found" else "Nothing matches",
+                                    message = if (all.isEmpty()) {
+                                        "GitHub only shares an organization with GitPlay once the GitPlay app is installed on it. " +
+                                            "Install it on your organization, then pull to refresh."
+                                    } else "Try another name.",
                                     modifier = Modifier.fillParentMaxSize(),
+                                    actionLabel = if (all.isEmpty()) "Install on an organization" else null,
+                                    onAction = if (all.isEmpty()) ({ uriHandler.openUri(com.gitplay.app.ui.components.installUrl()) }) else null,
                                 )
                             }
                         }
