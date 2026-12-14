@@ -28,7 +28,9 @@ import com.gitplay.app.data.upload.AssetStage
 import com.gitplay.app.data.upload.sameAssetName
 import com.gitplay.app.data.upload.UploadScanner
 import com.gitplay.app.ui.components.Ic
-import com.gitplay.app.ui.components.formatSize
+import com.gitplay.app.ui.components.TransferRow
+import com.gitplay.app.ui.components.transferLine
+import com.gitplay.app.ui.downloads.rememberNotificationAsk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +44,7 @@ fun rememberAssetPicker(owner: String, repo: String, release: GhRelease): () -> 
     val uploader = (context.applicationContext as GitPlayApp).container.releaseUploader
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<Picked?>(null) }
+    val withNotifications = rememberNotificationAsk()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch {
@@ -51,7 +54,7 @@ fun rememberAssetPicker(owner: String, repo: String, release: GhRelease): () -> 
                     if (release.assets.any { sameAssetName(it.name, name) }) uri to name else null
                 }.toMap()
             }
-            if (clashes.isEmpty()) uploader.add(owner, repo, release.id, uris) else confirm = Picked(uris, clashes)
+            if (clashes.isEmpty()) withNotifications { uploader.add(owner, repo, release.id, uris) } else confirm = Picked(uris, clashes)
         }
     }
 
@@ -67,14 +70,14 @@ fun rememberAssetPicker(owner: String, repo: String, release: GhRelease): () -> 
             },
             confirmButton = {
                 TextButton(onClick = {
-                    uploader.add(owner, repo, release.id, picked.all, replace = picked.clashes.keys)
                     confirm = null
+                    withNotifications { uploader.add(owner, repo, release.id, picked.all, replace = picked.clashes.keys) }
                 }) { Text("Replace", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = {
-                    uploader.add(owner, repo, release.id, picked.all - picked.clashes.keys)
                     confirm = null
+                    withNotifications { uploader.add(owner, repo, release.id, picked.all - picked.clashes.keys) }
                 }) { Text("Skip these") }
             },
         )
@@ -83,17 +86,33 @@ fun rememberAssetPicker(owner: String, repo: String, release: GhRelease): () -> 
     return { picker.launch(arrayOf("*/*")) }
 }
 
-/** Upload progress under a release, plus "Add files". */
+/**
+ * Upload progress under a release, plus "Add files". Rows are flat with a hairline between them. A release that is
+ * waiting for its files says so, because it will only go public once the last one is up.
+ */
 @Composable
 fun ReleaseUploadSection(release: GhRelease, onAdd: () -> Unit) {
     val context = LocalContext.current
     val uploader = (context.applicationContext as GitPlayApp).container.releaseUploader
     val all by uploader.jobs.collectAsStateWithLifecycle()
+    val held by uploader.held.collectAsStateWithLifecycle()
     val jobs = all.filter { it.releaseId == release.id }
     val clipboard = LocalClipboardManager.current
+    val scheme = MaterialTheme.colorScheme
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        jobs.forEach { job -> JobRow(job, onRemove = { uploader.remove(job.id) }, onRetry = { uploader.retry(job.id) }) }
+    Column {
+        if (release.id in held) {
+            Text(
+                "Publishes when every file is uploaded",
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.primary,
+                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+            )
+        }
+        jobs.forEachIndexed { index, job ->
+            if (index > 0) HorizontalDivider(color = scheme.outlineVariant)
+            JobRow(job, onRemove = { uploader.remove(job.id) }, onRetry = { uploader.retry(job.id) })
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onAdd) {
                 Icon(painterResource(Ic.Upload), null, Modifier.size(18.dp))
@@ -114,31 +133,24 @@ fun ReleaseUploadSection(release: GhRelease, onAdd: () -> Unit) {
 
 @Composable
 private fun JobRow(job: AssetJob, onRemove: () -> Unit, onRetry: () -> Unit) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(job.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    when (job.stage) {
-                        AssetStage.QUEUED -> "Waiting"
-                        AssetStage.UPLOADING ->
-                            if (job.sent >= job.size && job.size > 0) "Finishing…"
-                            else "${formatSize(job.sent)} of ${formatSize(job.size.coerceAtLeast(0))}" +
-                                if (job.bytesPerSecond > 0) " · ${formatSize(job.bytesPerSecond)}/s" else ""
-                        AssetStage.DONE -> "Uploaded"
-                        AssetStage.FAILED -> job.error ?: "Upload failed"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (job.stage == AssetStage.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (job.stage == AssetStage.FAILED) TextButton(onClick = onRetry) { Text("Retry") }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.Close, if (job.stage == AssetStage.DONE) "Dismiss" else "Cancel upload", Modifier.size(20.dp))
-            }
-        }
-        if (job.stage == AssetStage.UPLOADING && job.size > 0) {
-            LinearProgressIndicator(progress = { job.sent.toFloat() / job.size }, modifier = Modifier.fillMaxWidth())
+    val active = job.stage == AssetStage.UPLOADING || job.stage == AssetStage.QUEUED
+    TransferRow(
+        fileName = job.name,
+        title = job.name,
+        status = when (job.stage) {
+            AssetStage.QUEUED -> "Waiting"
+            AssetStage.UPLOADING ->
+                if (job.sent >= job.size && job.size > 0) "Finishing…" else transferLine(job.sent, job.size.coerceAtLeast(0), job.bytesPerSecond)
+            AssetStage.DONE -> "Uploaded"
+            AssetStage.FAILED -> job.error ?: "Upload failed"
+        },
+        fraction = if (job.stage == AssetStage.UPLOADING && job.size > 0) job.sent.toFloat() / job.size else if (job.stage == AssetStage.QUEUED) 0f else null,
+        active = active,
+        error = job.stage == AssetStage.FAILED,
+    ) {
+        if (job.stage == AssetStage.FAILED) TextButton(onClick = onRetry) { Text("Retry") }
+        IconButton(onClick = onRemove) {
+            Icon(Icons.Default.Close, if (job.stage == AssetStage.DONE) "Dismiss" else "Cancel upload", Modifier.size(20.dp))
         }
     }
 }

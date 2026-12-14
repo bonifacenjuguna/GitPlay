@@ -131,7 +131,10 @@ class Actions(
     val stats: () -> Unit,
     val about: () -> Unit,
     val feedback: () -> Unit,
+    /** Opens Files (Downloads and Studio together). */
     val downloads: () -> Unit,
+    /** Opens Files on the Studio space. */
+    val studioFiles: () -> Unit,
     /** Opens a file saved in Downloads/GitPlay in the in-app editor. [uri] is the file's Uri as a string. */
     val textEditor: (uri: String) -> Unit,
     /** Opens changed files (of a commit or pull request) full screen, starting at [index]. */
@@ -210,7 +213,8 @@ private fun actionsFor(nav: NavHostController, spaces: com.gitplay.app.data.Spac
     stats = { go(STATS) },
     about = { go(ABOUT) },
     feedback = { go(FEEDBACK) },
-    downloads = { go(DOWNLOADS) },
+    downloads = { com.gitplay.app.ui.downloads.FilesLaunch.space = com.gitplay.app.ui.downloads.FileSpace.ALL; go(DOWNLOADS) },
+    studioFiles = { com.gitplay.app.ui.downloads.FilesLaunch.space = com.gitplay.app.ui.downloads.FileSpace.STUDIO; go(DOWNLOADS) },
     textEditor = { uri -> go("text-editor?uri=${encodePathArg(uri)}") },
     diff = { title, subtitle, files, index ->
         com.gitplay.app.data.DiffHandoff.session = com.gitplay.app.data.DiffSession(title, subtitle, files, index)

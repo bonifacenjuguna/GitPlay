@@ -27,6 +27,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_LIVE_DISMISSED -> prefs.liveDismissed = true
             ACTION_CANCEL_DOWNLOAD -> com.gitplay.app.ui.downloads.Downloads.cancel(intent.getIntExtra(EXTRA_DOWNLOAD_ID, 0))
             ACTION_RETRY_DOWNLOAD -> com.gitplay.app.ui.downloads.Downloads.retry(context, intent.getIntExtra(EXTRA_DOWNLOAD_ID, 0))
+            ACTION_CANCEL_UPLOAD -> app.container.releaseUploader.remove(intent.getLongExtra(EXTRA_UPLOAD_ID, 0L))
+            ACTION_RETRY_UPLOAD -> app.container.releaseUploader.retry(intent.getLongExtra(EXTRA_UPLOAD_ID, 0L))
         }
     }
 
@@ -36,6 +38,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
         private const val ACTION_LIVE_DISMISSED = "com.gitplay.app.LIVE_DISMISSED"
         private const val ACTION_CANCEL_DOWNLOAD = "com.gitplay.app.CANCEL_DOWNLOAD"
         private const val ACTION_RETRY_DOWNLOAD = "com.gitplay.app.RETRY_DOWNLOAD"
+        private const val ACTION_CANCEL_UPLOAD = "com.gitplay.app.CANCEL_UPLOAD"
+        private const val ACTION_RETRY_UPLOAD = "com.gitplay.app.RETRY_UPLOAD"
+        private const val EXTRA_UPLOAD_ID = "upload_id"
         private const val EXTRA_DOWNLOAD_ID = "download_id"
         private const val EXTRA_REPO = "repo"
         private const val EXTRA_NOTIFICATION_ID = "nid"
@@ -71,6 +76,26 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     .setAction(ACTION_RETRY_DOWNLOAD)
                     .setData(Uri.parse("gitplay://download-retry/$downloadId"))
                     .putExtra(EXTRA_DOWNLOAD_ID, downloadId),
+            )
+
+        /** The "Cancel" button on an upload's progress notification. */
+        fun cancelUpload(context: Context, uploadId: Long): PendingIntent =
+            broadcast(
+                context,
+                Intent(context, NotificationActionReceiver::class.java)
+                    .setAction(ACTION_CANCEL_UPLOAD)
+                    .setData(Uri.parse("gitplay://upload-cancel/$uploadId"))
+                    .putExtra(EXTRA_UPLOAD_ID, uploadId),
+            )
+
+        /** The "Try again" button on a failed upload's notification. */
+        fun retryUpload(context: Context, uploadId: Long): PendingIntent =
+            broadcast(
+                context,
+                Intent(context, NotificationActionReceiver::class.java)
+                    .setAction(ACTION_RETRY_UPLOAD)
+                    .setData(Uri.parse("gitplay://upload-retry/$uploadId"))
+                    .putExtra(EXTRA_UPLOAD_ID, uploadId),
             )
 
         fun stopAll(context: Context): PendingIntent =

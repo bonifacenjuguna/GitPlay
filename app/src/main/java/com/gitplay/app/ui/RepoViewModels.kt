@@ -429,6 +429,7 @@ class RepoDetailViewModel(
         tag: String, target: String?, title: String, notes: String,
         draft: Boolean, prerelease: Boolean, generateNotes: Boolean,
         onDone: (GhRelease) -> Unit, onError: (String) -> Unit,
+        message: String? = null,
     ) {
         if (_busy.value || tag.isBlank()) return
         _busy.value = true
@@ -436,7 +437,7 @@ class RepoDetailViewModel(
             safeCall { gitHub.createRelease(owner, name, tag, target, title, notes, draft, prerelease, generateNotes) }.fold(
                 onSuccess = {
                     onDone(it)
-                    _messages.tryEmit(if (draft) "Draft release saved" else "Release ${it.tagName} published")
+                    _messages.tryEmit(message ?: if (draft) "Draft release saved" else "Release ${it.tagName} published")
                 },
                 onFailure = { onError(it.toUserMessage()) },
             )

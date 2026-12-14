@@ -29,6 +29,7 @@ import com.gitplay.app.ui.RepoDetailViewModel
 import com.gitplay.app.ui.components.*
 import com.gitplay.app.ui.edit.DropdownField
 import com.gitplay.app.ui.edit.SwitchRow
+import com.gitplay.app.ui.downloads.rememberNotificationAsk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +56,7 @@ fun ReleaseSheet(vm: RepoDetailViewModel, editing: GhRelease? = null, latest: Bo
     val branchState by vm.branches.collectAsStateWithLifecycle()
     val released by vm.releases.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val withNotifications = rememberNotificationAsk()
 
     var tag by remember { mutableStateOf(editing?.tagName.orEmpty()) }
     var target by remember { mutableStateOf(editing?.target?.ifBlank { null } ?: vm.defaultBranch()) }
@@ -83,26 +85,36 @@ fun ReleaseSheet(vm: RepoDetailViewModel, editing: GhRelease? = null, latest: Bo
         if (editing == null && listOf("alpha", "beta", "-rc").any { tag.contains(it, ignoreCase = true) }) pre = true
     }
 
+    // A release that isn't public yet and has files is saved as a draft first and published by the uploader once the
+    // last file is up, so the release and its files appear together. An already public release has nothing to wait for.
+    val waitForFiles = files.isNotEmpty() && !draft && (editing == null || editing.draft)
+
     /** Queues the picked files; names already on the release are reported by the uploader, never overwritten. */
     fun finish(releaseId: Long) {
-        if (files.isNotEmpty()) uploader.add(vm.owner, vm.name, releaseId, files.map { it.uri })
+        if (files.isNotEmpty()) uploader.add(vm.owner, vm.name, releaseId, files.map { it.uri }, publishWhenDone = if (waitForFiles) tag.trim() else null)
         onDismiss()
     }
 
     fun save() {
         error = null
         if (editing == null) {
-            vm.createRelease(tag, target, title, notes, draft, pre, generate && notes.isBlank(), { finish(it.id) }, { error = it })
+            vm.createRelease(
+                tag, target, title, notes, draft || waitForFiles, pre, generate && notes.isBlank(), { finish(it.id) }, { error = it },
+                message = if (waitForFiles) "Uploading files. ${tag.trim()} publishes when they’re done" else null,
+            )
         } else {
             val changes = buildJsonObject {
                 put("tag_name", tag.trim())
                 if (target != editing.target) put("target_commitish", target)
                 put("name", title.trim())
                 put("body", notes)
-                put("draft", draft)
+                put("draft", draft || waitForFiles)
                 put("prerelease", pre)
             }
-            vm.changeRelease(editing.id, changes, "Release updated", { finish(editing.id) }, { error = it })
+            vm.changeRelease(
+                editing.id, changes, if (waitForFiles) "Uploading files. The release publishes when they’re done" else "Release updated",
+                { finish(editing.id) }, { error = it },
+            )
         }
     }
 
@@ -159,7 +171,11 @@ fun ReleaseSheet(vm: RepoDetailViewModel, editing: GhRelease? = null, latest: Bo
             SwitchRow("Save as draft", draft, { draft = it })
             SwitchRow("Pre-release", pre, { pre = it })
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            Button(onClick = ::save, enabled = tag.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
+            if (waitForFiles) Text(
+                "The release is published after the last file finishes uploading.",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = { if (files.isEmpty()) save() else withNotifications(::save) }, enabled = tag.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Text(if (editing != null) "Save changes" else if (draft) "Save draft" else "Publish release")
             }

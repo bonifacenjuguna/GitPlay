@@ -3,7 +3,20 @@ package com.gitplay.app.ui.components
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +75,8 @@ private sealed interface MdBlock {
     data class Code(val text: String, val lang: String) : MdBlock
     data class Image(val url: String, val alt: String) : MdBlock
     data class Table(val header: List<String>, val rows: List<List<String>>) : MdBlock
+    /** A <details> section: [summary] is always shown, [children] only when open. */
+    data class Details(val summary: String, val children: List<MdBlock>, val open: Boolean) : MdBlock
     data object Rule : MdBlock
 }
 
@@ -73,6 +88,10 @@ private val htmlImgRegex = Regex("""<img\b[^>]*?\bsrc=["']([^"']+)["'][^>]*>""",
 private val htmlAltRegex = Regex("""\balt=["']([^"']*)["']""", RegexOption.IGNORE_CASE)
 private val emptyLinkRegex = Regex("""\[\s*]\([^)]*\)""")
 private val tagRegex = Regex("""<[^>]+>""")
+private val detailsOpenRegex = Regex("""<details\b""", RegexOption.IGNORE_CASE)
+private val detailsCloseRegex = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
+private val detailsStartRegex = Regex("""^\s*<details\b([^>]*)>""", RegexOption.IGNORE_CASE)
+private val summaryRegex = Regex("""<summary\b[^>]*>(.*?)</summary\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val tableSepRegex = Regex("""^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$""")
 private val inlineRegex = Regex(
     """\[([^\]]+)]\(([^)\s]+)[^)]*\)|\*\*([^*]+)\*\*|`([^`]+)`|(?<![*\w])\*([^*\n]+)\*(?!\w)|~~([^~]+)~~"""
@@ -102,6 +121,17 @@ private fun sanitize(s: String): String =
 private fun splitRow(row: String): List<String> =
     row.trim().trim('|').split('|').map { it.trim() }
 
+private fun parseDetails(raw: String): MdBlock.Details {
+    val start = detailsStartRegex.find(raw)
+    val open = start?.groupValues?.get(1)?.contains("open", ignoreCase = true) == true
+    var inner = raw.substring(start?.range?.last?.plus(1) ?: 0)
+    detailsCloseRegex.findAll(inner).lastOrNull()?.let { inner = inner.substring(0, it.range.first) }
+    val summary = summaryRegex.find(inner)
+    val title = summary?.groupValues?.get(1)?.let(::sanitize).orEmpty().ifBlank { "Details" }
+    val body = if (summary != null) inner.removeRange(summary.range) else inner
+    return MdBlock.Details(title, parseMarkdown(body), open)
+}
+
 private fun parseMarkdown(source: String): List<MdBlock> {
     val out = mutableListOf<MdBlock>()
     val para = StringBuilder()
@@ -126,6 +156,20 @@ private fun parseMarkdown(source: String): List<MdBlock> {
                     i++
                 }
                 out += MdBlock.Code(code.toString().trimEnd(), lang)
+            }
+            t.startsWith("<details", ignoreCase = true) -> {
+                flush()
+                // Take every line up to the matching </details>, counting nested ones; a missing close runs to the end.
+                var depth = 0
+                val raw = StringBuilder()
+                while (i < lines.size) {
+                    val l = lines[i]
+                    depth += detailsOpenRegex.findAll(l).count() - detailsCloseRegex.findAll(l).count()
+                    raw.appendLine(l)
+                    if (depth <= 0) break
+                    i++
+                }
+                out += parseDetails(raw.toString())
             }
             t.isEmpty() || t.startsWith("<!--") -> flush()
             headingRegex.matches(t) -> {
@@ -267,8 +311,15 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier, rawBase: Strin
         }
     }
     CompositionLocalProvider(LocalUriHandler provides handler) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        blocks.forEach { block ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MdBlocks(blocks, linkColor, codeBg, rawBase)
+        }
+    }
+}
+
+@Composable
+private fun MdBlocks(blocks: List<MdBlock>, linkColor: Color, codeBg: Color, rawBase: String?) {
+    blocks.forEach { block ->
             when (block) {
                 is MdBlock.Heading -> Column {
                     Text(
@@ -334,48 +385,102 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier, rawBase: Strin
                     }
                 }
                 is MdBlock.Table -> MdTable(block, linkColor, codeBg)
+                is MdBlock.Details -> MdDetails(block, linkColor, codeBg) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { MdBlocks(block.children, linkColor, codeBg, rawBase) }
+                }
                 MdBlock.Rule -> HorizontalDivider()
             }
         }
+}
+
+/** Tap the title to open or close. Flat: a turning arrow, a thin rule beside the content, no box. */
+@Composable
+private fun MdDetails(block: MdBlock.Details, linkColor: Color, codeBg: Color, content: @Composable () -> Unit) {
+    var open by remember(block) { mutableStateOf(block.open) }
+    val turn by animateFloatAsState(if (open) 90f else 0f, label = "details arrow")
+    val rule = MaterialTheme.colorScheme.outlineVariant
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { open = !open }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Default.KeyboardArrowRight,
+                contentDescription = if (open) "Collapse" else "Expand",
+                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                buildInline(block.summary, linkColor, codeBg),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Row(Modifier.height(IntrinsicSize.Min).padding(start = 9.dp, top = 2.dp, bottom = 4.dp)) {
+                Box(Modifier.width(1.dp).fillMaxHeight().background(rule))
+                Box(Modifier.padding(start = 14.dp)) { content() }
+            }
+        }
     }
+}
+
+private val mdLinkRegex = Regex("""\[([^\]]*)]\([^)]*\)""")
+private fun plainLength(cell: String?): Int = cell.orEmpty().replace(mdLinkRegex, "$1").replace("`", "").replace("**", "").length
+
+/**
+ * A table without a box: one heavier rule under the column titles, one hairline between rows, nothing else.
+ * Tables of up to three columns always fit the screen and wrap; wider ones scroll sideways.
+ */
+@Composable
+private fun MdTable(table: MdBlock.Table, linkColor: Color, codeBg: Color) {
+    val columns = maxOf(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+    val all = listOf(table.header) + table.rows
+    val natural = (0 until columns).map { c -> (all.maxOf { plainLength(it.getOrNull(c)) } * 7.5f + 24f).coerceIn(60f, 260f) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scrolls = columns > 3 && natural.sum() > maxWidth.value
+        val total = natural.sum().dp
+        Column(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()) {
+            TableLine(table.header, natural, scrolls, header = true, linkColor, codeBg)
+            TableRule(scrolls, total, thick = true)
+            table.rows.forEachIndexed { r, row ->
+                TableLine(row, natural, scrolls, header = false, linkColor, codeBg)
+                if (r < table.rows.lastIndex) TableRule(scrolls, total, thick = false)
+            }
+        }
     }
 }
 
 @Composable
-private fun MdTable(table: MdBlock.Table, linkColor: Color, codeBg: Color) {
-    val columns = table.header.size.coerceAtLeast(1)
-    val widths = (0 until columns).map { c ->
-        val longest = (listOf(table.header) + table.rows).maxOf { it.getOrNull(c)?.length ?: 0 }
-        (longest * 8 + 24).coerceIn(72, 240).dp
-    }
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
-            Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                table.header.forEachIndexed { c, cell ->
-                    Text(
-                        buildInline(cell, linkColor, codeBg),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.width(widths[c.coerceAtMost(columns - 1)]).padding(8.dp),
-                    )
-                }
-            }
-            table.rows.forEach { row ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row {
-                    for (c in 0 until columns) {
-                        Text(
-                            buildInline(row.getOrElse(c) { "" }, linkColor, codeBg),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.width(widths[c]).padding(8.dp),
-                        )
-                    }
-                }
-            }
+private fun TableRule(scrolls: Boolean, total: androidx.compose.ui.unit.Dp, thick: Boolean) {
+    val color = if (thick) MaterialTheme.colorScheme.outline.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant
+    Box(Modifier.then(if (scrolls) Modifier.width(total) else Modifier.fillMaxWidth()).height(if (thick) 1.5.dp else 1.dp).background(color))
+}
+
+@Composable
+private fun TableLine(
+    cells: List<String>,
+    natural: List<Float>,
+    scrolls: Boolean,
+    header: Boolean,
+    linkColor: Color,
+    codeBg: Color,
+) {
+    Row(if (scrolls) Modifier else Modifier.fillMaxWidth()) {
+        natural.forEachIndexed { c, w ->
+            Text(
+                buildInline(cells.getOrElse(c) { "" }, linkColor, codeBg),
+                style = if (header) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
+                fontWeight = when {
+                    header -> FontWeight.SemiBold
+                    c == 0 -> FontWeight.Medium
+                    else -> FontWeight.Normal
+                },
+                color = if (header) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                modifier = (if (scrolls) Modifier.width(w.dp) else Modifier.weight(w)).padding(end = 16.dp, top = 9.dp, bottom = 9.dp),
+            )
         }
     }
 }

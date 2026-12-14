@@ -89,7 +89,7 @@ import org.json.JSONObject
 data class Download(val name: String, val uri: String, val bytes: Long, val at: Long, val mime: String = "application/zip")
 
 /** A download in progress. [total] is -1 when GitHub doesn't say how big it will be (repository ZIPs are streamed). */
-data class ActiveDownload(val id: Int, val key: String, val name: String, val read: Long, val total: Long) {
+data class ActiveDownload(val id: Int, val key: String, val name: String, val read: Long, val total: Long, val bps: Long = 0) {
     /** 0f..1f, or null when the size isn't known. */
     val fraction: Float? get() = if (total > 0) (read.toFloat() / total).coerceIn(0f, 1f) else null
 }
@@ -369,12 +369,20 @@ object Downloads {
             val mime = mimeFor(name)
             val (uri, size) = write(c, name, mime) { out -> out.write(data); data.size.toLong() }
             val entry = Download(displayName(c, uri) ?: name, uri.toString(), size, System.currentTimeMillis(), mime)
+            markStudio(c, entry.uri)
             val hadNew = _unseen.value > 0
             save(c, listOf(entry) + list(c))
             // The editor made this file, so it isn't a "new download" for the menu number (unless real ones are already waiting).
             if (!hadNew) markSeen(c)
             entry
         }.getOrNull()
+    }
+
+    /** Files made in Studio (new, pasted, duplicated or copied from a repository to edit). Everything else here was downloaded. */
+    fun studioUris(c: Context): Set<String> = prefs(c).getStringSet("studio_uris", emptySet()).orEmpty().toSet()
+
+    private fun markStudio(c: Context, uri: String) {
+        prefs(c).edit().putStringSet("studio_uris", studioUris(c) + uri).apply()
     }
 
     /** Renames a file in place and rewrites its entry in the list. */
@@ -522,6 +530,9 @@ object Downloads {
                     val (uri, size) = write(app, fileName, mime) { out ->
                         val buffer = ByteArray(64 * 1024)
                         var read = 0L
+                        var markTime = SystemClock.elapsedRealtime()
+                        var markRead = 0L
+                        var speed = 0L
                         body.byteStream().use { input ->
                             while (true) {
                                 ensureActive()
@@ -532,8 +543,12 @@ object Downloads {
                                 val now = SystemClock.elapsedRealtime()
                                 if (now - lastPost >= 350) { // a few updates a second is plenty for a notification
                                     lastPost = now
-                                    _active.update { list -> list.map { if (it.id == id) it.copy(read = read, total = total) else it } }
-                                    post(app, id, progressNotification(app, id, fileName, read, total))
+                                    val instant = if (now > markTime) (read - markRead) * 1000 / (now - markTime) else 0L
+                                    speed = if (speed == 0L) instant else (speed * 6 + instant * 4) / 10 // smoothed so the number doesn't jump
+                                    markTime = now
+                                    markRead = read
+                                    _active.update { list -> list.map { if (it.id == id) it.copy(read = read, total = total, bps = speed) else it } }
+                                    post(app, id, progressNotification(app, id, fileName, read, total, speed))
                                 }
                             }
                         }
@@ -612,10 +627,10 @@ object Downloads {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun progressNotification(c: Context, id: Int, name: String, read: Long, total: Long): Notification {
+    private fun progressNotification(c: Context, id: Int, name: String, read: Long, total: Long, bps: Long = 0): Notification {
         val known = total > 0
         val percent = if (known) ((read * 100) / total).toInt().coerceIn(0, 100) else 0
-        val text = if (known) "$percent% · ${formatSize(read)} of ${formatSize(total)}" else "${formatSize(read)} downloaded"
+        val text = com.gitplay.app.ui.components.transferLine(read, total, bps)
         return NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(name)
@@ -763,31 +778,75 @@ fun rememberFileDownloader(): (String, String, String, String?) -> Unit {
 }
 
 /**
- * The little arrow next to the bell on Home while something downloads. Only an arrow: no numbers, no words, no ring.
- * It slides down through its own box and fades at both ends. Shows nothing when there are no downloads.
+ * Asks once for the notification permission (Android 13+) so progress can show, then runs [action].
+ * Uploads use this; they don't need storage permission. Refusing still lets the upload run.
+ */
+@Composable
+fun rememberNotificationAsk(): (() -> Unit) -> Unit {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        val action = pending
+        pending = null
+        action?.invoke()
+    }
+    return { action ->
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !Downloads.askedForNotifications(context)
+        ) {
+            Downloads.markAskedForNotifications(context)
+            pending = action
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
+        }
+    }
+}
+
+/**
+ * The little arrow next to the bell on Home while something moves. Down for a download, up for an upload (both, side by
+ * side, when both run). Only arrows: no numbers, no words, no ring. Each slides through its own box and fades at both
+ * ends. Shows nothing when nothing is moving. Tap opens Files.
  */
 @Composable
 fun ActiveDownloadsButton(onClick: () -> Unit) {
-    val active by Downloads.active.collectAsStateWithLifecycle()
-    if (active.isEmpty()) return
-    val transition = rememberInfiniteTransition(label = "download arrow")
+    val context = LocalContext.current
+    val uploader = remember { (context.applicationContext as GitPlayApp).container.releaseUploader }
+    val downloading by Downloads.active.collectAsStateWithLifecycle()
+    val sending by uploader.jobs.collectAsStateWithLifecycle()
+    val down = downloading.isNotEmpty()
+    val up = sending.any { it.stage == com.gitplay.app.data.upload.AssetStage.UPLOADING || it.stage == com.gitplay.app.data.upload.AssetStage.QUEUED }
+    if (!down && !up) return
+    val transition = rememberInfiniteTransition(label = "transfer arrow")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(durationMillis = 1100, easing = LinearEasing), RepeatMode.Restart),
         label = "phase",
     )
+    val size = if (down && up) 20.dp else 24.dp
     IconButton(onClick = onClick) {
-        Box(Modifier.size(24.dp).clipToBounds()) {
-            Icon(
-                painterResource(Ic.ArrowDown),
-                contentDescription = "Downloading. Open Downloads",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    translationY = (phase - 0.5f) * 2f * size.height * 0.6f
-                    alpha = kotlin.math.sin(Math.PI.toFloat() * phase).coerceIn(0f, 1f)
-                },
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (down) MovingArrow(phase, up = false, size = size, description = "Downloading. Open Files")
+            if (up) MovingArrow(phase, up = true, size = size, description = "Uploading. Open Files")
         }
+    }
+}
+
+@Composable
+private fun MovingArrow(phase: Float, up: Boolean, size: androidx.compose.ui.unit.Dp, description: String) {
+    Box(Modifier.size(size).clipToBounds()) {
+        Icon(
+            painterResource(Ic.ArrowDown),
+            contentDescription = description,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val way = if (up) -1f else 1f
+                rotationZ = if (up) 180f else 0f
+                translationY = way * (phase - 0.5f) * 2f * this.size.height * 0.6f
+                alpha = kotlin.math.sin(Math.PI.toFloat() * phase).coerceIn(0f, 1f)
+            },
+        )
     }
 }

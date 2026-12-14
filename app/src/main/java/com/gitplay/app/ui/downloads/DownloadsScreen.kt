@@ -8,6 +8,7 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -76,6 +78,10 @@ import com.gitplay.app.ui.components.FileTypeIcon
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.MessageState
 import com.gitplay.app.ui.components.Mono
+import com.gitplay.app.ui.components.TransferRow
+import com.gitplay.app.ui.components.transferLine
+import com.gitplay.app.GitPlayApp
+import com.gitplay.app.data.upload.AssetStage
 import com.gitplay.app.ui.components.ScreenPadding
 import com.gitplay.app.ui.components.SearchField
 import com.gitplay.app.ui.components.SelectMark
@@ -92,6 +98,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * The Files page. Everything GitPlay keeps in Downloads/GitPlay, in two spaces: Downloads (repository ZIPs, release files,
+ * single files) and Studio (what you wrote or edited in Studio). Anything moving to or from the phone, downloads and
+ * uploads, shows at the top with its progress and speed.
+ */
 /** Files waiting for a yes before they are deleted from the phone. */
 private class DeleteAsk(val files: List<Download>, val title: String? = null)
 
@@ -102,6 +113,11 @@ fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
     val snackbar = remember { SnackbarHostState() }
     val selection = rememberSelection()
     val running by Downloads.active.collectAsStateWithLifecycle()
+    val uploader = remember { (context.applicationContext as GitPlayApp).container.releaseUploader }
+    val uploads by uploader.jobs.collectAsStateWithLifecycle()
+    var studio by remember { mutableStateOf(Downloads.studioUris(context)) }
+    var spaceName by rememberSaveable { mutableStateOf(FilesLaunch.space.name) }
+    val space = FileSpace.valueOf(spaceName)
 
     var items by remember { mutableStateOf(Downloads.list(context)) }
     var missing by remember { mutableStateOf(emptySet<String>()) }
@@ -119,6 +135,8 @@ fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
     fun reload() {
         val fresh = Downloads.list(context)
         if (fresh != items) items = fresh
+        val marks = Downloads.studioUris(context)
+        if (marks != studio) studio = marks
     }
 
     LaunchedEffect(running.size) { reload() } // a download just finished: show it at once
@@ -131,9 +149,10 @@ fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
     }
 
     val present = remember(items, missing) { items.filterNot { it.uri in missing } }
-    val storage = remember(present) { storageOf(present) }
-    val kinds = remember(items) { DownloadKind.entries.filter { it == DownloadKind.ALL || items.any { d -> kindOf(d.name) == it } } }
-    val visible = remember(items, kind, query, sort) { items.filtered(kind, query).ordered(sort) }
+    val storage = remember(present, space, studio) { storageOf(present.inSpace(space, studio)) }
+    val inSpace = remember(items, space, studio) { items.inSpace(space, studio) }
+    val kinds = remember(inSpace) { DownloadKind.entries.filter { it == DownloadKind.ALL || inSpace.any { d -> kindOf(d.name) == it } } }
+    val visible = remember(inSpace, kind, query, sort) { inSpace.filtered(kind, query).ordered(sort) }
     val picked = visible.filter { selection.has(it.uri) }
     LaunchedEffect(kinds) { if (kind !in kinds) kind = DownloadKind.ALL }
     BackHandler(enabled = selection.active) { selection.clear() }
@@ -276,7 +295,7 @@ fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
                 }
             } else {
                 BackTopBar(
-                    title = "Downloads",
+                    title = "Files",
                     onBack = onBack,
                     actions = {
                         if (items.isNotEmpty()) {
@@ -321,17 +340,22 @@ fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
             }
         },
     ) { pad ->
-        if (items.isEmpty() && running.isEmpty()) {
+        if (items.isEmpty() && running.isEmpty() && uploads.isEmpty()) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
                 MessageState(
                     painterResource(Ic.Download),
-                    "No downloads yet",
-                    "Open a repository and choose Download ZIP from its menu, or tap a file under a release.",
+                    "No files yet",
+                    "Downloads from repositories and releases, and everything you write in Studio, are kept here.",
                 )
             }
         } else {
             Column(Modifier.padding(pad).fillMaxSize()) {
-                if (items.size > 6 || query.isNotEmpty()) SearchField(query, { query = it }, "Filter downloads")
+                SpaceTabs(
+                    space = space,
+                    counts = FileSpace.entries.associateWith { items.inSpace(it, studio).size },
+                    onPick = { spaceName = it.name; kind = DownloadKind.ALL },
+                )
+                if (inSpace.size > 6 || query.isNotEmpty()) SearchField(query, { query = it }, "Filter files")
                 if (kinds.size > 2) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp),
@@ -348,13 +372,25 @@ fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
                     contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 6.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(running, key = { "running-${it.id}" }) { r -> RunningRow(r) }
-                    if (present.isNotEmpty()) item(key = "storage") { StorageCard(storage) }
-                    if (visible.isEmpty() && items.isNotEmpty()) {
+                    if (space != FileSpace.STUDIO) {
+                        items(running, key = { "running-${it.id}" }) { r -> RunningRow(r) }
+                        items(uploads, key = { "upload-${it.id}" }) { j ->
+                            UploadRow(j, onCancel = { uploader.remove(j.id) }, onRetry = { uploader.retry(j.id) })
+                        }
+                    }
+                    if (present.isNotEmpty() && visible.isNotEmpty()) item(key = "storage") { StorageCard(storage) }
+                    if (visible.isEmpty() && (items.isNotEmpty() || space != FileSpace.ALL)) {
                         item(key = "nothing") {
                             Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
-                                MessageState(
-                                    painterResource(Ic.Filter), "Nothing matches", "No download fits this filter.",
+                                if (inSpace.isEmpty()) {
+                                    MessageState(
+                                        painterResource(Ic.Folder),
+                                        if (space == FileSpace.STUDIO) "Nothing from Studio yet" else "No downloads yet",
+                                        if (space == FileSpace.STUDIO) "Files you create in Studio are kept here, and open straight back in the editor."
+                                        else "Open a repository and choose Download ZIP from its menu, or tap a file under a release.",
+                                    )
+                                } else MessageState(
+                                    painterResource(Ic.Filter), "Nothing matches", "No file fits this filter.",
                                     actionLabel = "Show all",
                                     onAction = { kind = DownloadKind.ALL; query = "" },
                                 )
@@ -386,26 +422,61 @@ fun DownloadsScreen(onBack: () -> Unit, onEdit: (uri: String) -> Unit = {}) {
 
 @Composable
 private fun RunningRow(r: ActiveDownload) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FileTypeIcon(r.name, isDir = false, size = 32.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(titleOf(r.name), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val f = r.fraction
-                if (f != null) LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
-                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    if (f != null) "${(f * 100).toInt()}% · ${formatSize(r.read)} of ${formatSize(r.total)}" else "${formatSize(r.read)} downloaded",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    TransferRow(
+        fileName = r.name,
+        title = titleOf(r.name),
+        status = transferLine(r.read, r.total, r.bps),
+        fraction = r.fraction,
+        active = true,
+    ) { TextButton(onClick = { Downloads.cancel(r.id) }) { Text("Cancel") } }
+}
+
+/** An upload to a release, with the same progress, speed and time left a download shows. */
+@Composable
+private fun UploadRow(j: com.gitplay.app.data.upload.AssetJob, onCancel: () -> Unit, onRetry: () -> Unit) {
+    val active = j.stage == AssetStage.UPLOADING || j.stage == AssetStage.QUEUED
+    TransferRow(
+        fileName = j.name,
+        title = j.name,
+        status = "${j.owner}/${j.repo} · " + when (j.stage) {
+            AssetStage.QUEUED -> "Waiting to upload"
+            AssetStage.UPLOADING ->
+                if (j.sent >= j.size && j.size > 0) "Finishing…" else transferLine(j.sent, j.size.coerceAtLeast(0), j.bytesPerSecond)
+            AssetStage.DONE -> "Uploaded"
+            AssetStage.FAILED -> j.error ?: "Upload failed"
+        },
+        fraction = if (j.stage == AssetStage.UPLOADING && j.size > 0) j.sent.toFloat() / j.size else if (j.stage == AssetStage.QUEUED) 0f else null,
+        active = active,
+        error = j.stage == AssetStage.FAILED,
+    ) {
+        if (j.stage == AssetStage.FAILED) TextButton(onClick = onRetry) { Text("Retry") }
+        if (j.stage == AssetStage.DONE) TextButton(onClick = onCancel) { Text("Dismiss") } else TextButton(onClick = onCancel) { Text("Cancel") }
+    }
+}
+
+/** Three plain words with a line under the chosen one. No chips, no boxes. */
+@Composable
+private fun SpaceTabs(space: FileSpace, counts: Map<FileSpace, Int>, onPick: (FileSpace) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            FileSpace.entries.forEach { s ->
+                val picked = s == space
+                Column(
+                    Modifier.clip(MaterialTheme.shapes.extraSmall).clickable { onPick(s) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "${s.label} ${counts[s] ?: 0}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (picked) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+                    )
+                    Box(Modifier.height(2.dp).fillMaxWidth().background(if (picked) scheme.primary else Color.Transparent))
+                }
             }
-            TextButton(onClick = { Downloads.cancel(r.id) }) { Text("Cancel") }
         }
+        HorizontalDivider(color = scheme.outlineVariant)
     }
 }
 
@@ -418,8 +489,8 @@ private fun StorageCard(s: StorageSummary) {
         Triple("Archives", s.archives, scheme.tertiary),
         Triple("Other", s.other, scheme.outline),
     ).filter { it.second > 0 }
-    Surface(shape = MaterialTheme.shapes.large, color = scheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(formatSize(s.bytes), style = MaterialTheme.typography.headlineSmall, color = scheme.primary)
                 Text(

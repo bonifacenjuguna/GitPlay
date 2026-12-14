@@ -1,6 +1,9 @@
 package com.gitplay.app.ui.downloads
 
+import com.gitplay.app.ui.components.etaLabel
+import com.gitplay.app.ui.components.transferLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DownloadsLogicTest {
@@ -54,5 +57,27 @@ class DownloadsLogicTest {
         val list = listOf(d("old", 1, now - 31 * day), d("fresh", 1, now - 2 * day))
         assertEquals(listOf("old"), olderThan(list, 30, now).map { it.name })
         assertEquals(emptyList<Download>(), olderThan(list, 60, now))
+    }
+
+    @Test fun spacesSplitStudioFromDownloads() {
+        val studio = setOf("content://dl/notes.txt")
+        assertEquals(listOf("notes.txt"), items.inSpace(FileSpace.STUDIO, studio).map { it.name })
+        assertEquals(3, items.inSpace(FileSpace.DOWNLOADS, studio).size)
+        assertEquals(4, items.inSpace(FileSpace.ALL, studio).size)
+    }
+
+    @Test fun timeLeftNeedsASpeed() {
+        assertNull(etaLabel(1_000, 0))
+        assertNull(etaLabel(0, 500))
+        assertEquals("30s left", etaLabel(30_000, 1_000))
+        assertEquals("2 min left", etaLabel(150_000, 1_000))
+        assertEquals("1 h 1 min left", etaLabel(3_660_000, 1_000))
+    }
+
+    @Test fun transferLineShowsPercentSizeSpeedAndTime() {
+        val line = transferLine(50_000, 100_000, 1_000)
+        assertEquals(true, line.startsWith("50% · "))
+        assertEquals(true, line.endsWith("50s left"))
+        assertEquals(false, transferLine(5_000, -1, 0).contains("%"))
     }
 }

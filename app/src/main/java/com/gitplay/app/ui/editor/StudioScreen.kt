@@ -397,6 +397,9 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
                 item(key = "repository") {
                     Pill({ Icon(painterResource(Ic.GitHub), null, Modifier.size(24.dp), tint = scheme.onSurfaceVariant) }, "Repository", "on GitHub") { actions.newRepo() }
                 }
+                item(key = "files") {
+                    Pill({ Icon(painterResource(Ic.Folder), null, Modifier.size(24.dp), tint = scheme.primary) }, "Files", "on this phone") { actions.studioFiles() }
+                }
             }
         }
         if (pinned.isNotEmpty()) {

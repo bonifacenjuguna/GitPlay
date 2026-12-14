@@ -369,8 +369,8 @@ fun HomeShell(
                             badge = counts.reviews?.takeIf { it > 0 }?.toString(),
                         ) { openWork(WorkKind.PULLS, WorkRole.REVIEW) }
                         DrawerItem(
-                            "Downloads",
-                            painterResource(R.drawable.ic_menu_download),
+                            "Files",
+                            painterResource(Ic.Folder),
                             badge = newDownloads.takeIf { it > 0 }?.toString(),
                             highlight = true,
                         ) { fromMenu(actions.downloads) }

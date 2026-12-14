@@ -5,6 +5,14 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v2.0.0-alpha.6 — 2026-12-14
+- Files: the menu's Downloads is now Files, with Downloads and Studio as two spaces. Studio holds what you write and edit there and opens straight back in the editor, and Studio has a Files button to jump to it
+- Uploads get the download treatment: a progress notification with percentage, size, speed and time left (with Cancel and Try again), and an up arrow on Home beside the down arrow while files upload. Uploads and downloads sit together at the top of Files
+- Release and files together: a new release with files is held as a draft and published only after the last file finishes uploading. If a file fails the release stays a draft and publishes once you retry it. Files added to an already published release upload at once
+- Flat upload list: upload rows under a release and in Files are plain rows with a thin progress line, with no boxes
+- Markdown tables: no outer box or grid, one rule under the titles and a hairline between rows. Tables of up to three columns wrap to fit the screen, wider ones scroll sideways
+- Collapsing sections: details and summary blocks in markdown files now open and close, including nested ones
+
 ## v2.0.0-alpha.5 — 2026-12-14
 - Organization spaces: tap an organization to work inside it. Home, Repositories, Work, Search and a new People tab all show that organization, with its own colour. A pill at the top switches between You and your organizations in one tap, and holding it swaps back to where you just were
 - Organization Pulse: a one-screen home for each organization with your reviews, issues and pull requests there, its open totals, and any repository whose latest build failed on the default branch

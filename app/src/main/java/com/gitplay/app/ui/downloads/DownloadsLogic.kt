@@ -5,6 +5,21 @@ import com.gitplay.app.ui.components.matchesQuery
 /** What a download is, judged by its file name. [ALL] is only a filter choice, never the kind of a file. */
 enum class DownloadKind(val label: String) { ALL("All"), APPS("Apps"), ARCHIVES("Archives"), OTHER("Other") }
 
+/** Where on the phone a file came from. [ALL] is only a filter choice. */
+enum class FileSpace(val label: String) { ALL("All"), DOWNLOADS("Downloads"), STUDIO("Studio") }
+
+/** Which space the Files page opens on. Studio sets it before opening the page. */
+object FilesLaunch {
+    @Volatile var space: FileSpace = FileSpace.ALL
+}
+
+/** [studio] holds the Uris of files made in Studio; every other file was downloaded. */
+fun List<Download>.inSpace(space: FileSpace, studio: Set<String>): List<Download> = when (space) {
+    FileSpace.ALL -> this
+    FileSpace.STUDIO -> filter { it.uri in studio }
+    FileSpace.DOWNLOADS -> filter { it.uri !in studio }
+}
+
 enum class DownloadSort(val label: String) {
     NEWEST("Newest first"), OLDEST("Oldest first"), LARGEST("Largest first"), SMALLEST("Smallest first"), NAME("Name A–Z")
 }

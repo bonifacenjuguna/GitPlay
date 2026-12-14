@@ -129,10 +129,13 @@ private fun ReadmeHtml(html: String, owner: String, repo: String, ref: String) {
         code,pre{font-family:"JetBrains Mono",ui-monospace,"Roboto Mono",Menlo,monospace}
         code{background:$soft;border-radius:6px;padding:.15em .35em;font-size:85%}
         pre{background:$edBg;color:$edText;margin:0;padding:12px 14px;overflow-x:auto;line-height:1.6;font-size:12.5px;tab-size:4}pre code{background:none;padding:0;font-size:inherit}
-        table{display:block;overflow-x:auto;border-collapse:collapse}td,th{border:1px solid $line;padding:6px 12px}
+        table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%;margin:0 0 16px;font-size:14px;line-height:1.45}
+        th{text-align:left;font-weight:600;color:${colors.onSurfaceVariant.css()};border-bottom:2px solid $line;padding:8px 16px 8px 0;white-space:nowrap}
+        td{border-bottom:1px solid $line;padding:9px 16px 9px 0;vertical-align:top}tr:last-child td{border-bottom:0}td:first-child{font-weight:500}
+        th[align=center],td[align=center]{text-align:center}th[align=right],td[align=right]{text-align:right}
         blockquote{margin:0 0 16px;padding:0 1em;opacity:.75;border-left:4px solid $line}
         hr{border:0;border-top:2px solid $line;margin:24px 0}ul,ol{padding-left:1.6em}
-        summary{font-weight:600}.anchor,.zeroclipboard-container,svg.octicon-link{display:none}
+        summary{font-weight:600;cursor:pointer;padding:4px 0}.anchor,.zeroclipboard-container,svg.octicon-link{display:none}
         .markdown-alert{border-left:4px solid var(--a);background:color-mix(in srgb,var(--a) 9%,transparent);border-radius:0 12px 12px 0;padding:2px 14px;margin-bottom:16px}
         .markdown-alert-title{font-weight:700;color:var(--a)}.markdown-alert svg{display:none}
         .markdown-alert{--a:#0969da}.markdown-alert-tip{--a:#1a7f37}.markdown-alert-important{--a:#8250df}.markdown-alert-warning{--a:#9a6700}.markdown-alert-caution{--a:#cf222e}
