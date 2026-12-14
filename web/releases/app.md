@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.2 — 2026-12-15
+- Crash on open: fixed GitPlay closing right after the logo on a fresh install or when signed out
+
 ## v3.0.0-alpha.1 — 2026-12-15
 - More platforms: connect GitLab, Bitbucket and Azure DevOps accounts with an access token, as many as you like. Repository screens for them come next
 - Account switching: move between GitHub and other accounts from the sign-in screen and the account menu

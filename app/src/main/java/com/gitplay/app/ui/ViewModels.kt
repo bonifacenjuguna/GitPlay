@@ -292,6 +292,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private var orgCountsJob: Job? = null
     private var orgCountsAt = 0L
 
+    // Must stay above init: init runs reset() at once when signed out, and reset() clears this.
+    private val badgeCache = HashMap<String, Pair<Long, Int?>>()
+
     init {
         // Another account loads that account's saved Space and drops the previous account's organization list.
         viewModelScope.launch { container.tokenStore.activeLogin.collect { spaces.onAccountChanged(it) } }
@@ -360,7 +363,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         (spaces.current.value as? Space.Org)?.let { loadOrgRepos(it.login); refreshOrgCounts(it, force = true) }
     }
 
-    private val badgeCache = HashMap<String, Pair<Long, Int?>>()
 
     /**
      * The ⚠ number beside an organization in the switcher: reviews waiting plus issues assigned there. Two searches,
