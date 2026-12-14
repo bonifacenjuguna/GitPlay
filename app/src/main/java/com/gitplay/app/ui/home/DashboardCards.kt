@@ -135,12 +135,13 @@ private fun Branch(
 @Composable
 fun HomeActions(onRecent: () -> Unit, onNewRepo: () -> Unit) {
     Row(
-        Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp).fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Clear space above, so the buttons read as their own row instead of hanging off the card above.
+        Modifier.padding(horizontal = ScreenPadding).padding(top = 18.dp, bottom = 6.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         listOf(Triple("Recent", Ic.History, onRecent), Triple("New repo", Ic.Add, onNewRepo)).forEach { (label, icon, click) ->
             Row(
-                Modifier.weight(1f).height(42.dp).card(21).clickable(onClick = click),
+                Modifier.weight(1f).height(46.dp).card(23).clickable(onClick = click),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {

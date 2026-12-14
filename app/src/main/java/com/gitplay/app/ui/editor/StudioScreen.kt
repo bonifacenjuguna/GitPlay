@@ -8,6 +8,8 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -516,9 +518,17 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
         val bottom = PaddingValues(bottom = navBarClearance())
         if (maxWidth >= 600.dp) {
-            Row(Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.weight(1f), contentPadding = bottom) { top() }
-                LazyColumn(Modifier.weight(1f), contentPadding = bottom) { list() }
+            // Two side-by-side panes: start things on the left, your files on the right. Each pane scrolls on its
+            // own and is clipped to its own width, so rows never run into the neighbour; the pair is centred and
+            // capped on very wide screens instead of stretching edge to edge.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Row(
+                    Modifier.fillMaxHeight().widthIn(max = 1100.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LazyColumn(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentPadding = bottom) { top() }
+                    LazyColumn(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentPadding = bottom) { list() }
+                }
             }
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = bottom) { top(); list() }

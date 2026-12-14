@@ -221,7 +221,7 @@ fun DashboardScreen(
                                     Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
                                     FeedbackCard(actions.feedback)
                                     code()
-                                    Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
+                                    Spacer(Modifier.weight(1f).heightIn(min = 16.dp))
                                     actionPills()
                                 }
                             }
