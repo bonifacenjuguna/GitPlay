@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +18,12 @@ object NetworkMonitor {
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online.asStateFlow()
 
+    private val _reconnected = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Fires once each time the phone gets its connection back. Screens showing a failure use it to load again by themselves. */
+    val reconnected: kotlinx.coroutines.flow.SharedFlow<Unit> = _reconnected
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private var started = false
 
     fun start(context: Context) {
@@ -26,7 +33,15 @@ object NetworkMonitor {
             _online.value = manager.activeNetwork?.let { manager.getNetworkCapabilities(it) }
                 ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: false
             manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { _online.value = true }
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return
+                    val wasOffline = !_online.value
+                    _online.value = true
+                    if (wasOffline) {
+                        // Give the connection a moment to settle (DNS, sign-in) so the first retry doesn't fail again.
+                        scope.launch { kotlinx.coroutines.delay(1_200); _reconnected.emit(Unit) }
+                    }
+                }
                 override fun onLost(network: Network) { _online.value = false }
                 override fun onUnavailable() { _online.value = false }
             })

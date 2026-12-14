@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -289,14 +290,11 @@ fun MessageState(
 @Composable
 fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val kind = remember(message) { com.gitplay.app.data.ErrorKind.of(message) }
-    // Offline: try again by itself the moment the connection is back, so nobody has to find the button.
-    if (kind == com.gitplay.app.data.ErrorKind.OFFLINE) {
-        val online by com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle()
-        var wasOffline by remember { mutableStateOf(!online) }
-        LaunchedEffect(online) {
-            if (!online) wasOffline = true
-            else if (wasOffline) { wasOffline = false; onRetry() }
-        }
+    // Load again by itself the moment the connection is back, so nobody has to find the button.
+    // (A signed-out session can't be fixed by reloading, so that one waits.)
+    if (kind != com.gitplay.app.data.ErrorKind.SESSION) {
+        val latestRetry by androidx.compose.runtime.rememberUpdatedState(onRetry)
+        LaunchedEffect(Unit) { com.gitplay.app.data.NetworkMonitor.reconnected.collect { latestRetry() } }
     }
     MessageState(
         icon = rememberVectorPainter(Icons.Default.Warning),
@@ -320,13 +318,15 @@ fun OfflineBanner(modifier: Modifier = Modifier) {
     val online by com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle()
     androidx.compose.animation.AnimatedVisibility(visible = !online, modifier = modifier) {
         Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "You’re offline. Showing what’s saved on this phone.",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
-            )
+            Row(
+                Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(Ic.CloudOff), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                Spacer(Modifier.width(8.dp))
+                Text("You’re offline", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
         }
     }
 }
@@ -427,6 +427,8 @@ fun LazyListScope.pagerFooter(state: PageState<*>, onMore: () -> Unit, onRetry: 
     if (state.items.isEmpty()) return
     if (state.error != null) {
         item(key = "pager-error") {
+            val latestRetry by androidx.compose.runtime.rememberUpdatedState(onRetry)
+            LaunchedEffect(Unit) { com.gitplay.app.data.NetworkMonitor.reconnected.collect { latestRetry() } }
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = onRetry) { Text("Try again") }

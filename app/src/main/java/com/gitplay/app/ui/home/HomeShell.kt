@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -307,7 +309,10 @@ fun HomeShell(
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             topBar = { com.gitplay.app.ui.components.OfflineBanner() },
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).drawBehind { ambient(androidx.compose.ui.geometry.Offset.Zero) }) {
+            // The offline bar already covers the status bar, so the pages below must not add that space a second time.
+            val offline = !com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle().value
+            Box(Modifier.fillMaxSize().padding(padding)
+                .then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).drawBehind { ambient(androidx.compose.ui.geometry.Offset.Zero) }) {
                 MaterialTheme(
                     colorScheme = MaterialTheme.colorScheme.copy(
                         background = androidx.compose.ui.graphics.Color.Transparent,

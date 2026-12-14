@@ -413,6 +413,9 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
                     Spacer(Modifier.width(6.dp))
                     Text("Fork", maxLines = 1)
                 }
+            } else {
+                // Your own repository can't be forked, but Star keeps the same size and place as everywhere else.
+                Spacer(Modifier.weight(1f))
             }
         }
         IconStatStrip(

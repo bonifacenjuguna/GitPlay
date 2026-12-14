@@ -1,8 +1,9 @@
-fix: add download retry and clearer GitHub save conflicts
+fix: slim the offline bar, reload on reconnect and keep Star size on own repos
 
-- Add a Try again button to failed download notifications
-- Keep the last few failed downloads so they can be restarted
-- Say when a download failed because the phone is out of storage
-- Explain a file that changed on GitHub after it was opened
-- Explain a branch that moved or already exists
-- Explain a protected branch and suggest a new branch with a pull request
+- Show a compact offline bar with an icon and the text You're offline
+- Stop adding the status bar space twice under the offline bar
+- Add a cloud off icon
+- Reload failed screens automatically when the connection returns
+- Reload the load more error in lists when the connection returns
+- Wait for the connection to settle before reloading
+- Keep the Star button at its normal size and place on your own repositories
