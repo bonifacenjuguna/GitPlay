@@ -1,8 +1,8 @@
-fix: handle offline, expired sessions and failure types clearly
+fix: add download retry and clearer GitHub save conflicts
 
-- Add a network monitor that tracks whether the phone is online
-- Show an offline bar on the main screens while there is no network
-- Reload an offline error screen automatically when the connection returns
-- Show different titles for offline, session expired, rate limit and other errors
-- Explain on the sign-in screen when GitHub ended the last session
-- Add the network state permission to read connectivity
+- Add a Try again button to failed download notifications
+- Keep the last few failed downloads so they can be restarted
+- Say when a download failed because the phone is out of storage
+- Explain a file that changed on GitHub after it was opened
+- Explain a branch that moved or already exists
+- Explain a protected branch and suggest a new branch with a pull request

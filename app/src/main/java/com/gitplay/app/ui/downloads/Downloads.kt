@@ -468,6 +468,18 @@ object Downloads {
 
     private val NO_STORE = CacheControl.Builder().noStore().noCache().build()
 
+    /** What is needed to start a failed download again from its notification. Kept for a few recent failures only. */
+    private class Retryable(val label: String, val fileName: String, val mime: String, val request: Request, val expected: Long)
+    private val failed = java.util.concurrent.ConcurrentHashMap<Int, Retryable>()
+
+    /** The "Try again" button on a failed download's notification. */
+    fun retry(context: Context, id: Int) {
+        val app = context.applicationContext as GitPlayApp
+        val again = failed.remove(id) ?: return
+        cancelNotification(app, id)
+        enqueue(app, again.label, again.fileName, again.mime, again.request, again.expected)
+    }
+
     private fun mimeFor(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
         return when (ext) {
@@ -539,12 +551,16 @@ object Downloads {
                 if (!isActive) { // cancelled while blocked in the network call
                     cancelNotification(app, id)
                 } else {
-                    val why = (e as? Refused)?.message ?: when (e) {
-                        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException ->
+                    val why = (e as? Refused)?.message ?: when {
+                        e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
                             "Can’t reach GitHub. Check your internet connection and try again."
+                        e.message?.contains("ENOSPC") == true || e.message?.contains("No space", ignoreCase = true) == true ->
+                            "Your phone is out of storage space. Free some up and try again."
                         else -> e.toUserMessage()
                     }
-                    post(app, id, failedNotification(app, fileName, why))
+                    failed[id] = Retryable(label, fileName, mime, request, expected)
+                    if (failed.size > 8) failed.keys.minOrNull()?.let { failed.remove(it) }
+                    post(app, id, failedNotification(app, id, fileName, why))
                     toastIfNoNotification(app, "Download failed: $why")
                 }
             } finally {
@@ -623,8 +639,9 @@ object Downloads {
             .setContentIntent(openSystemDownloads(c))
             .build()
 
-    private fun failedNotification(c: Context, name: String, why: String): Notification =
+    private fun failedNotification(c: Context, id: Int, name: String, why: String): Notification =
         NotificationCompat.Builder(c, CHANNEL)
+            .addAction(0, "Try again", com.gitplay.app.notify.NotificationActionReceiver.retryDownload(c, id))
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("Couldn’t download $name")
             .setContentText(why.lineSequence().first())

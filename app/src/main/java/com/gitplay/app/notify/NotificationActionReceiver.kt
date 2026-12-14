@@ -26,6 +26,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             ACTION_LIVE_DISMISSED -> prefs.liveDismissed = true
             ACTION_CANCEL_DOWNLOAD -> com.gitplay.app.ui.downloads.Downloads.cancel(intent.getIntExtra(EXTRA_DOWNLOAD_ID, 0))
+            ACTION_RETRY_DOWNLOAD -> com.gitplay.app.ui.downloads.Downloads.retry(context, intent.getIntExtra(EXTRA_DOWNLOAD_ID, 0))
         }
     }
 
@@ -34,6 +35,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         private const val ACTION_STOP_ALL = "com.gitplay.app.STOP_WATCHING"
         private const val ACTION_LIVE_DISMISSED = "com.gitplay.app.LIVE_DISMISSED"
         private const val ACTION_CANCEL_DOWNLOAD = "com.gitplay.app.CANCEL_DOWNLOAD"
+        private const val ACTION_RETRY_DOWNLOAD = "com.gitplay.app.RETRY_DOWNLOAD"
         private const val EXTRA_DOWNLOAD_ID = "download_id"
         private const val EXTRA_REPO = "repo"
         private const val EXTRA_NOTIFICATION_ID = "nid"
@@ -58,6 +60,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 Intent(context, NotificationActionReceiver::class.java)
                     .setAction(ACTION_CANCEL_DOWNLOAD)
                     .setData(Uri.parse("gitplay://download-cancel/$downloadId")) // one PendingIntent per download
+                    .putExtra(EXTRA_DOWNLOAD_ID, downloadId),
+            )
+
+        /** The "Try again" button on a failed download's notification. */
+        fun retryDownload(context: Context, downloadId: Int): PendingIntent =
+            broadcast(
+                context,
+                Intent(context, NotificationActionReceiver::class.java)
+                    .setAction(ACTION_RETRY_DOWNLOAD)
+                    .setData(Uri.parse("gitplay://download-retry/$downloadId"))
                     .putExtra(EXTRA_DOWNLOAD_ID, downloadId),
             )
 

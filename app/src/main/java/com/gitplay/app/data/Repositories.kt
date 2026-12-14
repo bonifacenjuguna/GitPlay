@@ -128,6 +128,20 @@ private fun errorDetail(e: HttpException): String? {
     }.getOrNull()?.take(240)
 }
 
+/** The common ways a save collides with someone else's change, in words a person can act on. Null when it is something else. */
+private fun writeConflict(detail: String?): String? {
+    val d = detail?.lowercase() ?: return null
+    return when {
+        "does not match" in d || "is at" in d && "expected" in d ->
+            "This file changed on GitHub after you opened it. Reload it, then make your change again."
+        "not a fast forward" in d || "fast-forward" in d ->
+            "The branch moved while you were working. Reload and try again."
+        "reference already exists" in d -> "A branch with that name already exists. Choose another name."
+        "protected branch" in d -> "That branch is protected, so you can’t commit to it directly. Use a new branch and a pull request."
+        else -> null
+    }
+}
+
 private fun httpMessage(e: HttpException): String {
     val detail = errorDetail(e)
     // A rate limit says how long to wait; check it first because 403 can also mean "no access".
@@ -153,12 +167,12 @@ private fun httpMessage(e: HttpException): String {
         }
         404 -> "Not found, or GitPlay doesn’t have access to it."
         405 -> detail ?: "GitHub won’t allow that right now."
-        409 -> detail ?: "Conflict. The file or branch changed on GitHub. Reload and try again."
+        409 -> writeConflict(detail) ?: detail ?: "Conflict. The file or branch changed on GitHub. Reload and try again."
+        422 -> writeConflict(detail) ?: detail ?: "GitHub couldn’t process that request."
         408 -> "The request timed out. Try again."
         410 -> "This feature is disabled for the repository."
         451 -> "GitHub can’t show this for legal reasons."
         500, 502, 503, 504 -> "GitHub is having trouble right now. Try again in a moment."
-        422 -> detail ?: "GitHub couldn’t process that request."
         else -> "GitHub returned an error (${e.code()})."
     }
 }
