@@ -33,6 +33,9 @@ object EditorDrafts {
         Unit
     }
 
+    /** True when an unsaved draft is waiting for this file. Cheap: only checks that the draft exists. */
+    fun has(c: Context, uri: String): Boolean = runCatching { file(c, uri).exists() }.getOrDefault(false)
+
     suspend fun read(c: Context, uri: String): String? = withContext(Dispatchers.IO) {
         runCatching { file(c, uri).takeIf { it.exists() }?.readText(Charsets.UTF_8) }.getOrNull()
     }

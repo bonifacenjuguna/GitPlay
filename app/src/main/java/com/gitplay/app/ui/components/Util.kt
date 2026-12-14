@@ -94,6 +94,9 @@ object Ic {
     val Sort = R.drawable.ic_sort
     val ClearAll = R.drawable.ic_clear_all
     val Unread = R.drawable.ic_unread
+    val Clipboard = R.drawable.ic_clipboard
+    val PinFilled = R.drawable.ic_pin_filled
+    val PinOutline = R.drawable.ic_pin_outline
 }
 
 fun relativeTime(iso: String?): String {

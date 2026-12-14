@@ -163,7 +163,7 @@ class AppContainer(context: Context) {
         prefs.wipeEverything()
         // Unsaved editor text is kept in app-private drafts; erasing everything must take them too.
         runCatching { java.io.File(appContext.filesDir, "editor-drafts").deleteRecursively() }
-        listOf("gitplay_stats", "gitplay_login", "feedback_card", "gitplay_widgets").forEach {
+        listOf("gitplay_stats", "gitplay_login", "feedback_card", "gitplay_widgets", "gitplay_studio").forEach {
             appContext.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
