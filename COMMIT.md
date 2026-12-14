@@ -1,8 +1,8 @@
-fix: adapt Studio to wide screens and space out Home action buttons
+fix: handle offline, expired sessions and failure types clearly
 
-- Clip each Studio pane to its own width so rows no longer overlap in landscape
-- Add a gap between the Studio start pane and files pane
-- Centre and cap the Studio panes at 1100dp on tablets and foldables
-- Add space above the Recent and New repo buttons on Home
-- Raise the minimum gap above the Home buttons in portrait
-- Make the Recent and New repo buttons slightly taller and rounder
+- Add a network monitor that tracks whether the phone is online
+- Show an offline bar on the main screens while there is no network
+- Reload an offline error screen automatically when the connection returns
+- Show different titles for offline, session expired, rate limit and other errors
+- Explain on the sign-in screen when GitHub ended the last session
+- Add the network state permission to read connectivity

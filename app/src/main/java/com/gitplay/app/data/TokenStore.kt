@@ -66,6 +66,7 @@ class TokenStore(context: Context) {
         writeEntries(if (at >= 0) all.toMutableList().also { it[at] = entry } else all + entry)
         prefs.edit().putString(KEY_ACTIVE, login).apply()
         _active.value = login
+        _sessionExpired.value = false
     }
 
     /** Makes a remembered account the active one. False if it is unknown or its token can no longer be read. */
@@ -74,6 +75,7 @@ class TokenStore(context: Context) {
         val token = decrypt(entry.iv, entry.data) ?: return false
         prefs.edit().putString(KEY_IV, entry.iv).putString(KEY_DATA, entry.data).putString(KEY_ACTIVE, entry.account.login).apply()
         _active.value = entry.account.login
+        _sessionExpired.value = false
         _token.value = token
         true
     }
@@ -109,10 +111,16 @@ class TokenStore(context: Context) {
 
     /** The token was rejected (revoked or expired): drop that account. Other accounts stay available on the sign-in screen. */
     fun clear() = synchronized(lock) {
+        _sessionExpired.value = true
         val gone = _active.value
         if (gone != null) writeEntries(readEntries().filterNot { it.account.login.equals(gone, ignoreCase = true) })
         clearActive()
     }
+
+    private val _sessionExpired = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** True after GitHub refused the saved sign-in, until the person signs in again. The sign-in screen explains it. */
+    val sessionExpired: kotlinx.coroutines.flow.StateFlow<Boolean> = _sessionExpired
 
     private fun clearActive() {
         prefs.edit().remove(KEY_IV).remove(KEY_DATA).remove(KEY_ACTIVE).apply()

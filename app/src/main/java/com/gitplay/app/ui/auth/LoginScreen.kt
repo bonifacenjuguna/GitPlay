@@ -98,6 +98,16 @@ fun LoginScreen(
             }
             Spacer(Modifier.height(24.dp))
             Text("GitPlay", style = MaterialTheme.typography.displaySmall)
+            val expired by (context.applicationContext as com.gitplay.app.GitPlayApp).container.tokenStore.sessionExpired.collectAsStateWithLifecycle()
+            if (expired) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "GitHub ended your last session, so you were signed out. Sign in again to carry on.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.error,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             val tagline = "GitHub in your pocket.\nBrowse code, review work, stay in flow."
             Text(

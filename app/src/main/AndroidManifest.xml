@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only reads whether a network exists, to say "You're offline" and retry on reconnect. A normal permission: no prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 13+: asked at runtime, only when the user first turns on watching a workflow run. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

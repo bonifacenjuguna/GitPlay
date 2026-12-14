@@ -95,7 +95,7 @@ suspend fun <T> safeCall(block: suspend () -> T): Result<T> = try {
 
 fun Throwable.toUserMessage(): String = when (this) {
     is AuthException -> message ?: "Sign-in failed."
-    is UnknownHostException -> "No internet connection."
+    is UnknownHostException -> "$MSG_OFFLINE."
     is SocketTimeoutException -> "The request timed out. Try again."
     is HttpException -> httpMessage(this)
     is SerializationException -> "Unexpected response from GitHub."

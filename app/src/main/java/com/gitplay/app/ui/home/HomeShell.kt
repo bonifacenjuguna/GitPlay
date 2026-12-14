@@ -305,6 +305,7 @@ fun HomeShell(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+            topBar = { com.gitplay.app.ui.components.OfflineBanner() },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).drawBehind { ambient(androidx.compose.ui.geometry.Offset.Zero) }) {
                 MaterialTheme(

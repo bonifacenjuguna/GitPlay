@@ -53,6 +53,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -285,15 +288,47 @@ fun MessageState(
 
 @Composable
 fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val kind = remember(message) { com.gitplay.app.data.ErrorKind.of(message) }
+    // Offline: try again by itself the moment the connection is back, so nobody has to find the button.
+    if (kind == com.gitplay.app.data.ErrorKind.OFFLINE) {
+        val online by com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle()
+        var wasOffline by remember { mutableStateOf(!online) }
+        LaunchedEffect(online) {
+            if (!online) wasOffline = true
+            else if (wasOffline) { wasOffline = false; onRetry() }
+        }
+    }
     MessageState(
         icon = rememberVectorPainter(Icons.Default.Warning),
-        title = "Couldn’t load data",
-        message = message,
+        title = when (kind) {
+            com.gitplay.app.data.ErrorKind.OFFLINE -> "You’re offline"
+            com.gitplay.app.data.ErrorKind.SESSION -> "Session expired"
+            com.gitplay.app.data.ErrorKind.RATE_LIMIT -> "GitHub needs a pause"
+            com.gitplay.app.data.ErrorKind.GENERIC -> "Couldn’t load data"
+        },
+        message = if (kind == com.gitplay.app.data.ErrorKind.OFFLINE) "$message It will reload when you’re back online." else message,
         modifier = modifier,
         actionLabel = "Try again",
         onAction = onRetry,
-        tint = MaterialTheme.colorScheme.error,
+        tint = if (kind == com.gitplay.app.data.ErrorKind.GENERIC) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** A slim bar that appears only while the phone has no network. Takes no space when online. */
+@Composable
+fun OfflineBanner(modifier: Modifier = Modifier) {
+    val online by com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle()
+    androidx.compose.animation.AnimatedVisibility(visible = !online, modifier = modifier) {
+        Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "You’re offline. Showing what’s saved on this phone.",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+    }
 }
 
 @Composable

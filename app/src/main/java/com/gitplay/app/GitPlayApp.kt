@@ -41,6 +41,7 @@ class GitPlayApp : Application() {
         step("channels") { RunNotifier.ensureChannels(this) }
         step("download channel") { com.gitplay.app.ui.downloads.Downloads.ensureChannel(this) }
         step("download count") { com.gitplay.app.ui.downloads.Downloads.refreshUnseen(this) }
+        step("network") { com.gitplay.app.data.NetworkMonitor.start(this) }
         step("watching") { RunWatcher.sync(this) } // picks the watching back up after a reboot or an app update
         step("shortcuts") { com.gitplay.app.shortcuts.AppShortcuts.start(this) }
         step("widgets") { com.gitplay.app.widget.WidgetSync.start(this) }
