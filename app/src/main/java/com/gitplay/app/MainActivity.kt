@@ -39,7 +39,7 @@ class MainActivity : FragmentActivity() {
         runCatching { com.gitplay.app.ui.report.BlockList.load(this) }
         val container = (application as GitPlayApp).container
         // Blocks made on github.com hide content here too (needs the "user" permission; silent when missing).
-        androidx.lifecycle.lifecycleScope.launch { runCatching { com.gitplay.app.ui.report.BlockList.syncFromGitHub(this@MainActivity) } }
+        kotlinx.coroutines.MainScope().launch { runCatching { com.gitplay.app.ui.report.BlockList.syncFromGitHub(this@MainActivity) } }
         handleLink(intent)
         // Pre-Android 12 splash lives in windowBackground; swap it for a plain colour so the logo never ghosts behind the UI.
         window.setBackgroundDrawableResource(R.color.splash_background)

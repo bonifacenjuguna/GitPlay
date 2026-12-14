@@ -106,6 +106,7 @@ fun UserScreen(
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val blockUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var accountMenu by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
@@ -173,7 +174,7 @@ fun UserScreen(
                                                 actionLabel = if (r.needsApproval) "Approve" else null,
                                             ).let { res ->
                                                 if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                                                    BlockList.remote?.approve(context) { url -> uriHandler.openUri(url) }
+                                                    BlockList.remote?.approve(context) { url -> blockUriHandler.openUri(url) }
                                                 }
                                             }
                                         }
