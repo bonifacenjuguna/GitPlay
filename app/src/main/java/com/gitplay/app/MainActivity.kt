@@ -23,6 +23,7 @@ import com.gitplay.app.ui.components.GatedHaptics
 import com.gitplay.app.ui.lock.LockScreen
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.gitplay.app.data.DeepLink
 import com.gitplay.app.data.LaunchTarget
 import com.gitplay.app.notify.RunWatcher
@@ -37,6 +38,8 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         runCatching { com.gitplay.app.ui.report.BlockList.load(this) }
         val container = (application as GitPlayApp).container
+        // Blocks made on github.com hide content here too (needs the "user" permission; silent when missing).
+        androidx.lifecycle.lifecycleScope.launch { runCatching { com.gitplay.app.ui.report.BlockList.syncFromGitHub(this@MainActivity) } }
         handleLink(intent)
         // Pre-Android 12 splash lives in windowBackground; swap it for a plain colour so the logo never ghosts behind the UI.
         window.setBackgroundDrawableResource(R.color.splash_background)

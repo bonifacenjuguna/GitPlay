@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v2.0.0-alpha.7 — 2026-12-14
+- Block on GitHub: Block user now blocks the person on your GitHub account too (not just hidden on this device), and people you blocked on github.com are hidden here. It uses the "user" permission, which sign-in now always asks for. If your sign-in lacks it you are told, and Approve opens GitHub; the block still works on this device meanwhile
+
 ## v2.0.0-alpha.6 — 2026-12-14
 - Files: the menu's Downloads is now Files, with Downloads and Studio as two spaces. Studio holds what you write and edit there and opens straight back in the editor, and Studio has a Files button to jump to it
 - Uploads get the download treatment: a progress notification with percentage, size, speed and time left (with Cancel and Try again), and an up arrow on Home beside the down arrow while files upload. Uploads and downloads sit together at the top of Files

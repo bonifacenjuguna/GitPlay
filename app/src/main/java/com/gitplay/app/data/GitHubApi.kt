@@ -477,6 +477,17 @@ interface GitHubApi {
         @Path("login") login: String,
     ): retrofit2.Response<Unit>
 
+    /** People you have blocked on your own account (needs the "user" scope). */
+    @Headers("Cache-Control: no-cache")
+    @GET("user/blocks")
+    suspend fun myBlocks(@Query("per_page") perPage: Int = 100, @Query("page") page: Int = 1): List<GhUser>
+
+    @PUT("user/blocks/{login}")
+    suspend fun blockUser(@Path("login") login: String): retrofit2.Response<Unit>
+
+    @DELETE("user/blocks/{login}")
+    suspend fun unblockUser(@Path("login") login: String): retrofit2.Response<Unit>
+
     @Headers("Cache-Control: no-cache")
     @GET("orgs/{org}/blocks")
     suspend fun orgBlocks(@Path("org") org: String, @Query("per_page") perPage: Int = 100): List<GhUser>

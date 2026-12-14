@@ -330,6 +330,28 @@ class GitHubRepository(private val api: GitHubApi) {
         if (!r.isSuccessful) throw HttpException(r)
     }
 
+    // ----- Blocking (your own account, not an organization) -----
+
+    /** Blocks [login] on GitHub itself. Needs the "user" permission. */
+    suspend fun blockUser(login: String) {
+        write { ensureOk(api.blockUser(login.trim().removePrefix("@"))) }
+    }
+
+    suspend fun unblockUser(login: String) {
+        write { ensureOk(api.unblockUser(login.trim().removePrefix("@"))) }
+    }
+
+    /** Logins you have blocked on GitHub (first few pages is plenty). */
+    suspend fun myBlockedLogins(): List<String> {
+        val out = mutableListOf<String>()
+        for (page in 1..5) {
+            val chunk = api.myBlocks(page = page)
+            out += chunk.map { it.login }
+            if (chunk.size < 100) break
+        }
+        return out
+    }
+
     // ----- People -----
 
     suspend fun userByLogin(login: String): GhUser = api.getUserByLogin(login)
@@ -1497,10 +1519,11 @@ class AuthRepository(
 /**
  * Scopes asked for in the code (device-flow) sign-in. GitPlay's Projects screen cannot work without "project",
  * so it is always included, even when GITHUB_SCOPES in local.properties is a shorter list. Managing
- * organizations (members, invitations, settings) needs "admin:org", so that is always included too.
+ * organizations (members, invitations, settings) needs "admin:org", so that is always included too. Following,
+ * editing your profile and blocking people on GitHub need "user", so that is always included as well.
  */
 internal fun requestedScopes(): String =
-    (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project" + "write:org" + "admin:org").distinct().joinToString(" ")
+    (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project" + "user" + "write:org" + "admin:org").distinct().joinToString(" ")
 
 internal const val WEB_BASE_URL = "https://gitplay-mobile.vercel.app"
 private const val KEY_PENDING = "k"

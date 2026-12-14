@@ -55,6 +55,8 @@ async function handle(request: NextRequest) {
   // GITHUB_OAUTH_SCOPES is set to a shorter list.
   const requested = (process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_SCOPES).split(/[\s,]+/).filter(Boolean);
   if (!requested.includes("project")) requested.push("project");
+  // Following, editing your profile and blocking people on GitHub all need "user", so it is always requested too.
+  if (!requested.includes("user")) requested.push("user");
   // Organizations need read and write (listing them, and the access the app shows). Always requested, so an older
   // GITHUB_OAUTH_SCOPES that still says read:org can't leave the app short of it.
   if (!requested.includes("write:org") && !requested.includes("admin:org")) requested.push("write:org");

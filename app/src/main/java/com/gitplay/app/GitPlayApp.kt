@@ -5,6 +5,8 @@ import android.content.Context
 import com.gitplay.app.data.AuthInterceptor
 import com.gitplay.app.data.AuthRepository
 import com.gitplay.app.data.DeepLink
+import com.gitplay.app.data.toUserMessage
+import com.gitplay.app.ui.components.approveInBrowser
 import com.gitplay.app.data.GitHubApi
 import com.gitplay.app.data.GitHubOAuthApi
 import com.gitplay.app.data.GitHubRepository
@@ -154,6 +156,16 @@ class AppContainer(context: Context) {
     val releaseUploader = com.gitplay.app.data.upload.ReleaseUploader(appContext, apiClient, gitHub, tokenStore)
     val projects = com.gitplay.app.data.ProjectsClient(api)
     val auth = AuthRepository(oauthApi, tokenStore, context)
+
+    init {
+        com.gitplay.app.ui.report.BlockList.remote = object : com.gitplay.app.ui.report.BlockRemote {
+            override suspend fun block(login: String) = gitHub.blockUser(login)
+            override suspend fun unblock(login: String) = gitHub.unblockUser(login)
+            override suspend fun list() = gitHub.myBlockedLogins()
+            override fun explain(e: Throwable) = e.toUserMessage()
+            override suspend fun approve(context: Context, open: (String) -> Unit) = auth.approveInBrowser(context, open)
+        }
+    }
 
     /** Disk size of cached responses, in bytes. */
     fun cacheSize(): Long = runCatching { httpCache.size() }.getOrDefault(0L)

@@ -16,6 +16,7 @@ GitPlay now reads **and writes**. Which write features work depends on what the 
 | Watch / unwatch | Metadata: Read-only | Watching: Read and write |
 | Star | | Starring: Read and write |
 | Follow / unfollow | | Followers: Read and write |
+| Block / unblock a person on your own account | | Block another user: Read and write |
 | Edit profile | | Profile: Read and write |
 | Gists | | Gists: Read and write |
 | Organizations list | | Organization permission **Members**: Read, or install the app on the organization |
@@ -33,7 +34,7 @@ Notes
 ## OAuth App
 
 `/api/auth/start` and the device-flow fallback request `repo workflow gist write:org admin:org user delete_repo project`.
-`project`, `write:org` and `admin:org` are always added, even when `GITHUB_OAUTH_SCOPES` or `GITHUB_SCOPES` is shorter.
+`project`, `user`, `write:org` and `admin:org` are always added, even when `GITHUB_OAUTH_SCOPES` or `GITHUB_SCOPES` is shorter.
 `admin:org` is what GitHub requires to invite or remove people, change roles, edit an organization's profile and rules, and block users; `write:org` alone covers listing organizations and teams.
 
 GitPlay reads the `X-OAuth-Scopes` header GitHub sends with every answer, compares it with what it asks for, and shows an
@@ -41,6 +42,7 @@ GitPlay reads the `X-OAuth-Scopes` header GitHub sends with every answer, compar
 permissions; nothing has to be revoked. A 403 that GitHub blames on a missing scope names the permission to approve.
 Organizations that haven't been granted to the app are fixed on `github.com/settings/connections/applications/<client id>`
 (the Organizations screen links there).
+`user` is also what blocks a person on your own GitHub account (`PUT /user/blocks/{login}`). Without it the block still hides them in GitPlay, and the app says GitHub was not updated and offers **Approve**.
 Override with `GITHUB_OAUTH_SCOPES` (web) and `GITHUB_SCOPES` (`local.properties`, Android).
 
 ## Spaces

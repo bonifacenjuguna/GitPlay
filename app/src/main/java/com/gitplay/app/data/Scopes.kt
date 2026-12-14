@@ -15,7 +15,7 @@ object OAuthScopes {
         "write:org" to Need("write:org", "Organizations and teams (read and write)", "list your organizations and their teams"),
         "admin:org" to Need("admin:org", "Organization administration", "invite and remove people, manage teams and edit organization settings"),
         "read:org" to Need("read:org", "Organizations and teams (read-only)", "list your organizations"),
-        "user" to Need("user", "Personal user data", "edit your profile and follow people"),
+        "user" to Need("user", "Personal user data", "edit your profile, follow and block people"),
         "delete_repo" to Need("delete_repo", "Delete repositories", "delete repositories"),
         "project" to Need("project", "Projects", "open and manage project boards"),
     )

@@ -163,7 +163,21 @@ fun UserScreen(
                                 BlockList.load(context)
                                 DropdownMenuItem(
                                     text = { Text(if (BlockList.isBlocked(vm.login)) "Unblock user" else "Block user") },
-                                    onClick = { reportMenu = false; BlockList.toggle(context, vm.login) },
+                                    onClick = {
+                                        reportMenu = false
+                                        scope.launch {
+                                            val r = BlockList.toggleOnGitHub(context, vm.login)
+                                            snackbar.showSnackbar(
+                                                r.error?.let { (if (r.nowBlocked) "Hidden here, but not blocked on GitHub. " else "Unblocked here, but still blocked on GitHub. ") + it }
+                                                    ?: if (r.nowBlocked) "Blocked @${vm.login} on GitHub" else "Unblocked @${vm.login} on GitHub",
+                                                actionLabel = if (r.needsApproval) "Approve" else null,
+                                            ).let { res ->
+                                                if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                                    BlockList.remote?.approve(context) { url -> uriHandler.openUri(url) }
+                                                }
+                                            }
+                                        }
+                                    },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Report user") },

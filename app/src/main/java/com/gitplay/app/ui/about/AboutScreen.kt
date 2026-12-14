@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +103,7 @@ private fun parseChangelog(text: String): List<ChangelogSection> {
 @Composable
 fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: () -> Unit) {
     val context = LocalContext.current
+    val blockScope = androidx.compose.runtime.rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     var reportOpen by remember { mutableStateOf(false) }
     if (reportOpen) ReportSheet(ReportTarget("content or abuse")) { reportOpen = false }
@@ -173,7 +175,7 @@ fun AboutScreen(onBack: () -> Unit, onRepositoryAccess: () -> Unit, onFeedback: 
                 )
                 BlockList.load(context)
                 BlockList.all().forEach { login ->
-                    TextButton(onClick = { BlockList.toggle(context, login) }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text("Unblock @$login") }
+                    TextButton(onClick = { blockScope.launch { BlockList.toggleOnGitHub(context, login) } }, modifier = Modifier.padding(horizontal = ScreenPadding)) { Text("Unblock @$login") }
                 }
             }
 

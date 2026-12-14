@@ -15,7 +15,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -46,6 +53,7 @@ fun githubReportUrl(target: ReportTarget): String {
 fun ReportSheet(target: ReportTarget, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = 28.dp),
@@ -77,10 +85,36 @@ fun ReportSheet(target: ReportTarget, onDismiss: () -> Unit) {
             ) { Text("Also tell the GitPlay developer") }
             target.author?.takeIf { it.isNotBlank() }?.let { author ->
                 BlockList.load(context)
+                var busy by remember { mutableStateOf(false) }
+                var note by remember { mutableStateOf<String?>(null) }
+                var needsApproval by remember { mutableStateOf(false) }
                 OutlinedButton(
-                    onClick = { BlockList.toggle(context, author); onDismiss() },
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val r = BlockList.toggleOnGitHub(context, author)
+                            busy = false
+                            if (r.error == null) {
+                                Toast.makeText(context, if (r.nowBlocked) "Blocked @$author on GitHub" else "Unblocked @$author on GitHub", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            } else {
+                                needsApproval = r.needsApproval
+                                note = (if (r.nowBlocked) "Hidden here, but not blocked on GitHub. " else "Unblocked here, but still blocked on GitHub. ") + r.error
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (BlockList.isBlocked(author)) "Unblock @$author" else "Block @$author") }
+                note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (needsApproval) {
+                        Button(
+                            onClick = { scope.launch { BlockList.remote?.approve(context) { url -> uriHandler.openUri(url) } } },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Approve permission on GitHub") }
+                    }
+                }
             }
             Text(
                 "If someone is in immediate danger, contact your local emergency services first.",

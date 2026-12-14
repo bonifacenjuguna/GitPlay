@@ -1,7 +1,8 @@
-feat: add organization spaces with a switcher and organization home
+feat: block people on GitHub and sync blocks with the app
 
-- Add a Space model saved per account with a top bar switcher and sheet
-- Scope Repos, Work, Search and create flows to the viewed organization
-- Add the Pulse home and a People tab built from the Manage screen
-- Make an organization row enter its space and extend its menu
-- Add tests for scoping, ordering and accent contrast
+- Add block, unblock and list calls for the signed-in account
+- Block from the profile menu and report sheet on GitHub as well as on the device
+- Hide people already blocked on github.com when the app starts
+- Always request the user permission in the app and website sign-in
+- Offer Approve when the permission is missing and keep the local block
+- Add the block permission to PERMISSIONS.md

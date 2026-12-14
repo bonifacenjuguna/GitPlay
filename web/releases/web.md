@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.0.0-beta.4 — 2026-12-14
+- Sign-in: the "user" permission is now always requested, even when GITHUB_OAUTH_SCOPES is a shorter list, so blocking and following people on GitHub keeps working.
+
 ## v1.0.0-beta.3 — 2026-12-14
 - Sign-in: the consent reset now says why it failed (the token belongs to a different GitHub app, GitHub refused, or GitHub was unreachable) instead of reporting success, and returns the app's public client ID so the app opens the right GitHub page.
 
