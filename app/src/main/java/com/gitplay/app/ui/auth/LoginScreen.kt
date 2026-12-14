@@ -109,7 +109,7 @@ fun LoginScreen(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            val tagline = "GitHub in your pocket.\nBrowse code, review work, stay in flow."
+            val tagline = "Your code in your pocket.\nBrowse code, review work, stay in flow."
             Text(
                 tagline,
                 style = MaterialTheme.typography.bodyLarge,
@@ -168,7 +168,7 @@ fun LoginScreen(
                         ) {
                             FeatureLine(Ic.Book, "Your repositories", "Browse code, branches and READMEs")
                             FeatureLine(Ic.Pull, "Issues & pull requests", "Review diffs, comment and follow up")
-                            FeatureLine(Ic.Explore, "Explore GitHub", "Search repositories, people and code")
+                            FeatureLine(Ic.Explore, "Explore", "Search repositories, people and code")
                         }
                     } else {
                         // Other accounts are already signed in on this device: one tap and you are back.
@@ -199,6 +199,7 @@ fun LoginScreen(
                     PrimaryButton(if (saved.isEmpty()) "Sign in with GitHub" else "Add another account", Ic.GitHub) { vm.startBrowserLogin()?.let(uriHandler::openUri) }
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = vm::signIn) { Text("Use a code instead") }
+                    OtherPlatforms()
                 }
             }
 

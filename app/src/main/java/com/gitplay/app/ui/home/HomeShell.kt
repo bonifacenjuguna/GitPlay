@@ -801,6 +801,7 @@ private fun AccountSheet(
                     )
                 }
             }
+            com.gitplay.app.ui.auth.ProviderAccountRows()
             SheetAction("Add another account", painterResource(Ic.Add), scheme.onSurface, onAdd)
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = scheme.onSurface.copy(alpha = 0.08f))
             SheetAction(

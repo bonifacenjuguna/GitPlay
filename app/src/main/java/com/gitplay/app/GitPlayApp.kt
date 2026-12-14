@@ -156,6 +156,7 @@ class AppContainer(context: Context) {
     val releaseUploader = com.gitplay.app.data.upload.ReleaseUploader(appContext, apiClient, gitHub, tokenStore)
     val projects = com.gitplay.app.data.ProjectsClient(api)
     val auth = AuthRepository(oauthApi, tokenStore, context)
+    val providers = com.gitplay.app.data.ProviderStore(context, tokenStore, plainClient)
 
     init {
         com.gitplay.app.ui.report.BlockList.remote = object : com.gitplay.app.ui.report.BlockRemote {
@@ -178,6 +179,7 @@ class AppContainer(context: Context) {
     fun eraseEverything() {
         prefs.stopAllWatching()
         tokenStore.removeAll()
+        providers.removeAll()
         RunWatcher.sync(appContext) // cancels polling while the watch list is already empty
         androidx.core.app.NotificationManagerCompat.from(appContext).cancelAll()
         stats.reset()

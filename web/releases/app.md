@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.1 — 2026-12-15
+- More platforms: connect GitLab, Bitbucket and Azure DevOps accounts with an access token, as many as you like. Repository screens for them come next
+- Account switching: move between GitHub and other accounts from the sign-in screen and the account menu
+
 ## v2.0.0-alpha.7 — 2026-12-14
 - Block on GitHub: Block user now blocks the person on your GitHub account too (not just hidden on this device), and people you blocked on github.com are hidden here. It uses the "user" permission, which sign-in now always asks for. If your sign-in lacks it you are told, and Approve opens GitHub; the block still works on this device meanwhile
 

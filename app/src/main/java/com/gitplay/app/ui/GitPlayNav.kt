@@ -278,6 +278,13 @@ fun GitPlayRoot(container: AppContainer) {
         factory = viewModelFactory { initializer { ExploreViewModel(container.gitHub, container.prefs, container.spaces) } }
     )
     val workVm: WorkViewModel = viewModel(factory = viewModelFactory { initializer { WorkViewModel(container) } })
+    val other by container.providers.active.collectAsStateWithLifecycle()
+    val account = other
+    if (account != null) {
+        val github by mainVm.accounts.collectAsStateWithLifecycle()
+        com.gitplay.app.ui.auth.ProviderHomeScreen(account, github, mainVm::switchAccount)
+        return
+    }
     val me = (mainVm.user.collectAsStateWithLifecycle().value as? UiState.Success)?.data?.login
 
     LaunchedEffect(loggedIn) {

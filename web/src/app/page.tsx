@@ -21,8 +21,8 @@ export default function Home() {
       <main>
         <section className="hero">
           <div>
-            <h1>GitHub that fits in your hand.</h1>
-            <p>A native Android app for reading, editing and keeping up with your repositories. Now in beta.</p>
+            <h1>Your code, in your hand.</h1>
+            <p>A native Android app for reading, editing and keeping up with your repositories. GitHub in full today, with GitLab, Bitbucket and Azure DevOps sign-in arriving in the app’s 3.0 alpha.</p>
             {ANDROID_APP_URL ? (
               <a href={ANDROID_APP_URL} className="cta">Get the Android app</a>
             ) : (
@@ -61,7 +61,7 @@ export default function Home() {
           <Link href="/delete-data" className="navlink">Data deletion</Link>
         </div>
         <p className="foot-legal">
-          © {new Date().getFullYear()} GitPlay, by {DEVELOPER_NAME} (<a href={`mailto:${DEVELOPER_EMAIL}`}>{DEVELOPER_EMAIL}</a>). Independent project, not affiliated with or endorsed by GitHub, Inc. GitHub is a trademark of GitHub, Inc.
+          © {new Date().getFullYear()} GitPlay, by {DEVELOPER_NAME} (<a href={`mailto:${DEVELOPER_EMAIL}`}>{DEVELOPER_EMAIL}</a>). Independent project, not affiliated with or endorsed by GitHub, GitLab, Atlassian or Microsoft. Product names are trademarks of their owners.
         </p>
       </footer>
     </div>

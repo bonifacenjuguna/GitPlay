@@ -174,7 +174,7 @@ class TokenStore(context: Context) {
         _accounts.value = list.map { it.account }
     }
 
-    private fun encrypt(token: String): Pair<String, String> {
+    internal fun encrypt(token: String): Pair<String, String> {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
         val data = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
         return encode(cipher.iv) to encode(data)

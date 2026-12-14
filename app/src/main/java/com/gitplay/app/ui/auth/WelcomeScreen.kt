@@ -82,7 +82,7 @@ private val Amber = Color(0xFFD97706)
 private class IntroPage(val title: String, val body: String)
 
 private val Pages = listOf(
-    IntroPage("GitHub, in your pocket", "Everything you do on GitHub, rebuilt for your thumb."),
+    IntroPage("Your code, in your pocket", "GitHub, GitLab, Bitbucket and Azure DevOps accounts in one app."),
     IntroPage("Read code like a native", "Browse branches, open files in colour and read READMEs and diagrams without squinting."),
     IntroPage("Review without the laptop", "Go through diffs line by line, comment on issues and pull requests, and follow up from anywhere."),
     IntroPage("Ship from your phone", "Upload files, folders or whole archives, see exactly what will change, then commit."),

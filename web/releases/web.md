@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.1.0-alpha.1 — 2026-12-15
+- Home page: introduces GitLab, Bitbucket and Azure DevOps support in the app.
+
 ## v1.0.0-beta.4 — 2026-12-14
 - Sign-in: the "user" permission is now always requested, even when GITHUB_OAUTH_SCOPES is a shorter list, so blocking and following people on GitHub keeps working.
 
