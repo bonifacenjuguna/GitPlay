@@ -139,6 +139,12 @@ private val WANTED_PERMISSIONS = listOf(
     Triple("administration", "write", "change repository settings"),
 )
 
+/** Organization permissions, checked only on installations that belong to an organization. */
+private val WANTED_ORG_PERMISSIONS = listOf(
+    Triple("members", "read", "list your organizations and their members"),
+    Triple("organization_projects", "read", "open organization project boards"),
+)
+
 internal fun accessOf(installs: List<GhInstallation>, orgs: List<GhUser>, me: String?): AccessStatus {
     val installed = installs.mapNotNull { it.account?.login?.lowercase() }.toSet()
     val missing = mutableListOf<MissingPermission>()
@@ -148,6 +154,12 @@ internal fun accessOf(installs: List<GhInstallation>, orgs: List<GhUser>, me: St
         for ((key, level, unlocks) in WANTED_PERMISSIONS) {
             val have = inst.permissions[key]
             if (AccessDiagnosis.rank(have) < AccessDiagnosis.rank(level)) missing += MissingPermission(login, key, level, have, unlocks)
+        }
+        if (inst.account?.type.equals("Organization", ignoreCase = true)) {
+            for ((key, level, unlocks) in WANTED_ORG_PERMISSIONS) {
+                val have = inst.permissions[key]
+                if (AccessDiagnosis.rank(have) < AccessDiagnosis.rank(level)) missing += MissingPermission(login, key, level, have, unlocks)
+            }
         }
     }
     return AccessStatus(

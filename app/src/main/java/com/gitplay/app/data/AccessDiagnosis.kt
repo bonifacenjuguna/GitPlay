@@ -57,6 +57,7 @@ object AccessDiagnosis {
         "workflows" to "Workflows",
         "administration" to "Administration",
         "organization_projects" to "Organization projects",
+        "members" to "Members",
         "gists" to "Gists",
         "statuses" to "Commit statuses",
         "checks" to "Checks",

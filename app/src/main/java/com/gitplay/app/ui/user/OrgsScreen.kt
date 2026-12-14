@@ -80,6 +80,11 @@ import com.gitplay.app.ui.settings.SettingsGroup
 /** Organizations the signed-in user belongs to. */
 @Composable
 fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
+    // Coming back from GitHub (after installing the app on an organization) shows the new list without pulling down.
+    var firstResume by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        if (firstResume) firstResume = false else vm.refresh()
+    }
     val state by vm.orgs.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val pinned by prefs.pinnedOrgs.collectAsStateWithLifecycle()

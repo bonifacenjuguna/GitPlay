@@ -13,6 +13,7 @@ import com.gitplay.app.data.model.GhLicenseTemplate
 import com.gitplay.app.data.model.GhContributor
 import com.gitplay.app.data.model.GhFileChange
 import com.gitplay.app.data.model.GhInstallations
+import com.gitplay.app.data.model.GhOrgMembership
 import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.model.GhIssueSearch
 import com.gitplay.app.data.model.GhPull
