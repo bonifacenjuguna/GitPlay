@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const APP_KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 
 // Space separated. Covers repositories, workflows, gists, organizations, profile and repository deletion.
-const DEFAULT_SCOPES = "repo workflow gist write:org user delete_repo project";
+const DEFAULT_SCOPES = "repo workflow gist write:org admin:org user delete_repo project";
 
 const STATE_COOKIE = "gitplay_oauth_state";
 const PKCE_COOKIE = "gitplay_pkce_verifier";
@@ -52,6 +52,8 @@ async function handle(request: NextRequest) {
   // Organizations need read and write (listing them, and the access the app shows). Always requested, so an older
   // GITHUB_OAUTH_SCOPES that still says read:org can't leave the app short of it.
   if (!requested.includes("write:org") && !requested.includes("admin:org")) requested.push("write:org");
+  // Managing an organization (inviting and removing people, editing its settings) needs admin:org.
+  if (!requested.includes("admin:org")) requested.push("admin:org");
   url.searchParams.set("scope", requested.join(" "));
 
   const res = NextResponse.redirect(url, 302);

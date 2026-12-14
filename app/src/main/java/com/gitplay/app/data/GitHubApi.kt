@@ -13,7 +13,11 @@ import com.gitplay.app.data.model.GhLicenseTemplate
 import com.gitplay.app.data.model.GhContributor
 import com.gitplay.app.data.model.GhFileChange
 import com.gitplay.app.data.model.GhInstallations
+import com.gitplay.app.data.model.GhOrgDetail
+import com.gitplay.app.data.model.GhOrgInvite
 import com.gitplay.app.data.model.GhOrgMembership
+import com.gitplay.app.data.model.GhOrgRole
+import com.gitplay.app.data.model.GhTeam
 import com.gitplay.app.data.model.GhIssue
 import com.gitplay.app.data.model.GhIssueSearch
 import com.gitplay.app.data.model.GhPull
@@ -347,6 +351,112 @@ interface GitHubApi {
 
     @POST("orgs/{org}/repos")
     suspend fun createOrgRepo(@Path("org") org: String, @Body body: JsonObject): GhRepo
+
+    // ----- Organization management -----
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}")
+    suspend fun orgDetail(@Path("org") org: String): GhOrgDetail
+
+    @PATCH("orgs/{org}")
+    suspend fun updateOrg(@Path("org") org: String, @Body body: JsonObject): GhOrgDetail
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/members")
+    suspend fun orgMembers(
+        @Path("org") org: String,
+        @Query("role") role: String = "all",
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<GhUser>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/memberships/{login}")
+    suspend fun orgRole(@Path("org") org: String, @Path("login") login: String): GhOrgRole
+
+    /** Invites a person (or changes the role of a member). [body] holds "role": "member" or "admin". */
+    @PUT("orgs/{org}/memberships/{login}")
+    suspend fun setOrgRole(@Path("org") org: String, @Path("login") login: String, @Body body: JsonObject): GhOrgRole
+
+    @DELETE("orgs/{org}/members/{login}")
+    suspend fun removeOrgMember(@Path("org") org: String, @Path("login") login: String): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/public_members/{login}")
+    suspend fun isPublicMember(@Path("org") org: String, @Path("login") login: String): retrofit2.Response<Unit>
+
+    @PUT("orgs/{org}/public_members/{login}")
+    suspend fun publicizeMembership(@Path("org") org: String, @Path("login") login: String): retrofit2.Response<Unit>
+
+    @DELETE("orgs/{org}/public_members/{login}")
+    suspend fun concealMembership(@Path("org") org: String, @Path("login") login: String): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/invitations")
+    suspend fun orgInvites(@Path("org") org: String, @Query("per_page") perPage: Int = 100): List<GhOrgInvite>
+
+    @POST("orgs/{org}/invitations")
+    suspend fun inviteByEmail(@Path("org") org: String, @Body body: JsonObject): GhOrgInvite
+
+    @DELETE("orgs/{org}/invitations/{id}")
+    suspend fun cancelOrgInvite(@Path("org") org: String, @Path("id") id: Long): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/outside_collaborators")
+    suspend fun outsideCollaborators(
+        @Path("org") org: String,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<GhUser>
+
+    @DELETE("orgs/{org}/outside_collaborators/{login}")
+    suspend fun removeOutsideCollaborator(@Path("org") org: String, @Path("login") login: String): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/teams")
+    suspend fun orgTeams(
+        @Path("org") org: String,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<GhTeam>
+
+    @POST("orgs/{org}/teams")
+    suspend fun createTeam(@Path("org") org: String, @Body body: JsonObject): GhTeam
+
+    @DELETE("orgs/{org}/teams/{slug}")
+    suspend fun deleteTeam(@Path("org") org: String, @Path("slug") slug: String): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/teams/{slug}/members")
+    suspend fun teamMembers(
+        @Path("org") org: String,
+        @Path("slug") slug: String,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<GhUser>
+
+    @PUT("orgs/{org}/teams/{slug}/memberships/{login}")
+    suspend fun addTeamMember(
+        @Path("org") org: String,
+        @Path("slug") slug: String,
+        @Path("login") login: String,
+    ): retrofit2.Response<Unit>
+
+    @DELETE("orgs/{org}/teams/{slug}/memberships/{login}")
+    suspend fun removeTeamMember(
+        @Path("org") org: String,
+        @Path("slug") slug: String,
+        @Path("login") login: String,
+    ): retrofit2.Response<Unit>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/blocks")
+    suspend fun orgBlocks(@Path("org") org: String, @Query("per_page") perPage: Int = 100): List<GhUser>
+
+    @PUT("orgs/{org}/blocks/{login}")
+    suspend fun blockInOrg(@Path("org") org: String, @Path("login") login: String): retrofit2.Response<Unit>
+
+    @DELETE("orgs/{org}/blocks/{login}")
+    suspend fun unblockInOrg(@Path("org") org: String, @Path("login") login: String): retrofit2.Response<Unit>
 
     @PATCH("repos/{owner}/{repo}")
     suspend fun updateRepo(

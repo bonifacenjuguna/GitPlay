@@ -150,6 +150,11 @@ fun UserScreen(
                 subtitle = if (user?.name != null) "@${vm.login}" else null,
                 onBack = actions.back,
                 actions = {
+                    if (user != null && user.isOrg) {
+                        IconButton(onClick = { actions.orgManage(vm.login) }) {
+                            Icon(painterResource(Ic.People), "Manage organization")
+                        }
+                    }
                     if (user != null && !vm.isMe) {
                         Box {
                             IconButton(onClick = { reportMenu = true }) { Icon(Icons.Default.MoreVert, "More") }

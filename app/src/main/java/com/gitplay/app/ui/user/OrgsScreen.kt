@@ -211,6 +211,7 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                                 onLongClick = { if (selection.active) selection.toggle(org.login) else selection.start(org.login) },
                                 menu = listOf(
                                     "Open profile" to { actions.user(org.login) },
+                                    "Manage" to { actions.orgManage(org.login) },
                                     (if (org.login in pinned) "Unpin" else "Pin") to { prefs.setOrgsPinned(listOf(org.login), org.login !in pinned) },
                                     "Select" to { selection.start(org.login) },
                                     "Share" to { share(listOf(org)) },

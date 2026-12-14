@@ -49,6 +49,10 @@ import com.gitplay.app.data.model.GhFileWrite
 import com.gitplay.app.data.model.GhGist
 import com.gitplay.app.data.model.GhLabel
 import com.gitplay.app.data.model.GhActor
+import com.gitplay.app.data.model.GhOrgDetail
+import com.gitplay.app.data.model.GhOrgInvite
+import com.gitplay.app.data.model.GhOrgRole
+import com.gitplay.app.data.model.GhTeam
 import com.gitplay.app.data.model.GhMergeResult
 import com.gitplay.app.data.model.GhTreeEntry
 import com.gitplay.app.data.model.GhReview
@@ -469,6 +473,135 @@ class GitHubRepository(private val api: GitHubApi) {
         // Remove first: GitHub allows four links at most.
         if (remove.isNotEmpty()) ensureOk(api.removeSocials(body(remove)))
         if (add.isNotEmpty()) api.addSocials(body(add))
+    }
+
+    // ----- Organization management -----
+
+    private suspend fun <T> allPages(maxPages: Int = 5, fetch: suspend (page: Int) -> List<T>): List<T> {
+        val out = mutableListOf<T>()
+        var page = 1
+        while (page <= maxPages) {
+            val batch = fetch(page)
+            out += batch
+            if (batch.size < 100) break
+            page++
+        }
+        return out
+    }
+
+    suspend fun orgDetail(org: String): GhOrgDetail = api.orgDetail(org)
+
+    /** Your role in [org], or null when GitHub won't say (for example a GitHub App sign-in). */
+    suspend fun myOrgRole(org: String, me: String): GhOrgRole? = runCatching { api.orgRole(org, me) }.getOrNull()
+
+    suspend fun orgMembers(org: String): List<GhUser> = allPages { api.orgMembers(org, "all", 100, it) }
+
+    suspend fun orgOwners(org: String): List<GhUser> = allPages { api.orgMembers(org, "admin", 100, it) }
+
+    suspend fun orgInvites(org: String): List<GhOrgInvite> = api.orgInvites(org)
+
+    suspend fun outsideCollaborators(org: String): List<GhUser> = allPages { api.outsideCollaborators(org, 100, it) }
+
+    suspend fun orgTeams(org: String): List<GhTeam> = allPages { api.orgTeams(org, 100, it) }
+
+    suspend fun teamMembers(org: String, slug: String): List<GhUser> = allPages { api.teamMembers(org, slug, 100, it) }
+
+    suspend fun orgBlocks(org: String): List<GhUser> = api.orgBlocks(org)
+
+    suspend fun isPublicMember(org: String, me: String): Boolean = api.isPublicMember(org, me).code() == 204
+
+    suspend fun updateOrgProfile(
+        org: String, name: String, description: String, company: String, blog: String,
+        location: String, email: String, twitter: String,
+    ): GhOrgDetail = write {
+        api.updateOrg(
+            org,
+            buildJsonObject {
+                put("name", name.trim())
+                put("description", description.trim())
+                put("company", company.trim())
+                put("blog", blog.trim())
+                put("location", location.trim())
+                put("email", email.trim())
+                put("twitter_username", twitter.trim().removePrefix("@").ifBlank { null })
+            },
+        )
+    }
+
+    /** What members get by default on every repository, and whether they may create repositories. */
+    suspend fun updateOrgPolicy(org: String, defaultPermission: String?, membersCanCreate: Boolean?): GhOrgDetail = write {
+        api.updateOrg(
+            org,
+            buildJsonObject {
+                if (defaultPermission != null) put("default_repository_permission", defaultPermission)
+                if (membersCanCreate != null) put("members_can_create_repositories", membersCanCreate)
+            },
+        )
+    }
+
+    /** Invites a username (or an email address) to [org]. Returns what was invited. */
+    suspend fun inviteToOrg(org: String, who: String, owner: Boolean): String = write {
+        val target = who.trim().removePrefix("@")
+        if (target.contains('@')) {
+            api.inviteByEmail(org, buildJsonObject {
+                put("email", target)
+                put("role", if (owner) "admin" else "direct_member")
+            })
+        } else {
+            api.setOrgRole(org, target, buildJsonObject { put("role", if (owner) "admin" else "member") })
+        }
+        target
+    }
+
+    suspend fun setOrgRole(org: String, login: String, owner: Boolean) {
+        write { api.setOrgRole(org, login, buildJsonObject { put("role", if (owner) "admin" else "member") }) }
+    }
+
+    suspend fun removeOrgMember(org: String, login: String) {
+        write { ensureOk(api.removeOrgMember(org, login)) }
+    }
+
+    suspend fun cancelOrgInvite(org: String, id: Long) {
+        write { ensureOk(api.cancelOrgInvite(org, id)) }
+    }
+
+    suspend fun removeOutsideCollaborator(org: String, login: String) {
+        write { ensureOk(api.removeOutsideCollaborator(org, login)) }
+    }
+
+    suspend fun createTeam(org: String, name: String, description: String, secret: Boolean): GhTeam = write {
+        api.createTeam(
+            org,
+            buildJsonObject {
+                put("name", name.trim())
+                if (description.isNotBlank()) put("description", description.trim())
+                put("privacy", if (secret) "secret" else "closed")
+            },
+        )
+    }
+
+    suspend fun deleteTeam(org: String, slug: String) {
+        write { ensureOk(api.deleteTeam(org, slug)) }
+    }
+
+    suspend fun addTeamMember(org: String, slug: String, login: String) {
+        write { ensureOk(api.addTeamMember(org, slug, login.trim().removePrefix("@"))) }
+    }
+
+    suspend fun removeTeamMember(org: String, slug: String, login: String) {
+        write { ensureOk(api.removeTeamMember(org, slug, login)) }
+    }
+
+    suspend fun blockInOrg(org: String, login: String) {
+        write { ensureOk(api.blockInOrg(org, login.trim().removePrefix("@"))) }
+    }
+
+    suspend fun unblockInOrg(org: String, login: String) {
+        write { ensureOk(api.unblockInOrg(org, login)) }
+    }
+
+    suspend fun setPublicMembership(org: String, me: String, visible: Boolean) {
+        write { ensureOk(if (visible) api.publicizeMembership(org, me) else api.concealMembership(org, me)) }
     }
 
     // ----- Repositories -----
@@ -1256,10 +1389,11 @@ class AuthRepository(
 
 /**
  * Scopes asked for in the code (device-flow) sign-in. GitPlay's Projects screen cannot work without "project",
- * so it is always included, even when GITHUB_SCOPES in local.properties is a shorter list.
+ * so it is always included, even when GITHUB_SCOPES in local.properties is a shorter list. Managing
+ * organizations (members, invitations, settings) needs "admin:org", so that is always included too.
  */
 internal fun requestedScopes(): String =
-    (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project" + "write:org").distinct().joinToString(" ")
+    (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project" + "write:org" + "admin:org").distinct().joinToString(" ")
 
 internal const val WEB_BASE_URL = "https://gitplay-mobile.vercel.app"
 private const val KEY_PENDING = "k"

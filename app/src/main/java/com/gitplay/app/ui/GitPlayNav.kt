@@ -80,6 +80,7 @@ private const val STARRED = "starred"
 private const val BOOKMARKS = "bookmarks"
 private const val RECENT = "recent"
 private const val ORGS = "orgs"
+private const val ORG_MANAGE = "org-manage/{login}"
 private const val SETTINGS = "settings"
 private const val STATS = "statistics"
 private const val ABOUT = "about"
@@ -122,6 +123,8 @@ class Actions(
     val bookmarks: () -> Unit,
     val recent: () -> Unit,
     val orgs: () -> Unit,
+    /** Opens the management screen of an organization: people, teams, invitations, access and settings. */
+    val orgManage: (login: String) -> Unit,
     val settings: () -> Unit,
     val stats: () -> Unit,
     val about: () -> Unit,
@@ -190,6 +193,7 @@ private fun actionsFor(nav: NavHostController): Actions {
     bookmarks = { go(BOOKMARKS) },
     recent = { go(RECENT) },
     orgs = { go(ORGS) },
+    orgManage = { l -> go("org-manage/${e(l)}") },
     settings = { go(SETTINGS) },
     stats = { go(STATS) },
     about = { go(ABOUT) },
@@ -405,6 +409,14 @@ fun GitPlayRoot(container: AppContainer) {
         page(ORGS) {
             val vm: OrgsViewModel = viewModel(factory = viewModelFactory { initializer { OrgsViewModel(container.gitHub) } })
             OrgsScreen(vm = vm, prefs = container.prefs, actions = actions)
+        }
+
+        page(ORG_MANAGE, arguments = listOf(stringArg("login"))) { entry ->
+            val login = entry.arguments?.getString("login").orEmpty()
+            val vm: OrgManageViewModel = viewModel(
+                factory = viewModelFactory { initializer { OrgManageViewModel(container.gitHub, login, me) } }
+            )
+            com.gitplay.app.ui.user.OrgManageScreen(vm = vm, actions = actions)
         }
 
         page(DOWNLOADS) {

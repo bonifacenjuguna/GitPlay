@@ -19,6 +19,8 @@ GitPlay now reads **and writes**. Which write features work depends on what the 
 | Edit profile | | Profile: Read and write |
 | Gists | | Gists: Read and write |
 | Organizations list | | Organization permission **Members**: Read, or install the app on the organization |
+| Organization people, teams and invitations (view) | | Organization permission **Members**: Read |
+| Invite, remove, make owner, create and delete teams, block users, edit organization profile and rules | | Organization permissions **Members**: Read and write, **Administration**: Read and write |
 | Projects (organization boards: view, move cards) | | Organization permission **Projects**: Read and write |
 
 Notes
@@ -30,8 +32,9 @@ Notes
 
 ## OAuth App
 
-`/api/auth/start` and the device-flow fallback request `repo workflow gist write:org user delete_repo project`.
-`project` and `write:org` are always added, even when `GITHUB_OAUTH_SCOPES` or `GITHUB_SCOPES` is shorter.
+`/api/auth/start` and the device-flow fallback request `repo workflow gist write:org admin:org user delete_repo project`.
+`project`, `write:org` and `admin:org` are always added, even when `GITHUB_OAUTH_SCOPES` or `GITHUB_SCOPES` is shorter.
+`admin:org` is what GitHub requires to invite or remove people, change roles, edit an organization's profile and rules, and block users; `write:org` alone covers listing organizations and teams.
 
 GitPlay reads the `X-OAuth-Scopes` header GitHub sends with every answer, compares it with what it asks for, and shows an
 **Approve** banner (Repositories tab) when one is missing. Approving opens GitHub's authorization page with just the new
@@ -39,6 +42,14 @@ permissions; nothing has to be revoked. A 403 that GitHub blames on a missing sc
 Organizations that haven't been granted to the app are fixed on `github.com/settings/connections/applications/<client id>`
 (the Organizations screen links there).
 Override with `GITHUB_OAUTH_SCOPES` (web) and `GITHUB_SCOPES` (`local.properties`, Android).
+
+## Organizations
+
+The **Manage** screen (Organizations list row menu, or the people button on an organization's profile) shows whatever your
+role allows. Owners can invite by username or email, change roles, remove people (also several at once with hold-to-select),
+cancel invitations, create and delete teams and edit their members, remove outside collaborators, block users, edit the
+profile, set the default repository permission and who can create repositories. Members can read people and teams and
+change whether their own membership is public, or leave. GitHub's own message is shown when it refuses something.
 
 ## Projects
 

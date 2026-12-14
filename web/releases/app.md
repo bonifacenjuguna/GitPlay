@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v2.0.0-alpha.2 — 2026-12-14
+- Organization management: open any organization from Organizations (row menu, Manage) or from its profile (the people button) to run it from one screen with Members, Teams, Invites, Access and Settings tabs. Owners can invite by username or email, make someone an owner or a member, and remove people, one at a time or several at once by holding a row. Members see the same lists and can leave or choose whether their membership is public
+- Teams: create a team (see the GitHub address it will get before you save), open it to see who is on it, add people by username, remove them, or delete the team
+- Invitations and access: see pending invitations with the role, date and sender and cancel them, remove outside collaborators from every repository, and block or unblock people for the whole organization
+- Organization rules and profile: edit the name, description, company, website, location, public email and X username, choose what every member can do on every repository by default, and decide whether members can create repositories. Two-factor, audit log, People and apps link straight to the right GitHub page
+- One extra permission: managing an organization needs GitHub's organization administration permission. Sign-ins made before this update show an Approve banner on the Manage screen and on Repositories, and GitHub's own message is shown if it still refuses something
+
 ## v2.0.0-alpha.1 — 2026-12-14
 - Multi-provider checkpoint: the plan for GitPlay to support GitHub, GitLab, Bitbucket and Azure DevOps with several accounts, including several from the same provider, is now written down in the roadmap. Nothing changes in the app yet and every GitHub feature stays as it is; this release marks where the multi-provider work begins
 

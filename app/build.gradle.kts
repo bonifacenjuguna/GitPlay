@@ -59,7 +59,7 @@ android {
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${config("GITHUB_APP_SLUG")}\"")
         // Only used for the device-flow fallback. GitHub Apps ignore scopes (their permissions come from the app's settings);
         // an OAuth App needs them. Space separated, e.g. "repo workflow gist read:org user delete_repo".
-        buildConfigField("String", "GITHUB_SCOPES", "\"${config("GITHUB_SCOPES").ifBlank { "repo workflow gist write:org user delete_repo project" }}\"")
+        buildConfigField("String", "GITHUB_SCOPES", "\"${config("GITHUB_SCOPES").ifBlank { "repo workflow gist write:org admin:org user delete_repo project" }}\"")
     }
 
     buildTypes {

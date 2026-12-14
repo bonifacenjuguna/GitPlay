@@ -18,13 +18,14 @@ Hold-to-select instead of delete-on-hold, real settings and bulk controls on eac
 - [x] Batch 2: Downloads, Projects, Starred (code written, waiting for a build and test)
 - [x] Batch 3: Gists, Organizations, and the board inside one Project (code written, waiting for a build and test)
 - [x] Statistics: tabs, ranges, day details, insights, repository controls (code written, waiting for a build and test)
+- [x] Organization management: Manage screen from Organizations and organization profiles (code written, waiting for a build and test)
 - [ ] Later batches: whatever else the audit finds
 
 ## Permissions we haven't used yet (most important first)
 
 1. **Checks** (read): CI results on pull requests and commits
 2. **Commit statuses** (read): pass or fail marks on branches and commits
-3. **Members** (organization, read): fixes your empty Organizations list and adds a members screen
+3. [x] **Members** (organization, read and write): organization Manage screen with members, teams, invitations, access and settings (code written, waiting for a build and test)
 4. **Pages** (read, write to rebuild): site detection and preview
 5. **Dependabot alerts** (read)
 6. **Code scanning alerts** (read)
