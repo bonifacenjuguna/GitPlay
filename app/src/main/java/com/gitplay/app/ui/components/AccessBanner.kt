@@ -26,11 +26,12 @@ import com.gitplay.app.ui.AccessStatus
  * GitHub App tokens only see repositories where the app is installed, so this is the "permission page" shortcut.
  */
 @Composable
-fun AccessBanner(access: AccessStatus, onManage: () -> Unit, modifier: Modifier = Modifier) {
+fun AccessBanner(access: AccessStatus, onManage: () -> Unit, modifier: Modifier = Modifier, onApprove: () -> Unit = {}) {
     var hidden by rememberSaveable { mutableStateOf(false) }
     if (!access.needsAttention || (hidden && !access.none)) return
 
     val colors = MaterialTheme.colorScheme
+    val onlyScopes = access.scopeIssue && !access.repoIssue && !access.permissionIssue && !access.none
     val title: String
     val body: String
     val action: String
@@ -41,11 +42,16 @@ fun AccessBanner(access: AccessStatus, onManage: () -> Unit, modifier: Modifier 
     } else {
         // Say which of the two it is: repositories GitPlay can't see, permissions it hasn't been given, or both.
         title = when {
+            onlyScopes -> "GitPlay needs your approval"
             access.repoIssue && access.permissionIssue -> "Repository access and permissions need attention"
             access.permissionIssue -> "GitPlay is missing some permissions"
             else -> "Some repositories may be missing"
         }
-        action = if (access.permissionIssue && !access.repoIssue) "Review permissions" else "Manage access"
+        action = when {
+            onlyScopes -> "Approve"
+            access.permissionIssue && !access.repoIssue -> "Review permissions"
+            else -> "Manage access"
+        }
         body = buildList {
             if (access.repoIssue) {
                 val repoLines = buildList {
@@ -69,6 +75,11 @@ fun AccessBanner(access: AccessStatus, onManage: () -> Unit, modifier: Modifier 
                 val effects = access.missingPermissions.map { it.unlocks }.distinct().take(3).joinToString(", ")
                 add("Permissions missing. $lines Without them GitPlay can’t $effects. Approve them on GitHub, then sign out and back in.")
             }
+            if (access.scopeIssue) {
+                val names = access.missingScopes.take(3).joinToString(", ") { it.title }
+                val effects = access.missingScopes.map { it.unlocks }.distinct().take(3).joinToString(", ")
+                add("To approve: $names. Without it GitPlay can’t $effects. Tap Approve and confirm on GitHub; nothing needs revoking.")
+            }
         }.joinToString("\n\n")
     }
 
@@ -82,9 +93,15 @@ fun AccessBanner(access: AccessStatus, onManage: () -> Unit, modifier: Modifier 
             Text(body, style = MaterialTheme.typography.bodyMedium)
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = onManage,
+                    onClick = if (onlyScopes) onApprove else onManage,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.onTertiaryContainer, contentColor = colors.tertiaryContainer),
                 ) { Text(action) }
+                if (access.scopeIssue && !onlyScopes) {
+                    Button(
+                        onClick = onApprove,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.onTertiaryContainer, contentColor = colors.tertiaryContainer),
+                    ) { Text("Approve") }
+                }
                 if (!access.none) {
                     TextButton(
                         onClick = { hidden = true },

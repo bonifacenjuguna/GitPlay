@@ -22,8 +22,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -117,7 +119,11 @@ data class AccessStatus(
     val missingOrgs: List<String> = emptyList(),
     /** Permissions the app hasn't been granted on accounts where it is installed. */
     val missingPermissions: List<MissingPermission> = emptyList(),
+    /** OAuth permissions GitPlay asks for that this sign-in doesn't have yet (approved with one tap, no revoking). */
+    val missingScopes: List<com.gitplay.app.data.OAuthScopes.Need> = emptyList(),
 ) {
+    val scopeIssue: Boolean get() = missingScopes.isNotEmpty()
+
     /** Repositories can't be seen (not installed / only some shared). */
     val repoIssue: Boolean get() = none || personalMissing || limitedAccounts.isNotEmpty() || missingOrgs.isNotEmpty()
 
@@ -125,7 +131,7 @@ data class AccessStatus(
     val permissionIssue: Boolean get() = missingPermissions.isNotEmpty()
 
     val needsAttention: Boolean
-        get() = checked && (repoIssue || permissionIssue)
+        get() = (checked && (repoIssue || permissionIssue)) || scopeIssue
 }
 
 /** Every repository permission GitPlay's features lean on, with what stops working without it. */
@@ -185,7 +191,17 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _counts = MutableStateFlow(WorkCounts())
     val counts: StateFlow<WorkCounts> = _counts.asStateFlow()
     private val _access = MutableStateFlow(AccessStatus())
-    val access: StateFlow<AccessStatus> = _access.asStateFlow()
+
+    /** What the app can reach, plus the OAuth permissions this sign-in is still missing (checked against what GitHub reports). */
+    val access: StateFlow<AccessStatus> = kotlinx.coroutines.flow.combine(_access, container.tokenStore.scopes) { a, granted ->
+        a.copy(missingScopes = granted?.let { com.gitplay.app.data.OAuthScopes.missing(it, com.gitplay.app.data.requestedScopes().split(' ')) }.orEmpty())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AccessStatus())
+
+    /**
+     * Starts an approval for the permissions that are missing, without signing out or revoking anything: GitHub shows
+     * its authorization page with just the new ones. Returns the page to open, or null if it can't start.
+     */
+    fun beginApproval(): String? = runCatching { container.auth.beginWebLogin() }.getOrNull()
     private val _installPrompt = MutableStateFlow(false)
     /** True once after sign-in when the app isn't installed anywhere: the UI opens GitHub's repository-access page. */
     val installPrompt: StateFlow<Boolean> = _installPrompt.asStateFlow()

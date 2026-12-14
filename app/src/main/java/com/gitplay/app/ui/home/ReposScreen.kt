@@ -88,9 +88,11 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
                 FilterChip(selected = filters.filter == f, onClick = { vm.setFilter(f) }, label = { Text(f.label) })
             }
         }
+        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
         AccessBanner(
             access = access,
             onManage = onManageAccess,
+            onApprove = { vm.beginApproval()?.let { uriHandler.openUri(it) } },
             modifier = Modifier.padding(horizontal = ScreenPadding).padding(bottom = 8.dp),
         )
         Row(

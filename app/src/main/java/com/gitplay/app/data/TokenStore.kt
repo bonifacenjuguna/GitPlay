@@ -50,6 +50,7 @@ class TokenStore(context: Context) {
         edit.apply()
         _active.value = null
         _token.value = token
+        _scopes.value = null
     }
 
     /** Attaches the active token to the account it belongs to, and keeps its name and picture fresh. */
@@ -77,6 +78,7 @@ class TokenStore(context: Context) {
         _active.value = entry.account.login
         _sessionExpired.value = false
         _token.value = token
+        _scopes.value = null
         true
     }
 
@@ -85,6 +87,7 @@ class TokenStore(context: Context) {
         prefs.edit().remove(KEY_IV).remove(KEY_DATA).remove(KEY_ACTIVE).apply()
         _active.value = null
         _token.value = null
+        _scopes.value = null
     }
 
     /** Signs the active account out. If another account is remembered, it takes over. Returns true in that case. */
@@ -117,6 +120,16 @@ class TokenStore(context: Context) {
         clearActive()
     }
 
+    private val _scopes = kotlinx.coroutines.flow.MutableStateFlow<Set<String>?>(null)
+
+    /** The OAuth permissions of the token in use, learned from GitHub's answers. Null until known, and for GitHub App tokens. */
+    val scopes: kotlinx.coroutines.flow.StateFlow<Set<String>?> = _scopes
+
+    /** Remembers the permissions GitHub reported for [forToken]; ignored if the account changed meanwhile. */
+    fun setScopes(forToken: String, granted: Set<String>) {
+        if (_token.value == forToken && _scopes.value != granted) _scopes.value = granted
+    }
+
     private val _sessionExpired = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     /** True after GitHub refused the saved sign-in, until the person signs in again. The sign-in screen explains it. */
@@ -126,6 +139,7 @@ class TokenStore(context: Context) {
         prefs.edit().remove(KEY_IV).remove(KEY_DATA).remove(KEY_ACTIVE).apply()
         _active.value = null
         _token.value = null
+        _scopes.value = null
     }
 
     // ----- storage -----

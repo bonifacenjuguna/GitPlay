@@ -147,6 +147,13 @@ private fun httpMessage(e: HttpException): String {
     // A rate limit says how long to wait; check it first because 403 can also mean "no access".
     RateLimitWait.describe(e.code(), detail, { name -> e.response()?.raw()?.header(name) }, System.currentTimeMillis() / 1000)
         ?.let { return it }
+    // An OAuth sign-in that lacks the permission GitHub names: say which one to approve.
+    if (e.code() == 403 || e.code() == 404) {
+        val raw = e.response()?.raw()
+        val granted = OAuthScopes.parse(raw?.header("X-OAuth-Scopes"))
+        val accepted = OAuthScopes.parse(raw?.header("X-Accepted-OAuth-Scopes")).orEmpty()
+        if (granted != null) OAuthScopes.explain(granted, accepted)?.let { return it }
+    }
     // 401/403/404: say whether it is repository access, a missing permission, or both (see AccessDiagnosis).
     if (e.code() == 401 || e.code() == 403 || e.code() == 404) {
         val raw = e.response()?.raw()
@@ -1252,7 +1259,7 @@ class AuthRepository(
  * so it is always included, even when GITHUB_SCOPES in local.properties is a shorter list.
  */
 internal fun requestedScopes(): String =
-    (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project").distinct().joinToString(" ")
+    (BuildConfig.GITHUB_SCOPES.split(Regex("[\\s,]+")).filter { it.isNotBlank() } + "project" + "write:org").distinct().joinToString(" ")
 
 internal const val WEB_BASE_URL = "https://gitplay-mobile.vercel.app"
 private const val KEY_PENDING = "k"

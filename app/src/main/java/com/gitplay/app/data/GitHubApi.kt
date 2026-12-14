@@ -771,6 +771,8 @@ class AuthInterceptor(private val tokenStore: TokenStore) : Interceptor {
         builder.header("X-GitHub-Api-Version", "2022-11-28")
         builder.header("User-Agent", "GitPlay/${com.gitplay.app.BuildConfig.VERSION_NAME}")
         val response = chain.proceed(builder.build())
+        // An OAuth sign-in lists its permissions on every answer. Keep them, so missing ones can be spotted and approved.
+        if (toGitHub && token != null) OAuthScopes.parse(response.header("X-OAuth-Scopes"))?.let { tokenStore.setScopes(token, it) }
         // Only drop the account whose token was actually refused: a slow answer arriving after the person switched
         // accounts or signed in again must not sign the new one out.
         if (response.code == 401 && token != null && tokenStore.get() == token) tokenStore.clear()

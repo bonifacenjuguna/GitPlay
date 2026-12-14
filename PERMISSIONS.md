@@ -30,7 +30,14 @@ Notes
 
 ## OAuth App
 
-`/api/auth/start` and the device-flow fallback request `repo workflow gist read:org user delete_repo project`.
+`/api/auth/start` and the device-flow fallback request `repo workflow gist write:org user delete_repo project`.
+`project` and `write:org` are always added, even when `GITHUB_OAUTH_SCOPES` or `GITHUB_SCOPES` is shorter.
+
+GitPlay reads the `X-OAuth-Scopes` header GitHub sends with every answer, compares it with what it asks for, and shows an
+**Approve** banner (Repositories tab) when one is missing. Approving opens GitHub's authorization page with just the new
+permissions; nothing has to be revoked. A 403 that GitHub blames on a missing scope names the permission to approve.
+Organizations that haven't been granted to the app are fixed on `github.com/settings/connections/applications/<client id>`
+(the Organizations screen links there).
 Override with `GITHUB_OAUTH_SCOPES` (web) and `GITHUB_SCOPES` (`local.properties`, Android).
 
 ## Projects

@@ -162,17 +162,43 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                         if (visible.isEmpty()) {
                             item {
                                 val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                                MessageState(
-                                    icon = painterResource(Ic.Org),
-                                    title = if (all.isEmpty()) "No organizations found" else "Nothing matches",
-                                    message = if (all.isEmpty()) {
-                                        "GitHub only shares an organization with GitPlay once the GitPlay app is installed on it. " +
-                                            "Install it on your organization, then pull to refresh."
-                                    } else "Try another name.",
-                                    modifier = Modifier.fillParentMaxSize(),
-                                    actionLabel = if (all.isEmpty()) "Install on an organization" else null,
-                                    onAction = if (all.isEmpty()) ({ uriHandler.openUri(com.gitplay.app.ui.components.installUrl()) }) else null,
-                                )
+                                val container = (context.applicationContext as com.gitplay.app.GitPlayApp).container
+                                val granted by container.tokenStore.scopes.collectAsStateWithLifecycle()
+                                // OAuth sign-ins: either the organization permission is missing or too small (approve it),
+                                // or the organization itself hasn't been granted access on GitHub's page for GitPlay.
+                                // GitHub App sign-ins: the app has to be installed on the organization.
+                                val oauth = granted != null
+                                val scopeMissing = granted?.let { !com.gitplay.app.data.OAuthScopes.covers(it, "write:org") } == true
+                                val appPage = "https://github.com/settings/connections/applications/${com.gitplay.app.BuildConfig.GITHUB_CLIENT_ID}"
+                                androidx.compose.foundation.layout.Column(
+                                    Modifier.fillParentMaxSize(),
+                                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                                ) {
+                                    MessageState(
+                                        icon = painterResource(Ic.Org),
+                                        title = if (all.isEmpty()) "No organizations found" else "Nothing matches",
+                                        message = when {
+                                            all.isNotEmpty() -> "Try another name."
+                                            scopeMissing -> "This sign-in can only read organizations, or not at all. Approve the new permission, then choose your organizations on GitHub’s page."
+                                            oauth -> "GitHub hides an organization from GitPlay until you grant it access. Open GitHub’s page for GitPlay and press Grant next to the organization, then come back."
+                                            else -> "GitHub only shares an organization with GitPlay once the GitPlay app is installed on it. Install it on your organization, then pull to refresh."
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        actionLabel = when {
+                                            all.isNotEmpty() -> null
+                                            scopeMissing -> "Approve permission"
+                                            oauth -> "Grant organization access"
+                                            else -> "Install on an organization"
+                                        },
+                                        onAction = when {
+                                            all.isNotEmpty() -> null
+                                            scopeMissing -> ({ runCatching { container.auth.beginWebLogin() }.getOrNull()?.let { uriHandler.openUri(it) } })
+                                            oauth -> ({ uriHandler.openUri(appPage) })
+                                            else -> ({ uriHandler.openUri(com.gitplay.app.ui.components.installUrl()) })
+                                        },
+                                    )
+                                }
                             }
                         }
                         items(visible, key = { it.id }) { org ->

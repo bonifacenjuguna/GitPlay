@@ -56,6 +56,28 @@ Hold-to-select instead of delete-on-hold, real settings and bulk controls on eac
 32. **Organization audit log** (organization): owners and Enterprise
 33. **Custom properties** (organization): repo labels and metadata
 
+34. **Merge queues** (repository): join or leave the queue; your PERMISSIONS.md says this isn't implemented yet
+35. **Private repository invitations** (account): accept or decline repo invites
+36. **Issue types** (organization, read/write): bug, task, feature labels
+37. **Events** (account and organization): activity feed
+38. **Plan** (account and organization, read): see your plan and limits
+39. **Secret scanning push protection bypass requests** (repository)
+40. **Dependabot secrets** (repository, write)
+41. **Codespaces secrets** (repository, write)
+42. **Codespaces** (repository): create and manage a repo's codespaces (the account-level one is #22)
+43. **Attestations** (repository, read): build provenance
+44. **Single file** (repository): read specific paths only
+45. **Organization secrets and variables**
+46. **Organization webhooks**
+47. **Organization codespaces**
+48. **Organization Dependabot secrets**
+49. **Personal access tokens and their requests** (organization): approve or deny
+50. **Custom organization roles and custom repository roles**
+51. **Team discussions** (organization)
+52. **Organization announcement banners**
+53. **Organization private registries**
+54. **Copilot Chat and Copilot Editor Context** (account): GitHub keeps these for its own tools, so I'd treat them as unavailable to us
+
 **Not possible with the GitHub App sign-in:**
 - **Notifications inbox:** needs an OAuth or classic token with the `notifications` scope.
 - **Personal Projects:** need an OAuth token with the `project` scope.
