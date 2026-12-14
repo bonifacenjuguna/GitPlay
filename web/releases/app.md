@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v2.0.0-alpha.1 — 2026-12-14
+- Multi-provider checkpoint: the plan for GitPlay to support GitHub, GitLab, Bitbucket and Azure DevOps with several accounts, including several from the same provider, is now written down in the roadmap. Nothing changes in the app yet and every GitHub feature stays as it is; this release marks where the multi-provider work begins
+
 ## v1.2.0-beta.3 — 2026-12-13
 - Studio, rebuilt: it opens on a “Continue where you left off” card with a peek at your last file and a note when an unsaved draft is waiting. Group files into projects (start empty or from a web page, Python or notes starter), pin the files you keep coming back to, and create a file straight from your clipboard. Search, filter by Code, Web, Notes, Data or Scripts, and sort your files, and each one has a menu to duplicate, rename, add to a project, open elsewhere or delete. An overview shows how many files you have and what they are written in
 - Steadier when things go wrong: a dropped connection or a brief GitHub outage is retried automatically for reads, rate-limit messages now say how long to wait, connection and secure-connection problems get plain explanations, a slow answer can no longer sign out the account you just switched to, and a broken lock-screen key or a bad link no longer crashes the app. If GitPlay ever does close unexpectedly, the next launch offers to share the details (never your sign-in), and if it keeps crashing on start it clears its own saved data (never your accounts or app lock) and tells you. Your sign-in is now sent only to GitHub's own addresses, so a README image from another site can neither receive it nor sign you out
