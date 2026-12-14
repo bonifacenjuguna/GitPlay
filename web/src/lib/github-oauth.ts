@@ -87,6 +87,34 @@ async function revokeToken(clientId: string, clientSecret: string, token: string
   }
 }
 
+/**
+ * Deletes the user's whole authorization of this OAuth app (every token plus the remembered consent).
+ * GitHub skips its permission page for anyone who already authorized the app, even when new scopes are
+ * requested; with the grant gone, the next sign-in shows the full permission page again.
+ * The token is only used for this one call: it is not logged, stored or returned.
+ */
+export async function revokeGrant(clientId: string, clientSecret: string, token: string): Promise<boolean> {
+  try {
+    const res = await fetch(`https://api.github.com/applications/${encodeURIComponent(clientId)}/grant`, {
+      method: "DELETE",
+      headers: {
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+        "User-Agent": "GitPlay-Backend",
+        "X-GitHub-Api-Version": "2022-11-28",
+        Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+      },
+      body: JSON.stringify({ access_token: token }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8_000),
+    });
+    // 204 = revoked. 404 = token already invalid or never belonged to this app: nothing left to clear.
+    return res.status === 204 || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
 /** Moderator sign-in only: reads who signed in, then revokes the token straight away. */
 export async function fetchUserAndRevoke(clientId: string, clientSecret: string, token: string) {
   try {

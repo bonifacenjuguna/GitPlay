@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.0.0-beta.2 — 2026-12-14
+- Sign-in: the app can now ask for its earlier consent to be cleared before approving new permissions, so GitHub shows its permission page again. The sign-in token is passed straight to GitHub and is never kept or logged.
+- Sign-in: the app can name the account that is signed in, so GitHub opens with it already chosen.
+
 ## v1.0.0-beta.1 — 2026-12-13
 - Header and footer: tidier on phones, and switching theme now swipes across.
 - Home page: the phone preview is removed for now.

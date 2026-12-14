@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,6 +140,7 @@ fun OrgManageScreen(vm: OrgManageViewModel, actions: Actions) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val container = (context.applicationContext as com.gitplay.app.GitPlayApp).container
+    val approveScope = androidx.compose.runtime.rememberCoroutineScope()
     val granted by container.tokenStore.scopes.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
     val role by vm.role.collectAsStateWithLifecycle()
@@ -261,7 +263,7 @@ fun OrgManageScreen(vm: OrgManageViewModel, actions: Actions) {
                 }
             }
             if (needsApproval) {
-                ApprovalNote(onApprove = { runCatching { container.auth.beginWebLogin() }.getOrNull()?.let { uriHandler.openUri(it) } })
+                ApprovalNote(onApprove = { approveScope.launch { runCatching { container.auth.beginScopeUpgrade() }.getOrNull()?.let { uriHandler.openUri(it) } } })
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {

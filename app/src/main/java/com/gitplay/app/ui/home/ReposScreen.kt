@@ -92,7 +92,7 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
         AccessBanner(
             access = access,
             onManage = onManageAccess,
-            onApprove = { vm.beginApproval()?.let { uriHandler.openUri(it) } },
+            onApprove = { vm.beginApproval { uriHandler.openUri(it) } },
             modifier = Modifier.padding(horizontal = ScreenPadding).padding(bottom = 8.dp),
         )
         Row(

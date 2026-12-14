@@ -3,6 +3,7 @@
 package com.gitplay.app.ui.user
 
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -168,6 +169,7 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                                 // or the organization itself hasn't been granted access on GitHub's page for GitPlay.
                                 // GitHub App sign-ins: the app has to be installed on the organization.
                                 val oauth = granted != null
+                                val approveScope = androidx.compose.runtime.rememberCoroutineScope()
                                 val scopeMissing = granted?.let { !com.gitplay.app.data.OAuthScopes.covers(it, "write:org") } == true
                                 val appPage = "https://github.com/settings/connections/applications/${com.gitplay.app.BuildConfig.GITHUB_CLIENT_ID}"
                                 androidx.compose.foundation.layout.Column(
@@ -193,7 +195,7 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                                         },
                                         onAction = when {
                                             all.isNotEmpty() -> null
-                                            scopeMissing -> ({ runCatching { container.auth.beginWebLogin() }.getOrNull()?.let { uriHandler.openUri(it) } })
+                                            scopeMissing -> ({ approveScope.launch { runCatching { container.auth.beginScopeUpgrade() }.getOrNull()?.let { uriHandler.openUri(it) } } })
                                             oauth -> ({ uriHandler.openUri(appPage) })
                                             else -> ({ uriHandler.openUri(com.gitplay.app.ui.components.installUrl()) })
                                         },

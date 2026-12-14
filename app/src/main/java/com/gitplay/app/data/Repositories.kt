@@ -28,6 +28,7 @@ import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.model.IssueState
 import com.gitplay.app.data.model.NewComment
 import com.gitplay.app.data.model.NewIssue
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -1312,14 +1313,44 @@ class AuthRepository(
      * Browser sign-in. Creates a one-time key, remembers it, and returns the URL to open.
      * The server encrypts the token with this key, so the gitplay:// link never carries it in the clear.
      */
-    fun beginWebLogin(): String {
+    fun beginWebLogin(login: String? = null): String {
         if (BuildConfig.GITHUB_CLIENT_ID.isBlank()) {
             throw AuthException("GitHub client ID is missing. Add GITHUB_CLIENT_ID to local.properties.")
         }
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val encoded = b64url(key)
         pending.edit().putString(KEY_PENDING, encoded).putLong(KEY_PENDING_AT, System.currentTimeMillis()).apply()
-        return "$WEB_BASE_URL/api/auth/start?k=$encoded"
+        val hint = login?.takeIf { it.matches(Regex("[A-Za-z0-9-]{1,39}")) }?.let { "&l=$it" }.orEmpty()
+        return "$WEB_BASE_URL/api/auth/start?k=$encoded$hint"
+    }
+
+    /**
+     * Approving new permissions. GitHub never shows its permission page to someone who already authorized the app
+     * (it just redirects straight back), so new scopes were silently never granted. The server therefore clears
+     * the remembered consent first; the sign-in that follows shows the full permission page again.
+     * Needs the network; if clearing fails the normal sign-in still opens, so nothing gets worse.
+     */
+    suspend fun beginScopeUpgrade(): String {
+        val current = tokenStore.get()
+        if (!current.isNullOrBlank()) {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = okhttp3.Request.Builder()
+                        .url("$WEB_BASE_URL/api/auth/reset")
+                        .header("Authorization", "Bearer $current")
+                        .post(ByteArray(0).toRequestBody(null))
+                        .build()
+                    resetClient.newCall(req).execute().close()
+                }
+            }
+        }
+        return beginWebLogin(tokenStore.activeLogin.value)
+    }
+
+    private val resetClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
     }
 
     /** Called with the `d` value from gitplay://auth?d=... ; saves the token or reports an error. */

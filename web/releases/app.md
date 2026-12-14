@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v2.0.0-alpha.3 — 2026-12-14
+- Approve now shows GitHub's permission page: GitHub skips that page for anyone who has already signed in to GitPlay, so tapping Approve on the Manage screen, on Repositories or on Organizations just came straight back with nothing granted. Approve now clears GitPlay's earlier consent first, so GitHub asks again with the full list of permissions. You are signed out until you finish on GitHub's page, then signed back in
+- Right account every time: Approve opens GitHub with the account you are using already chosen, so a second account such as a bot can no longer take the approval
+
 ## v2.0.0-alpha.2 — 2026-12-14
 - Organization management: open any organization from Organizations (row menu, Manage) or from its profile (the people button) to run it from one screen with Members, Teams, Invites, Access and Settings tabs. Owners can invite by username or email, make someone an owner or a member, and remove people, one at a time or several at once by holding a row. Members see the same lists and can leave or choose whether their membership is public
 - Teams: create a team (see the GitHub address it will get before you save), open it to see who is on it, add people by username, remove them, or delete the team

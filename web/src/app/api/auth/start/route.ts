@@ -11,6 +11,8 @@ const APP_KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 // Space separated. Covers repositories, workflows, gists, organizations, profile and repository deletion.
 const DEFAULT_SCOPES = "repo workflow gist write:org admin:org user delete_repo project";
 
+const LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/; // GitHub usernames
+
 const STATE_COOKIE = "gitplay_oauth_state";
 const PKCE_COOKIE = "gitplay_pkce_verifier";
 const APP_KEY_COOKIE = "gitplay_app_key";
@@ -40,6 +42,10 @@ async function handle(request: NextRequest) {
   const url = new URL("https://github.com/login/oauth/authorize");
   url.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
   url.searchParams.set("redirect_uri", env.GITHUB_CALLBACK_URL);
+  // Pre-selects the account that is already signed in to GitPlay, so GitHub's account picker can't send the
+  // approval to a different account (a bot, a second login) that then has nothing to approve.
+  const login = request.nextUrl.searchParams.get("l");
+  if (login && LOGIN_RE.test(login)) url.searchParams.set("login", login);
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");

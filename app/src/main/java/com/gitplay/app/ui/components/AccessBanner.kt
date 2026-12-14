@@ -78,7 +78,7 @@ fun AccessBanner(access: AccessStatus, onManage: () -> Unit, modifier: Modifier 
             if (access.scopeIssue) {
                 val names = access.missingScopes.take(3).joinToString(", ") { it.title }
                 val effects = access.missingScopes.map { it.unlocks }.distinct().take(3).joinToString(", ")
-                add("To approve: $names. Without it GitPlay can’t $effects. Tap Approve and confirm on GitHub; nothing needs revoking.")
+                add("To approve: $names. Without it GitPlay can’t $effects. Tap Approve and confirm on GitHub’s permission page.")
             }
         }.joinToString("\n\n")
     }

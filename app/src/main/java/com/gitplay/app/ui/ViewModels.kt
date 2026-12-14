@@ -199,9 +199,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Starts an approval for the permissions that are missing, without signing out or revoking anything: GitHub shows
-     * its authorization page with just the new ones. Returns the page to open, or null if it can't start.
+     * its authorization page again (the server clears the remembered consent first, because GitHub otherwise skips the page). Returns the page to open, or null if it can't start.
      */
-    fun beginApproval(): String? = runCatching { container.auth.beginWebLogin() }.getOrNull()
+    fun beginApproval(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { container.auth.beginScopeUpgrade() }.getOrNull()?.let(onReady)
+        }
+    }
     private val _installPrompt = MutableStateFlow(false)
     /** True once after sign-in when the app isn't installed anywhere: the UI opens GitHub's repository-access page. */
     val installPrompt: StateFlow<Boolean> = _installPrompt.asStateFlow()
