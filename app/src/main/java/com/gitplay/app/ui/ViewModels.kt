@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import com.gitplay.app.ui.components.approveInBrowser
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -201,10 +202,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
      * Starts an approval for the permissions that are missing, without signing out or revoking anything: GitHub shows
      * its authorization page again (the server clears the remembered consent first, because GitHub otherwise skips the page). Returns the page to open, or null if it can't start.
      */
-    fun beginApproval(onReady: (String) -> Unit) {
-        viewModelScope.launch {
-            runCatching { container.auth.beginScopeUpgrade() }.getOrNull()?.let(onReady)
-        }
+    fun beginApproval(context: android.content.Context, open: (String) -> Unit) {
+        viewModelScope.launch { container.auth.approveInBrowser(context, open) }
     }
     private val _installPrompt = MutableStateFlow(false)
     /** True once after sign-in when the app isn't installed anywhere: the UI opens GitHub's repository-access page. */

@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v2.0.0-alpha.4 — 2026-12-14
+- Approve that can't be skipped: GitPlay now checks that GitHub's earlier consent was really cleared before opening GitHub. If it wasn't (an older server, a different GitHub app, or no connection), it opens GitHub's own page for GitPlay with a note to press Revoke and sign in again, instead of silently coming straight back with nothing granted
+
 ## v2.0.0-alpha.3 — 2026-12-14
 - Approve now shows GitHub's permission page: GitHub skips that page for anyone who has already signed in to GitPlay, so tapping Approve on the Manage screen, on Repositories or on Organizations just came straight back with nothing granted. Approve now clears GitPlay's earlier consent first, so GitHub asks again with the full list of permissions. You are signed out until you finish on GitHub's page, then signed back in
 - Right account every time: Approve opens GitHub with the account you are using already chosen, so a second account such as a bot can no longer take the approval

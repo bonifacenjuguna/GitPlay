@@ -89,10 +89,11 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
             }
         }
         val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+        val approveContext = androidx.compose.ui.platform.LocalContext.current
         AccessBanner(
             access = access,
             onManage = onManageAccess,
-            onApprove = { vm.beginApproval { uriHandler.openUri(it) } },
+            onApprove = { vm.beginApproval(approveContext) { uriHandler.openUri(it) } },
             modifier = Modifier.padding(horizontal = ScreenPadding).padding(bottom = 8.dp),
         )
         Row(

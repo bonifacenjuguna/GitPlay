@@ -3,6 +3,7 @@
 package com.gitplay.app.ui.user
 
 import androidx.activity.compose.BackHandler
+import com.gitplay.app.ui.components.approveInBrowser
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -195,7 +196,7 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                                         },
                                         onAction = when {
                                             all.isNotEmpty() -> null
-                                            scopeMissing -> ({ approveScope.launch { runCatching { container.auth.beginScopeUpgrade() }.getOrNull()?.let { uriHandler.openUri(it) } } })
+                                            scopeMissing -> ({ approveScope.launch { container.auth.approveInBrowser(context) { uriHandler.openUri(it) } } })
                                             oauth -> ({ uriHandler.openUri(appPage) })
                                             else -> ({ uriHandler.openUri(com.gitplay.app.ui.components.installUrl()) })
                                         },

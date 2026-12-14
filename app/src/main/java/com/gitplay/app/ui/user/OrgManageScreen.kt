@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.gitplay.app.ui.components.approveInBrowser
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -263,7 +264,7 @@ fun OrgManageScreen(vm: OrgManageViewModel, actions: Actions) {
                 }
             }
             if (needsApproval) {
-                ApprovalNote(onApprove = { approveScope.launch { runCatching { container.auth.beginScopeUpgrade() }.getOrNull()?.let { uriHandler.openUri(it) } } })
+                ApprovalNote(onApprove = { approveScope.launch { container.auth.approveInBrowser(context) { uriHandler.openUri(it) } } })
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {

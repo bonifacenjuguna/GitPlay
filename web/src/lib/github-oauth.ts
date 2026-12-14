@@ -93,7 +93,9 @@ async function revokeToken(clientId: string, clientSecret: string, token: string
  * requested; with the grant gone, the next sign-in shows the full permission page again.
  * The token is only used for this one call: it is not logged, stored or returned.
  */
-export async function revokeGrant(clientId: string, clientSecret: string, token: string): Promise<boolean> {
+export type GrantResult = "revoked" | "wrong_app" | "rejected" | "unreachable";
+
+export async function revokeGrant(clientId: string, clientSecret: string, token: string): Promise<GrantResult> {
   try {
     const res = await fetch(`https://api.github.com/applications/${encodeURIComponent(clientId)}/grant`, {
       method: "DELETE",
@@ -108,10 +110,13 @@ export async function revokeGrant(clientId: string, clientSecret: string, token:
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),
     });
-    // 204 = revoked. 404 = token already invalid or never belonged to this app: nothing left to clear.
-    return res.status === 204 || res.status === 404;
+    if (res.status === 204) return "revoked";
+    // 404: GitHub does not know this token for this app (the app signed in with a different client ID, or the token is dead).
+    if (res.status === 404) return "wrong_app";
+    console.warn(`[auth] grant reset rejected: ${res.status}`);
+    return "rejected";
   } catch {
-    return false;
+    return "unreachable";
   }
 }
 

@@ -1324,14 +1324,20 @@ class AuthRepository(
         return "$WEB_BASE_URL/api/auth/start?k=$encoded$hint"
     }
 
+    /** [url] is the page to open. [cleared] is false when GitHub's earlier consent could not be cleared, so [url] is GitHub's own revoke page instead. */
+    class ScopeUpgrade(val url: String, val cleared: Boolean)
+
     /**
      * Approving new permissions. GitHub never shows its permission page to someone who already authorized the app
      * (it just redirects straight back), so new scopes were silently never granted. The server therefore clears
      * the remembered consent first; the sign-in that follows shows the full permission page again.
-     * Needs the network; if clearing fails the normal sign-in still opens, so nothing gets worse.
+     * If that can't be confirmed (204 from the server), sign-in would be skipped by GitHub again, so the person is sent
+     * to GitHub's own page for GitPlay to press Revoke, which always works.
      */
-    suspend fun beginScopeUpgrade(): String {
+    suspend fun beginScopeUpgrade(): ScopeUpgrade {
         val current = tokenStore.get()
+        var clientId = BuildConfig.GITHUB_CLIENT_ID
+        var cleared = current.isNullOrBlank() // nothing to clear when nobody is signed in
         if (!current.isNullOrBlank()) {
             kotlinx.coroutines.withContext(Dispatchers.IO) {
                 runCatching {
@@ -1340,11 +1346,18 @@ class AuthRepository(
                         .header("Authorization", "Bearer $current")
                         .post(ByteArray(0).toRequestBody(null))
                         .build()
-                    resetClient.newCall(req).execute().close()
+                    resetClient.newCall(req).execute().use { res ->
+                        cleared = res.code == 204
+                        if (!cleared) {
+                            // The server's own client ID, so the revoke page is the one for the app that issued the grant.
+                            Regex("\"clientId\"\\s*:\\s*\"([A-Za-z0-9._-]+)\"").find(res.body?.string().orEmpty())?.groupValues?.get(1)?.let { clientId = it }
+                        }
+                    }
                 }
             }
         }
-        return beginWebLogin(tokenStore.activeLogin.value)
+        return if (cleared) ScopeUpgrade(beginWebLogin(tokenStore.activeLogin.value), true)
+        else ScopeUpgrade("https://github.com/settings/connections/applications/$clientId", false)
     }
 
     private val resetClient by lazy {

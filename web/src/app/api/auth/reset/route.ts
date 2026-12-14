@@ -20,6 +20,11 @@ export async function POST(request: NextRequest) {
   const env = readEnv(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"] as const);
   if (!env) return new NextResponse(null, { status: 500, headers });
 
-  const ok = await revokeGrant(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET, token);
-  return new NextResponse(null, { status: ok ? 204 : 502, headers });
+  const result = await revokeGrant(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET, token);
+  if (result === "revoked") return new NextResponse(null, { status: 204, headers });
+  // The client ID is public (it is in every authorize link), so it is safe to return: it lets the app open the right GitHub page.
+  return NextResponse.json(
+    { error: result, clientId: env.GITHUB_CLIENT_ID },
+    { status: result === "wrong_app" ? 409 : 502, headers },
+  );
 }
