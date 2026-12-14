@@ -234,7 +234,7 @@ fun DashboardScreen(
 }
 
 /** Fills the available height, and scales the content down evenly when it is naturally taller than that. */
-private fun Modifier.fitHeight(): Modifier = layout { measurable, constraints ->
+internal fun Modifier.fitHeight(): Modifier = layout { measurable, constraints ->
     val page = measurable.measure(constraints.copy(minHeight = constraints.maxHeight, maxHeight = Constraints.Infinity))
     val scale = minOf(1f, constraints.maxHeight.toFloat() / page.height.coerceAtLeast(1))
     layout(page.width, constraints.maxHeight) {

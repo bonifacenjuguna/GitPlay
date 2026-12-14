@@ -19,6 +19,7 @@ Hold-to-select instead of delete-on-hold, real settings and bulk controls on eac
 - [x] Batch 3: Gists, Organizations, and the board inside one Project (code written, waiting for a build and test)
 - [x] Statistics: tabs, ranges, day details, insights, repository controls (code written, waiting for a build and test)
 - [x] Organization management: Manage screen from Organizations and organization profiles (code written, waiting for a build and test)
+- [x] Spaces: Personal and organization spaces with a switcher, Pulse home and People tab (code written, waiting for a build and test)
 - [ ] Later batches: whatever else the audit finds
 
 ## Permissions we haven't used yet (most important first)

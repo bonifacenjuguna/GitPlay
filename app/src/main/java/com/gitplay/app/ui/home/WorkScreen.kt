@@ -58,6 +58,7 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
     val state by vm.items.state.collectAsStateWithLifecycle()
     val studio by vm.studio.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.ensureLoaded() }
+    val scopeOrg = (filters.scope as? com.gitplay.app.data.Space.Org)?.login
 
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(title = "Work", onMenu = onMenu)
@@ -108,8 +109,9 @@ fun WorkScreen(vm: WorkViewModel, actions: Actions, onMenu: (() -> Unit)?) {
                     ErrorState(state.error.orEmpty(), vm.items::refresh, Modifier.align(Alignment.Center))
                 state.items.isEmpty() -> MessageState(
                     icon = painterResource(if (filters.kind == WorkKind.ISSUES) Ic.Issue else Ic.Pull),
-                    title = "All clear",
-                    message = "No ${if (filters.open) "open" else "closed"} ${filters.kind.label.lowercase()} match “${filters.role.label}”.",
+                    title = if (scopeOrg != null) "Nothing here in $scopeOrg" else "All clear",
+                    message = "No ${if (filters.open) "open" else "closed"} ${filters.kind.label.lowercase()} match “${filters.role.label}”" +
+                        (if (scopeOrg != null) " in $scopeOrg." else "."),
                     modifier = Modifier.align(Alignment.Center),
                 )
                 else -> LazyColumn(

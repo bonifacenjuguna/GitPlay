@@ -523,8 +523,11 @@ data class NewRepoForm(
     val license: String? = null,
 )
 
-class NewRepoViewModel(private val gitHub: GitHubRepository) : ViewModel() {
-    private val _form = MutableStateFlow(NewRepoForm())
+class NewRepoViewModel(private val gitHub: GitHubRepository, spaces: com.gitplay.app.data.SpaceStore) : ViewModel() {
+    // Inside an organization Space the new repository starts in that organization (still changeable).
+    private val _form = MutableStateFlow(
+        NewRepoForm(org = (spaces.current.value as? com.gitplay.app.data.Space.Org)?.let { spaces.displayLogin(it.login) }),
+    )
     val form: StateFlow<NewRepoForm> = _form.asStateFlow()
     private val _orgs = MutableStateFlow<List<GhUser>>(emptyList())
     val orgs: StateFlow<List<GhUser>> = _orgs.asStateFlow()

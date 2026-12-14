@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +99,11 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
     var sortMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    var leaving by remember { mutableStateOf<GhUser?>(null) }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    val leaveScope = androidx.compose.runtime.rememberCoroutineScope()
+    val myLogin = (context.applicationContext as com.gitplay.app.GitPlayApp).container.tokenStore.activeLogin.value.orEmpty()
 
     val all = (state as? UiState.Success)?.data.orEmpty()
     val visible = remember(all, query, sort, pinned) { arrangeOrgs(all, query, sort, pinned) }
@@ -110,6 +116,7 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         topBar = {
             if (selection.active) {
                 val allPinned = picked.isNotEmpty() && picked.all { it.login in pinned }
@@ -210,7 +217,9 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                                 pinned = org.login in pinned,
                                 selecting = selection.active,
                                 selected = selection.has(org.login),
-                                onClick = { if (selection.active) selection.toggle(org.login) else actions.user(org.login) },
+                                // Tapping an organization enters its Space. The profile is in the menu.
+                                role = when (roles[org.login.lowercase()]) { "admin" -> "Owner"; "member" -> "Member"; else -> null },
+                                onClick = { if (selection.active) selection.toggle(org.login) else actions.enterSpace(org.login) },
                                 onLongClick = { if (selection.active) selection.toggle(org.login) else selection.start(org.login) },
                                 menu = listOf(
                                     "Open profile" to { actions.user(org.login) },
@@ -220,6 +229,7 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                                     "Share" to { share(listOf(org)) },
                                     "Copy name" to { copyText(context, "Organization", org.login) },
                                     "Open on GitHub" to { uriHandler.openUri(link(org.login)) },
+                                    "Leave" to { leaving = org },
                                 ),
                             )
                         }
@@ -227,6 +237,21 @@ fun OrgsScreen(vm: OrgsViewModel, prefs: UserPrefs, actions: Actions) {
                 }
             }
         }
+    }
+
+    leaving?.let { org ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { leaving = null },
+            title = { Text("Leave ${org.login}?") },
+            text = { Text("You’ll lose access to its private repositories. An owner would have to invite you back.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    leaving = null
+                    vm.leave(org.login, myLogin) { error -> if (error != null) leaveScope.launch { snackbar.showSnackbar(error) } }
+                }) { Text("Leave", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { leaving = null }) { Text("Keep") } },
+        )
     }
 
     if (settings) {
@@ -264,6 +289,7 @@ private fun OrgRow(
     pinned: Boolean,
     selecting: Boolean,
     selected: Boolean,
+    role: String?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     menu: List<Pair<String, () -> Unit>>,
@@ -285,6 +311,7 @@ private fun OrgRow(
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (role != null) com.gitplay.app.ui.components.Tag(role)
         if (pinned) Icon(painterResource(Ic.Pin), "Pinned", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
         if (!selecting) {
             Box {

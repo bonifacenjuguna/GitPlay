@@ -143,10 +143,12 @@ fun MenuTopBar(
     modifier: Modifier = Modifier,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
+    // Inside the Home shell the Space pill replaces the title (it shows which Space the tab belongs to).
+    val pill = com.gitplay.app.ui.space.LocalSpacePill.current
     TopAppBar(
         expandedHeight = 52.dp,
         modifier = modifier,
-        title = { Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { if (pill != null) pill() else Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         // Only the start screen carries the hamburger; the other tabs pass null.
         navigationIcon = {
             if (onMenu != null) GlassCapsule { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") } }

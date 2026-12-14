@@ -43,6 +43,21 @@ Organizations that haven't been granted to the app are fixed on `github.com/sett
 (the Organizations screen links there).
 Override with `GITHUB_OAUTH_SCOPES` (web) and `GITHUB_SCOPES` (`local.properties`, Android).
 
+## Spaces
+
+Choosing an organization as your Space adds no new permission. It uses these calls, each with the access the Organizations screen already needs:
+
+| What the app shows | Call | Needs |
+|---|---|---|
+| Your organizations and your role in each | `GET /user/orgs`, `GET /user/memberships/orgs`, app installations | Organization permission **Members**: Read (or the app installed on the organization) |
+| Every repository of the organization | `GET /orgs/{org}/repos` (up to 10 pages of 100) | `repo` / `read:org`, or the app installed with **Metadata**. A refusal keeps the list already on screen |
+| People count in the organization's Pulse | `GET /orgs/{org}/members?per_page=1` (the count is the last page in the `Link` header) | `read:org`, or Members: Read. Shows a dash when refused |
+| Your reviews, issues and pull requests there, and its open totals | `GET /search/issues` with `org:<login>` added | Same as Home |
+| "Needs attention" (latest failed run) | `GET /repos/{owner}/{repo}/actions/runs?status=failure&per_page=1` for up to 6 repositories | Repository permission **Actions**: Read. The section is hidden when every repository refuses |
+| Leave organization | `DELETE /orgs/{org}/members/{you}` | `write:org`. GitHub's own message is shown if it refuses, for example for the last owner |
+
+Which Space you last used, and the cached list of organization names, are stored on the phone only, per account.
+
 ## Organizations
 
 The **Manage** screen (Organizations list row menu, or the people button on an organization's profile) shows whatever your

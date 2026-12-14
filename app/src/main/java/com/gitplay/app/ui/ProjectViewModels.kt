@@ -46,6 +46,8 @@ class ProjectsViewModel(
     private val client: ProjectsClient,
     private val token: () -> String? = { null },
     private val probe: suspend () -> String? = { null },
+    /** Show only this owner's projects (an organization Space opens Projects scoped to it). Null shows everything. */
+    val owner: String? = null,
 ) : ViewModel() {
     /** Read when the screen opens; the screen words its permission help by it. */
     val signIn: com.gitplay.app.data.SignInKind = com.gitplay.app.data.signInKind(token())
@@ -133,7 +135,10 @@ class ProjectsViewModel(
             // Only when GitHub refused: ask it what this token can really do, so the screen can say so instead of guessing.
             val scopes = if (refusal != null) probe() else null
             result.fold(
-                onSuccess = { _state.value = ProjectsUi(overview = it, loading = false) },
+                onSuccess = { all ->
+                    val shown = owner?.let { o -> all.copy(groups = all.groups.filter { g -> g.login.equals(o, ignoreCase = true) }) } ?: all
+                    _state.value = ProjectsUi(overview = shown, loading = false)
+                },
                 onFailure = { e ->
                     _state.update {
                         it.copy(

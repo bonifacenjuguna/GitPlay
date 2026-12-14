@@ -281,6 +281,16 @@ class UserPrefs(context: Context) {
         sp.edit().remove(nsKey(KEY_PINNED)).apply()
     }
 
+    // ----- Spaces -----
+    // The Space an account was last viewing, its organization list and its recent organizations. SpaceStore owns the
+    // key names (`space@<account>` and so on); this is only the storage behind it, so "Erase everything" takes it too.
+
+    fun spaceGet(key: String): String? = sp.getString(key, null)
+
+    fun spacePut(key: String, value: String?) {
+        sp.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+    }
+
     /** Erase everything: the file is emptied on disk at once. The app restarts straight afterwards, so no in-memory state matters. */
     fun wipeEverything() = synchronized(notifyLock) { sp.edit().clear().commit() }
 

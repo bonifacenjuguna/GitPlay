@@ -101,7 +101,7 @@ private const val NEW_PULL = "new-pr/{owner}/{name}?head={head}"
 private const val EDIT_PROFILE = "settings/profile"
 private const val GISTS = "gists"
 private const val DIFF = "diff"
-private const val PROJECTS = "projects"
+private const val PROJECTS = "projects?owner={owner}"
 private const val PROJECT = "project/{id}"
 private const val GIST = "gist/{id}"
 private const val GIST_EDIT = "gist-edit?id={id}"
@@ -125,6 +125,8 @@ class Actions(
     val orgs: () -> Unit,
     /** Opens the management screen of an organization: people, teams, invitations, access and settings. */
     val orgManage: (login: String) -> Unit,
+    /** Enters an organization's Space (or Personal for null) and lands on its Home. Never changes the account. */
+    val enterSpace: (login: String?) -> Unit,
     val settings: () -> Unit,
     val stats: () -> Unit,
     val about: () -> Unit,
@@ -162,7 +164,7 @@ class Actions(
     val leaveRepo: () -> Unit,
 )
 
-private fun actionsFor(nav: NavHostController): Actions {
+private fun actionsFor(nav: NavHostController, spaces: com.gitplay.app.data.SpaceStore): Actions {
     // A double tap would otherwise stack two copies of the same screen and run the slide twice.
     var lastRoute = ""
     var lastAt = 0L
@@ -193,7 +195,17 @@ private fun actionsFor(nav: NavHostController): Actions {
     bookmarks = { go(BOOKMARKS) },
     recent = { go(RECENT) },
     orgs = { go(ORGS) },
-    orgManage = { l -> go("org-manage/${e(l)}") },
+    // The management screen now lives in the People tab of the organization's Space; the old route stays for deep links.
+    orgManage = { l ->
+        spaces.enter(com.gitplay.app.data.Space.org(l))
+        spaces.request(com.gitplay.app.data.SpaceRequest(com.gitplay.app.data.SpaceTarget.PEOPLE))
+        nav.popBackStack(HOME, inclusive = false)
+    },
+    enterSpace = { l ->
+        spaces.enter(if (l == null) com.gitplay.app.data.Space.Personal else com.gitplay.app.data.Space.org(l))
+        spaces.request(com.gitplay.app.data.SpaceRequest(com.gitplay.app.data.SpaceTarget.HOME))
+        nav.popBackStack(HOME, inclusive = false)
+    },
     settings = { go(SETTINGS) },
     stats = { go(STATS) },
     about = { go(ABOUT) },
@@ -218,7 +230,11 @@ private fun actionsFor(nav: NavHostController): Actions {
     newPull = { o, n, head -> go("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head.orEmpty())}") },
     editProfile = { go(EDIT_PROFILE) },
     gists = { go(GISTS) },
-    projects = { go(PROJECTS) },
+    // Inside an organization Space, Projects opens filtered to that organization.
+    projects = {
+        val here = spaces.current.value
+        go(if (here is com.gitplay.app.data.Space.Org) "projects?owner=${e(here.login)}" else "projects")
+    },
     project = { id -> go("project/${e(id)}") },
     gist = { id -> go("gist/${e(id)}") },
     newGist = { go("gist-edit?id=") },
@@ -250,12 +266,12 @@ fun GitPlayRoot(container: AppContainer) {
     val loggedIn = token != null
     val startDestination = remember { if (loggedIn) HOME else if (!container.prefs.introSeen) WELCOME else LOGIN }
     val nav = rememberNavController()
-    val actions = remember(nav) { actionsFor(nav) }
+    val actions = remember(nav) { actionsFor(nav, container.spaces) }
 
     val mainVm: MainViewModel = viewModel(factory = viewModelFactory { initializer { MainViewModel(container) } })
     val authVm: AuthViewModel = viewModel(factory = viewModelFactory { initializer { AuthViewModel(container.auth) } })
     val exploreVm: ExploreViewModel = viewModel(
-        factory = viewModelFactory { initializer { ExploreViewModel(container.gitHub, container.prefs) } }
+        factory = viewModelFactory { initializer { ExploreViewModel(container.gitHub, container.prefs, container.spaces) } }
     )
     val workVm: WorkViewModel = viewModel(factory = viewModelFactory { initializer { WorkViewModel(container) } })
     val me = (mainVm.user.collectAsStateWithLifecycle().value as? UiState.Success)?.data?.login
@@ -407,7 +423,7 @@ fun GitPlayRoot(container: AppContainer) {
         }
 
         page(ORGS) {
-            val vm: OrgsViewModel = viewModel(factory = viewModelFactory { initializer { OrgsViewModel(container.gitHub) } })
+            val vm: OrgsViewModel = viewModel(factory = viewModelFactory { initializer { OrgsViewModel(container.gitHub, container.spaces) } })
             OrgsScreen(vm = vm, prefs = container.prefs, actions = actions)
         }
 
@@ -510,7 +526,7 @@ fun GitPlayRoot(container: AppContainer) {
         }
 
         page(NEW_REPO) {
-            val vm: NewRepoViewModel = viewModel(factory = viewModelFactory { initializer { NewRepoViewModel(container.gitHub) } })
+            val vm: NewRepoViewModel = viewModel(factory = viewModelFactory { initializer { NewRepoViewModel(container.gitHub, container.spaces) } })
             NewRepoScreen(vm = vm, actions = actions, onCreated = { mainVm.refresh() })
         }
 
@@ -582,11 +598,13 @@ fun GitPlayRoot(container: AppContainer) {
             EditProfileScreen(vm = vm, actions = actions, onSaved = { mainVm.refresh() })
         }
 
-        page(PROJECTS) {
+        page(PROJECTS, arguments = listOf(navArgument("owner") { type = NavType.StringType; defaultValue = "" })) { entry ->
+            val owner = entry.arguments?.getString("owner").orEmpty().ifBlank { null }
             val vm: ProjectsViewModel = viewModel(factory = viewModelFactory { initializer { ProjectsViewModel(
                 container.projects,
                 token = { container.tokenStore.get() },
                 probe = { com.gitplay.app.data.probeScopes(container.apiClient) },
+                owner = owner,
             ) } })
             ProjectsScreen(vm = vm, prefs = container.prefs, actions = actions, onSignInAgain = mainVm::reauthorize)
         }

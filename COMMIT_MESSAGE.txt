@@ -1,0 +1,7 @@
+feat: add organization spaces with a switcher and organization home
+
+- Add a Space model saved per account with a top bar switcher and sheet
+- Scope Repos, Work, Search and create flows to the viewed organization
+- Add the Pulse home and a People tab built from the Manage screen
+- Make an organization row enter its space and extend its menu
+- Add tests for scoping, ordering and accent contrast

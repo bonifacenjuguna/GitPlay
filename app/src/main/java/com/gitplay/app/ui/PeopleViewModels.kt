@@ -143,9 +143,36 @@ class StarredViewModel(private val gitHub: GitHubRepository) : ViewModel() {
 }
 
 /** Organizations the signed-in user belongs to. */
-class OrgsViewModel(private val gitHub: GitHubRepository) : ViewModel() {
+class OrgsViewModel(private val gitHub: GitHubRepository, private val spaces: com.gitplay.app.data.SpaceStore) : ViewModel() {
     private val _orgs = MutableStateFlow<UiState<List<GhUser>>>(UiState.Loading)
     val orgs: StateFlow<UiState<List<GhUser>>> = _orgs.asStateFlow()
+
+    private val _roles = MutableStateFlow<Map<String, String?>>(emptyMap())
+    /** Your role in each organization (lowercase login to GitHub's word: "admin" or "member"), where GitHub says it. */
+    val roles: StateFlow<Map<String, String?>> = _roles.asStateFlow()
+
+    /** Leaves [login]. [onDone] gets null on success or GitHub's own message (for example "last owner") on refusal. */
+    fun leave(login: String, me: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            safeCall { gitHub.leaveOrg(login, me) }.fold(
+                onSuccess = {
+                    spaces.onLeft(login) // falls back to Personal if you were viewing it, and says so
+                    (_orgs.value as? UiState.Success)?.let { cur ->
+                        _orgs.value = UiState.Success(cur.data.filterNot { it.login.equals(login, ignoreCase = true) })
+                    }
+                    onDone(null)
+                },
+                onFailure = { onDone(it.toUserMessage()) },
+            )
+        }
+    }
+
+    /** Publishes a fresh list to the list on screen and to the Space switcher. */
+    private fun publish(list: List<Pair<GhUser, String?>>) {
+        _roles.value = list.associate { (u, role) -> u.login.lowercase() to role }
+        spaces.onOrgsLoaded(list.map { (u, role) -> com.gitplay.app.data.SpaceOrg(u.login, u.avatarUrl, role) })
+        _orgs.value = UiState.Success(list.map { it.first })
+    }
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
@@ -155,9 +182,9 @@ class OrgsViewModel(private val gitHub: GitHubRepository) : ViewModel() {
     fun load() {
         viewModelScope.launch {
             _orgs.value = UiState.Loading
-            _orgs.value = safeCall { gitHub.orgs() }.fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { UiState.Error(it.toUserMessage()) },
+            safeCall { gitHub.orgsWithRoles() }.fold(
+                onSuccess = { publish(it) },
+                onFailure = { spaces.onOrgsFailed(); _orgs.value = UiState.Error(it.toUserMessage()) },
             )
         }
     }
@@ -166,7 +193,7 @@ class OrgsViewModel(private val gitHub: GitHubRepository) : ViewModel() {
     fun refresh() {
         viewModelScope.launch {
             _refreshing.value = true
-            safeCall { gitHub.orgs() }.onSuccess { _orgs.value = UiState.Success(it) }
+            safeCall { gitHub.orgsWithRoles() }.onSuccess { publish(it) }
             _refreshing.value = false
         }
     }

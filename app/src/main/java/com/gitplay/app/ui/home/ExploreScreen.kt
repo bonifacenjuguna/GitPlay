@@ -96,13 +96,24 @@ fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: (() -> Unit)?)
             modifier = Modifier.focusRequester(focusRequester),
             onSearch = vm::submit,
         )
+        state.scope?.let { login ->
+            // The search is limited to the organization you are in; the ✕ widens it to all of GitHub.
+            androidx.compose.material3.AssistChip(
+                onClick = vm::clearScope,
+                label = { Text("In $login") },
+                trailingIcon = { Icon(Icons.Default.Close, "Search all of GitHub instead", Modifier.size(16.dp)) },
+                modifier = Modifier.padding(horizontal = ScreenPadding),
+            )
+        }
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 40.dp) {
+        // People can't be searched inside one organization, so that segment is hidden while scoped.
+        val kinds = if (state.scope != null) ExploreKind.entries.filter { it != ExploreKind.USERS } else ExploreKind.entries.toList()
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 4.dp)) {
-            ExploreKind.entries.forEachIndexed { index, kind ->
+            kinds.forEachIndexed { index, kind ->
                 SegmentedButton(
                     selected = state.kind == kind,
                     onClick = { vm.setKind(kind) },
-                    shape = SegmentedButtonDefaults.itemShape(index, ExploreKind.entries.size),
+                    shape = SegmentedButtonDefaults.itemShape(index, kinds.size),
                     label = { Text(kind.label) },
                 )
             }
@@ -139,7 +150,7 @@ fun ExploreScreen(vm: ExploreViewModel, actions: Actions, onMenu: (() -> Unit)?)
                         contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = navBarClearance()),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        header(vm, state.query, state.period, state.sort, repos.total, history)
+                        header(vm, state.query, state.period, state.sort, repos.total, history, state.scope != null)
                         items(repos.items, key = { it.id }) { repo ->
                             RepoCard(repo, onClick = { actions.repo(repo.owner.login, repo.name) }, showOwner = true)
                         }
@@ -184,8 +195,11 @@ private fun LazyListScope.header(
     sort: ExploreSort,
     total: Int?,
     history: List<String>,
+    scoped: Boolean,
 ) {
-    if (query.isBlank() && history.isNotEmpty()) {
+    // Inside an organization there is no Trending: an empty search lists that organization's repositories.
+    val trending = query.isBlank() && !scoped
+    if (trending && history.isNotEmpty()) {
         item(key = "history") {
             Column(Modifier.padding(bottom = 8.dp)) {
                 Row(
@@ -222,16 +236,16 @@ private fun LazyListScope.header(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                if (query.isBlank()) "Trending" else "${total ?: 0} results",
+                if (trending) "Trending" else "${total ?: 0} results",
                 style = MaterialTheme.typography.titleMedium,
             )
             Box {
                 TextButton(onClick = { open = true }) {
-                    Text(if (query.isBlank()) period.label else sort.label)
+                    Text(if (trending) period.label else sort.label)
                     Icon(Icons.Default.ArrowDropDown, null)
                 }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    if (query.isBlank()) {
+                    if (trending) {
                         TrendingPeriod.entries.forEach { p ->
                             DropdownMenuItem(text = { Text(p.label) }, onClick = { vm.setPeriod(p); open = false })
                         }

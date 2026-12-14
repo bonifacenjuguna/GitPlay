@@ -256,7 +256,7 @@ fun ProjectsScreen(vm: ProjectsViewModel, prefs: UserPrefs, actions: Actions, on
                     "Projects", onBack = actions.back,
                     subtitle = counts?.takeIf { it.open + it.closed > 0 }?.let {
                         if (it.closed == 0) "${it.open} open" else "${it.open} open · ${it.closed} closed"
-                    } ?: "Boards for planning work",
+                    } ?: (vm.owner?.let { "In $it" } ?: "Boards for planning work"),
                     actions = {
                         if (visible.isNotEmpty() || everything.isNotEmpty()) {
                             IconButton(onClick = { sortMenu = true }) { Icon(painterResource(Ic.Sort), "Sort") }

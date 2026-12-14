@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v2.0.0-alpha.5 — 2026-12-14
+- Organization spaces: tap an organization to work inside it. Home, Repositories, Work, Search and a new People tab all show that organization, with its own colour. A pill at the top switches between You and your organizations in one tap, and holding it swaps back to where you just were
+- Organization Pulse: a one-screen home for each organization with your reviews, issues and pull requests there, its open totals, and any repository whose latest build failed on the default branch
+- Organization menu: each organization's three dots now offer Manage people and teams, Open profile, Open on GitHub, Copy link, Share, Pin and Leave organization, and tapping the row enters its space
+- Scoped actions: new repository starts in the organization you are viewing, Projects opens filtered to it, and issue, pull request and branch pickers list only its repositories
+- Your own space is unchanged
+
 ## v2.0.0-alpha.4 — 2026-12-14
 - Approve that can't be skipped: GitPlay now checks that GitHub's earlier consent was really cleared before opening GitHub. If it wasn't (an older server, a different GitHub app, or no connection), it opens GitHub's own page for GitPlay with a note to press Revoke and sign in again, instead of silently coming straight back with nothing granted
 

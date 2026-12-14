@@ -215,20 +215,83 @@ class GitHubRepository(private val api: GitHubApi) {
      * also asks for your memberships and lists the organizations where GitPlay is installed, and merges them.
      * Fails only when every way of asking failed.
      */
-    suspend fun orgs(): List<GhUser> {
+    suspend fun orgs(): List<GhUser> = orgsWithRoles().map { (user, _) -> user }
+
+    /** Same list as [orgs], with your role in each ("admin" or "member") where GitHub says it. Spaces use this. */
+    suspend fun orgsWithRoles(): List<Pair<GhUser, String?>> {
         val found = LinkedHashMap<String, GhUser>()
+        val roles = HashMap<String, String>()
         fun add(u: GhUser) { found.putIfAbsent(u.login.lowercase(), u) }
         val primary = runCatching { api.getOrgs() }
         primary.getOrNull()?.forEach(::add)
         val memberships = runCatching { api.getOrgMemberships() }
-        memberships.getOrNull()?.filter { it.state == "active" }?.forEach { add(it.organization) }
+        memberships.getOrNull()?.filter { it.state == "active" }?.forEach {
+            add(it.organization)
+            roles[it.organization.login.lowercase()] = it.role
+        }
         val installs = runCatching { api.getInstallations().installations }
         installs.getOrNull()?.mapNotNull { it.account }?.filter { it.type.equals("Organization", ignoreCase = true) }
             ?.forEach { add(GhUser(login = it.login, avatarUrl = it.avatarUrl, type = "Organization")) }
         if (found.isEmpty() && primary.isFailure && memberships.isFailure && installs.isFailure) {
             throw primary.exceptionOrNull() ?: IllegalStateException("Couldn’t load organizations.")
         }
-        return found.values.toList()
+        return found.values.map { it to roles[it.login.lowercase()] }
+    }
+
+    /**
+     * Every repository of [org] you can see, newest push first, in pages of 100. Stops after ten pages (1,000 repositories).
+     * Throws when GitHub refuses (no permission, or the app is not installed there): the caller keeps what it has.
+     */
+    suspend fun orgRepos(org: String): List<GhRepo> {
+        require(validOrgLogin(org)) { "Not an organization login: $org" }
+        val out = mutableListOf<GhRepo>()
+        var page = 1
+        while (page <= 10) {
+            val batch = api.getOrgRepos(org, perPage = 100, page = page)
+            out += batch
+            if (batch.size < 100) break
+            page++
+        }
+        return out
+    }
+
+    /** How many people are in [org], or null when GitHub won't say. */
+    suspend fun orgMemberCount(org: String): Int? {
+        if (!validOrgLogin(org)) return null
+        val r = runCatching { api.getOrgMemberPage(org) }.getOrNull() ?: return null
+        if (!r.isSuccessful) return null
+        lastPageFromLink(r.headers()["Link"])?.let { return it }
+        return r.body()?.size
+    }
+
+    /** Leaves [org]. GitHub refuses when you are its last owner and says so; that message is passed on. */
+    suspend fun leaveOrg(org: String, me: String) = removeOrgMember(org, me)
+
+    /**
+     * The latest failed run of each of [repos], asked in parallel. A repository that refuses (no Actions permission,
+     * Actions turned off) is skipped without a word and only counted.
+     */
+    suspend fun failedRunsFor(repos: List<GhRepo>): FailedRunsScan = kotlinx.coroutines.coroutineScope {
+        val answers = repos.map { repo ->
+            async {
+                try {
+                    val run = api.getFailedRuns(repo.owner.login, repo.name).runs.firstOrNull()
+                    Triple(run?.let { FailedRun(repo, it) }, false, false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: HttpException) {
+                    if (e.code() == 403 || e.code() == 404) Triple(null, true, false) else Triple(null, false, true)
+                } catch (e: Exception) {
+                    Triple(null, false, true)
+                }
+            }
+        }.awaitAll()
+        FailedRunsScan(
+            runs = answers.mapNotNull { it.first },
+            asked = answers.size,
+            refused = answers.count { it.second },
+            failed = answers.count { it.third },
+        )
     }
 
     suspend fun installations(): List<GhInstallation> = api.getInstallations().installations

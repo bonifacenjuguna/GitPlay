@@ -45,7 +45,8 @@ Deploying `web/` on Vercel: **Project Settings → General → Root Directory �
 
 ## What's in 1.0
 
-- **Navigation** — hamburger drawer (profile, Starred, Organizations, Settings, repository access) plus a bottom bar: Home · Repos · Work · Explore. Every feature lives in exactly one place.
+- **Navigation** — hamburger drawer (profile, Starred, Organizations, Settings, repository access) plus a bottom bar: Home · Repos · Work · Explore (and People inside an organization). Every feature lives in exactly one place.
+- **Spaces** — your account is the Personal space; each organization is another. A pill in the top bar switches between them: Home becomes the organization's Pulse, and Repos, Work, Search, Projects and the create flows show only that organization. See [SPACES.md](SPACES.md) for details.
 - **Home** — greeting, "needs your attention" counters (assigned issues, your PRs, review requests), recently viewed, language/stat overview.
 - **Repos** — search, type filter, language filter, sorting.
 - **Work** — your issues and pull requests across GitHub (assigned / created / mentioned / review requested, open or closed).

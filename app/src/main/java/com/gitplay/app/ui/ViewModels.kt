@@ -14,6 +14,14 @@ import com.gitplay.app.data.model.GhRateLimit
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.safeCall
+import com.gitplay.app.data.Space
+import com.gitplay.app.data.SpaceOrg
+import com.gitplay.app.data.SpaceStore
+import com.gitplay.app.data.filterRepos
+import com.gitplay.app.data.mergeRepos
+import com.gitplay.app.data.scopeIssueQuery
+import com.gitplay.app.data.scopeRepoSearch
+import com.gitplay.app.data.throttleElapsed
 import com.gitplay.app.data.AccessDiagnosis
 import com.gitplay.app.data.AccessSnapshot
 import com.gitplay.app.data.toUserMessage
@@ -25,6 +33,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import com.gitplay.app.ui.components.approveInBrowser
@@ -88,6 +98,24 @@ data class ReposState(
 
 /** Numbers shown on the Home "Needs your attention" tiles. Null while loading or unavailable. */
 data class WorkCounts(val assigned: Int? = null, val pulls: Int? = null, val reviews: Int? = null)
+
+/** What was fetched for one organization beyond what the personal list already holds (Spaces). */
+data class OrgReposState(
+    val repos: List<GhRepo> = emptyList(),
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+    /** GitHub has more than the first 1,000 repositories. */
+    val truncated: Boolean = false,
+)
+
+/** The repositories the Repos tab shows for the current Space. Personal is exactly [ReposState]. */
+data class ScopedRepos(
+    val repos: List<GhRepo>,
+    val loading: Boolean,
+    val refreshing: Boolean,
+    val error: String?,
+    val truncated: Boolean = false,
+)
 
 /**
  * What the GitHub App can actually reach. A GitHub App token only sees repositories where the app is installed,
@@ -190,7 +218,39 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _library = MutableStateFlow(LibraryFilters())
     val library: StateFlow<LibraryFilters> = _library.asStateFlow()
     private val _counts = MutableStateFlow(WorkCounts())
+    /** Personal counts. Widgets and shortcuts always use these, whatever Space is on screen. */
     val counts: StateFlow<WorkCounts> = _counts.asStateFlow()
+
+    /** Which Space (Personal or an organization) is shown. Changing it never resets anything here. */
+    val spaces: SpaceStore = container.spaces
+    private val _orgCounts = MutableStateFlow(WorkCounts())
+    private val _orgRepos = MutableStateFlow<Map<String, OrgReposState>>(emptyMap())
+
+    /** What the Home tiles and the drawer badges show: yours in Personal, the organization's in an organization Space. */
+    val spaceCounts: StateFlow<WorkCounts> = combine(_counts, _orgCounts, spaces.current) { personal, org, space ->
+        if (space is Space.Org) org else personal
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, WorkCounts())
+
+    /**
+     * The repositories of the current Space. In an organization it paints at once from the list already in memory,
+     * then completes from `orgs/{org}/repos` (merged by id).
+     */
+    val spaceRepos: StateFlow<ScopedRepos> = combine(_repos, _orgRepos, spaces.current) { all, byOrg, space ->
+        when (space) {
+            Space.Personal -> ScopedRepos(all.repos, all.loading, all.refreshing, all.error)
+            is Space.Org -> {
+                val extra = byOrg[space.login.lowercase()]
+                val list = mergeRepos(filterRepos(all.repos, space), extra?.repos.orEmpty())
+                ScopedRepos(
+                    repos = list,
+                    loading = (all.loading || extra?.loading == true) && list.isEmpty(),
+                    refreshing = all.refreshing,
+                    error = all.error.takeIf { list.isEmpty() && extra?.failed != false },
+                    truncated = extra?.truncated == true,
+                )
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ScopedRepos(emptyList(), true, false, null))
     private val _access = MutableStateFlow(AccessStatus())
 
     /** What the app can reach, plus the OAuth permissions this sign-in is still missing (checked against what GitHub reports). */
@@ -227,7 +287,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val accounts: StateFlow<List<Account>> = container.tokenStore.accounts
     val activeLogin: StateFlow<String?> = container.tokenStore.activeLogin
 
+    private var orgReposJob: Job? = null
+    private var orgReposAt = 0L
+    private var orgCountsJob: Job? = null
+    private var orgCountsAt = 0L
+
     init {
+        // Another account loads that account's saved Space and drops the previous account's organization list.
+        viewModelScope.launch { container.tokenStore.activeLogin.collect { spaces.onAccountChanged(it) } }
+        // A Space change keeps the token, the cache and every list. It only starts what the new Space needs.
+        viewModelScope.launch {
+            spaces.current.collectLatest { space ->
+                _orgCounts.value = WorkCounts()
+                orgCountsAt = 0L
+                orgCountsJob?.cancel()
+                if (space is Space.Org) {
+                    loadOrgRepos(space.login)
+                    refreshOrgCounts(space, force = true)
+                } else {
+                    orgReposJob?.cancel()
+                    refreshQuietly() // brings the personal numbers up to date; they were kept meanwhile
+                }
+            }
+        }
         viewModelScope.launch {
             var last: String? = null
             container.tokenStore.tokenFlow.collect { token ->
@@ -250,6 +332,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         _repos.value = ReposState()
         _library.value = LibraryFilters()
         _counts.value = WorkCounts()
+        _orgCounts.value = WorkCounts()
+        _orgRepos.value = emptyMap()
+        badgeCache.clear()
+        orgReposJob?.cancel()
+        orgCountsJob?.cancel()
+        orgReposAt = 0L
+        orgCountsAt = 0L
         _access.value = AccessStatus()
         AccessSnapshot.installs = null
         viewModelScope.launch(Dispatchers.IO) { container.clearCache() }
@@ -266,7 +355,69 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun refresh() = load(refresh = true)
+    fun refresh() {
+        load(refresh = true)
+        (spaces.current.value as? Space.Org)?.let { loadOrgRepos(it.login); refreshOrgCounts(it, force = true) }
+    }
+
+    private val badgeCache = HashMap<String, Pair<Long, Int?>>()
+
+    /**
+     * The ⚠ number beside an organization in the switcher: reviews waiting plus issues assigned there. Two searches,
+     * remembered for two minutes, asked one organization at a time by the sheet.
+     */
+    suspend fun loadBadge(login: String): Int? {
+        val id = login.lowercase()
+        val now = System.currentTimeMillis()
+        badgeCache[id]?.let { (at, value) -> if (now - at < BADGE_TTL_MS) return value }
+        val space = Space.org(id) as? Space.Org ?: return null
+        val reviews = safeCall { gitHub.searchIssues(scopeIssueQuery("is:pr is:open review-requested:@me archived:false", space), 1, 1).second }.getOrNull()
+        val assigned = safeCall { gitHub.searchIssues(scopeIssueQuery("is:issue is:open assignee:@me archived:false", space), 1, 1).second }.getOrNull()
+        val value = com.gitplay.app.data.switcherBadge(reviews, assigned)
+        badgeCache[id] = now to value
+        return value
+    }
+
+    /** Completes an organization's repository list from GitHub. A refusal keeps what the personal list already shows. */
+    fun loadOrgRepos(login: String) {
+        val id = login.lowercase()
+        orgReposJob?.cancel()
+        orgReposAt = System.currentTimeMillis()
+        orgReposJob = viewModelScope.launch {
+            _orgRepos.update { it + (id to (it[id]?.copy(loading = true, failed = false) ?: OrgReposState(loading = true))) }
+            safeCall { gitHub.orgRepos(id) }.fold(
+                onSuccess = { list ->
+                    _orgRepos.update { it + (id to OrgReposState(repos = list, truncated = list.size >= ORG_REPOS_CAP)) }
+                },
+                onFailure = {
+                    _orgRepos.update { it + (id to (it[id]?.copy(loading = false, failed = true) ?: OrgReposState(failed = true))) }
+                },
+            )
+        }
+    }
+
+    /**
+     * The three Home counters of an organization: the same three searches as Personal, with `org:` added.
+     * At most once every 15 seconds on their own, whatever the auto refresh setting says (search allows ~30 a minute).
+     */
+    private fun refreshOrgCounts(space: Space.Org, force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && (!throttleElapsed(orgCountsAt, now, ORG_COUNTS_EVERY_MS) || orgCountsJob?.isActive == true)) return
+        orgCountsJob?.cancel()
+        orgCountsAt = now
+        orgCountsJob = viewModelScope.launch {
+            val assigned = async { safeCall { gitHub.searchIssues(scopeIssueQuery("is:issue is:open assignee:@me archived:false", space), 1, 1).second } }
+            val pulls = async { safeCall { gitHub.searchIssues(scopeIssueQuery("is:pr is:open author:@me archived:false", space), 1, 1).second } }
+            val reviews = async { safeCall { gitHub.searchIssues(scopeIssueQuery("is:pr is:open review-requested:@me archived:false", space), 1, 1).second } }
+            val a = assigned.await().getOrNull()
+            val p = pulls.await().getOrNull()
+            val r = reviews.await().getOrNull()
+            // The person may have moved to another Space while this was in flight: those numbers belong to the old one.
+            if (spaces.current.value != space) return@launch
+            val before = _orgCounts.value
+            _orgCounts.value = WorkCounts(assigned = a ?: before.assigned, pulls = p ?: before.pulls, reviews = r ?: before.reviews)
+        }
+    }
 
     // ----- Quick create (drawer → Create) -----
     // The drawer can start an issue or a branch in any repository without opening it first.
@@ -293,25 +444,35 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun refreshQuietly(reposNow: Boolean = false) {
         if (job?.isActive == true || quietJob?.isActive == true) return
         if (_user.value !is UiState.Success) return
+        val space = spaces.current.value
+        // In an organization the counters are the organization's (and never reach the widgets); Personal is unchanged.
+        if (space is Space.Org) {
+            refreshOrgCounts(space, force = false)
+            if (reposNow && throttleElapsed(orgReposAt, System.currentTimeMillis(), ORG_REPOS_EVERY_MS)) loadOrgRepos(space.login)
+        }
         quietJob = viewModelScope.launch {
-            val assigned = async { safeCall { gitHub.searchIssues("is:issue is:open assignee:@me archived:false", 1, 1).second } }
-            val pulls = async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
-            val reviews = async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
+            val assigned = if (space is Space.Org) null else async { safeCall { gitHub.searchIssues("is:issue is:open assignee:@me archived:false", 1, 1).second } }
+            val pulls = if (space is Space.Org) null else async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
+            val reviews = if (space is Space.Org) null else async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
             val now = System.currentTimeMillis()
             val reposCall = if (reposNow || now - reposCheckedAt >= QUIET_REPOS_EVERY_MS) async { safeCall { gitHub.allRepos() } } else null
 
-            val before = _counts.value
-            val a = assigned.await().getOrNull()
-            val p = pulls.await().getOrNull()
-            val r = reviews.await().getOrNull()
-            _counts.value = WorkCounts(assigned = a ?: before.assigned, pulls = p ?: before.pulls, reviews = r ?: before.reviews)
-            publishCounts()
+            var heard = false
+            if (assigned != null && pulls != null && reviews != null) {
+                val before = _counts.value
+                val a = assigned.await().getOrNull()
+                val p = pulls.await().getOrNull()
+                val r = reviews.await().getOrNull()
+                _counts.value = WorkCounts(assigned = a ?: before.assigned, pulls = p ?: before.pulls, reviews = r ?: before.reviews)
+                publishCounts()
+                heard = a != null || p != null || r != null
+            }
 
             reposCall?.await()?.getOrNull()?.let { list ->
                 reposCheckedAt = now
                 _repos.update { if (it.repos == list) it else it.copy(repos = list, loading = false, error = null) }
             }
-            if (a != null || p != null || r != null) _lastUpdated.value = System.currentTimeMillis()
+            if (heard) _lastUpdated.value = System.currentTimeMillis()
         }
     }
 
@@ -334,7 +495,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             val pullsCall = async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
             val reviewCall = async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
             val installsCall = async { safeCall { gitHub.installations() } }
-            val orgsCall = async { safeCall { gitHub.orgs() } }
+            val orgsCall = async { safeCall { gitHub.orgsWithRoles() } }
 
             userCall.await().fold(
                 onSuccess = {
@@ -345,6 +506,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 },
                 onFailure = { if (_user.value !is UiState.Success) _user.value = UiState.Error(it.toUserMessage()) },
             )
+            // The switcher's list. A failure keeps the saved copy; a list without the saved organization ends that Space.
+            val orgsResult = orgsCall.await()
+            orgsResult.fold(
+                onSuccess = { list -> spaces.onOrgsLoaded(list.map { (u, role) -> SpaceOrg(u.login, u.avatarUrl, role) }) },
+                onFailure = { spaces.onOrgsFailed() },
+            )
             reposCall.await().fold(
                 onSuccess = { list -> _repos.value = ReposState(repos = list, loading = false) },
                 onFailure = { e -> _repos.update { it.copy(loading = false, refreshing = false, error = e.toUserMessage()) } },
@@ -352,7 +519,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             installsCall.await().getOrNull()?.let { installs ->
                 AccessSnapshot.installs = installs // lets errors elsewhere say "repo not shared" vs "permission missing"
                 val me = (_user.value as? UiState.Success)?.data?.login
-                val status = accessOf(installs, orgsCall.await().getOrNull().orEmpty(), me)
+                val status = accessOf(installs, orgsResult.getOrNull().orEmpty().map { it.first }, me)
                 _access.value = status
                 if (status.none && !prefs.installPrompted) {
                     prefs.installPrompted = true
@@ -378,8 +545,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Signs the active account out. If another account is remembered it takes over, otherwise the sign-in screen shows. */
     fun signOut() {
+        val leaving = container.tokenStore.activeLogin.value
         prefs.clearPersonal()
         container.tokenStore.signOutActive()
+        spaces.clearAccount(leaving) // the Space choices of that account go with it
         prefs.bindAccount(container.tokenStore.activeLogin.value)
         com.gitplay.app.notify.RunWatcher.sync(container.appContext) // cancels polling and clears the tray
     }
@@ -415,11 +584,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Forgets one remembered account. */
     fun removeAccount(login: String) {
-        if (login.equals(activeLogin.value, ignoreCase = true)) signOut() else container.tokenStore.remove(login)
+        if (login.equals(activeLogin.value, ignoreCase = true)) signOut()
+        else {
+            container.tokenStore.remove(login)
+            spaces.clearAccount(login)
+        }
     }
 }
 
 private const val QUIET_REPOS_EVERY_MS = 60_000L
+private const val ORG_COUNTS_EVERY_MS = 15_000L
+private const val ORG_REPOS_EVERY_MS = 60_000L
+private const val ORG_REPOS_CAP = 1_000
+private const val BADGE_TTL_MS = 120_000L
 
 // ---------- Explore (search GitHub) ----------
 
@@ -439,21 +616,28 @@ data class ExploreState(
     val language: String? = null,
     val sort: ExploreSort = ExploreSort.BEST,
     val period: TrendingPeriod = TrendingPeriod.WEEK,
+    /** The organization the search is limited to (lowercase login), or null for all of GitHub. */
+    val scope: String? = null,
 )
 
-class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPrefs) : ViewModel() {
-    private val _state = MutableStateFlow(ExploreState())
+/** The organization of a Space, or null for Personal. */
+private fun Space.scopeLogin(): String? = (this as? Space.Org)?.login
+
+class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPrefs, private val spaces: SpaceStore) : ViewModel() {
+    private val _state = MutableStateFlow(ExploreState(scope = spaces.current.value.scopeLogin()))
     val state: StateFlow<ExploreState> = _state.asStateFlow()
     private var job: Job? = null
     private var mix = 0
 
     val repos = Pager<GhRepo>(viewModelScope) { page ->
         val s = _state.value
-        val trending = s.query.isBlank()
+        // Inside an organization there is no Trending: an empty search lists its repositories.
+        val space: Space = s.scope?.let { Space.org(it) } ?: Space.Personal
+        val trending = s.query.isBlank() && s.scope == null
         // Every other quiet refresh looks at what was pushed lately instead of the star count, so Trending keeps moving.
         val fresh = trending && mix % 2 == 1
         val base = if (trending) "created:>${LocalDate.now().minusDays(s.period.days)}" + (if (fresh) " stars:>20" else "") else s.query.trim()
-        val q = if (s.language != null) "$base language:\"${s.language}\"" else base
+        val q = scopeRepoSearch(if (s.language != null) "$base language:\"${s.language}\"" else base, space)
         val (items, total) = gitHub.searchRepos(q, if (trending) (if (fresh) "updated" else "stars") else s.sort.api, page)
         items to total
     }
@@ -474,7 +658,26 @@ class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPref
     fun requestSearchFocus() { _focusSearch.value = true }
     fun consumeSearchFocus() { _focusSearch.value = false }
 
-    init { run(debounce = false) }
+    init {
+        run(debounce = false)
+        // Entering or leaving an organization narrows or widens the search. Filters start over, like the tab itself.
+        viewModelScope.launch {
+            var first = true
+            spaces.current.collect { space ->
+                if (first) { first = false; return@collect }
+                _state.update {
+                    it.copy(scope = space.scopeLogin(), kind = if (space is Space.Org) ExploreKind.REPOS else it.kind, query = "", language = null)
+                }
+                run(debounce = false)
+            }
+        }
+    }
+
+    /** The ✕ on the scope chip: search all of GitHub. */
+    fun clearScope() {
+        _state.update { it.copy(scope = null) }
+        run(debounce = false)
+    }
 
     fun setQuery(query: String) {
         _state.update { it.copy(query = query) }
@@ -494,6 +697,7 @@ class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPref
     }
 
     fun setKind(kind: ExploreKind) {
+        if (kind == ExploreKind.USERS && _state.value.scope != null) return // user search cannot be limited to an organization
         _state.update { it.copy(kind = kind) }
         run(debounce = false)
     }
@@ -518,7 +722,7 @@ class ExploreViewModel(private val gitHub: GitHubRepository, val prefs: UserPref
     /** Quiet refresh of Trending: no spinner, and the list is only swapped when something changed. */
     fun autoRefresh() {
         val s = _state.value
-        if (s.query.isNotBlank() || s.kind != ExploreKind.REPOS) return
+        if (s.query.isNotBlank() || s.kind != ExploreKind.REPOS || s.scope != null) return
         mix++
         repos.quietReload()
     }
@@ -550,18 +754,20 @@ data class WorkFilters(
     val kind: WorkKind = WorkKind.ISSUES,
     val role: WorkRole = WorkRole.ASSIGNED,
     val open: Boolean = true,
+    /** Personal: everywhere you are. An organization: only inside it (`org:` is added to the search). */
+    val scope: Space = Space.Personal,
 )
 
 class WorkViewModel(private val container: AppContainer) : ViewModel() {
     private val gitHub = container.gitHub
-    private val _filters = MutableStateFlow(WorkFilters())
+    private val _filters = MutableStateFlow(WorkFilters(scope = container.spaces.current.value))
     val filters: StateFlow<WorkFilters> = _filters.asStateFlow()
 
     val items = Pager<GhIssue>(viewModelScope) { page ->
         val f = _filters.value
         val type = if (f.kind == WorkKind.ISSUES) "is:issue" else "is:pr"
         val state = if (f.open) "is:open" else "is:closed"
-        val (list, total) = gitHub.searchIssues("$type $state ${f.role.qualifier} archived:false", page)
+        val (list, total) = gitHub.searchIssues(scopeIssueQuery("$type $state ${f.role.qualifier} archived:false", f.scope), page)
         list to total
     }
 
@@ -571,9 +777,18 @@ class WorkViewModel(private val container: AppContainer) : ViewModel() {
             container.tokenStore.tokenFlow.collect { token ->
                 if (token == null || (last != null && last != token)) {
                     items.reset()
-                    _filters.value = WorkFilters()
+                    _filters.value = WorkFilters(scope = container.spaces.current.value)
                 }
                 last = token
+            }
+        }
+        // A Space change shows that Space's own list: filters start over and the first page is asked again.
+        viewModelScope.launch {
+            container.spaces.current.collect { space ->
+                if (space != _filters.value.scope) {
+                    _filters.value = WorkFilters(scope = space)
+                    items.refresh()
+                }
             }
         }
     }
@@ -609,7 +824,7 @@ class WorkViewModel(private val container: AppContainer) : ViewModel() {
     /** Jump to a preset, used by the Home tiles. */
     fun show(kind: WorkKind, role: WorkRole) {
         _studio.value = false
-        _filters.value = WorkFilters(kind = kind, role = role, open = true)
+        _filters.value = WorkFilters(kind = kind, role = role, open = true, scope = _filters.value.scope)
         items.refresh()
     }
 }

@@ -59,7 +59,10 @@ private val ChipButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp
 /** All repositories the GitHub App can see, with search, type filter, language filter and sorting. */
 @Composable
 fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onManageAccess: () -> Unit) {
-    val state by vm.repos.collectAsStateWithLifecycle()
+    // The repositories of the current Space: all of yours in Personal, one organization's in an organization.
+    val state by vm.spaceRepos.collectAsStateWithLifecycle()
+    val space by vm.spaces.current.collectAsStateWithLifecycle()
+    val orgName = (space as? com.gitplay.app.data.Space.Org)?.let { vm.spaces.displayLogin(it.login) }
     val access by vm.access.collectAsStateWithLifecycle()
     val filters by vm.library.collectAsStateWithLifecycle()
     val pinned by vm.prefs.pinned.collectAsStateWithLifecycle()
@@ -102,7 +105,9 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
         ) {
             val total = state.repos.size
             Text(
-                if (visible.size == total) "$total ${if (total == 1) "repo" else "repos"}" else "${visible.size} of $total",
+                (if (orgName != null) "$orgName · " else "") +
+                    (if (visible.size == total) "$total ${if (total == 1) "repo" else "repos"}" else "${visible.size} of $total") +
+                    (if (state.truncated) " · first 1,000" else ""),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -154,6 +159,13 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
                 state.loading -> SkeletonList()
                 state.error != null && state.repos.isEmpty() ->
                     ErrorState(state.error.orEmpty(), vm::refresh, Modifier.align(Alignment.Center))
+                state.repos.isEmpty() && orgName != null ->
+                    Text(
+                        "No repositories you can see in $orgName yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    )
                 state.repos.isEmpty() -> EmptyRepositories(Modifier.align(Alignment.Center), onManageAccess, access)
                 visible.isEmpty() -> MessageState(
                     icon = painterResource(Ic.Filter),

@@ -87,6 +87,35 @@ interface GitHubApi {
     @GET("user/memberships/orgs")
     suspend fun getOrgMemberships(@Query("per_page") perPage: Int = 100): List<GhOrgMembership>
 
+    /** Every repository of an organization that this sign-in can see (Spaces: the Repos tab of an organization). */
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/repos")
+    suspend fun getOrgRepos(
+        @Path("org") org: String,
+        @Query("type") type: String = "all",
+        @Query("sort") sort: String = "pushed",
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): List<GhRepo>
+
+    /** One member per page, so the `Link` header's last page is the member count (Spaces: the Pulse header). */
+    @Headers("Cache-Control: no-cache")
+    @GET("orgs/{org}/members")
+    suspend fun getOrgMemberPage(
+        @Path("org") org: String,
+        @Query("per_page") perPage: Int = 1,
+    ): retrofit2.Response<List<GhUser>>
+
+    /** The latest failed workflow run of a repository, always revalidated (Spaces: Pulse "Needs attention"). */
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/actions/runs")
+    suspend fun getFailedRuns(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("status") status: String = "failure",
+        @Query("per_page") perPage: Int = 1,
+    ): GhRuns
+
     @GET("rate_limit")
     suspend fun getRateLimit(): GhRateLimit
 

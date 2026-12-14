@@ -66,6 +66,15 @@ class AppContainer(context: Context) {
     val tokenStore = TokenStore(context)
     val prefs = UserPrefs(context).also { it.bindAccount(tokenStore.activeLogin.value) }
 
+    /** Which Space (Personal or an organization) each account was last viewing. Never touches the token. */
+    val spaces = com.gitplay.app.data.SpaceStore(
+        object : com.gitplay.app.data.SpaceStorage {
+            override fun get(key: String): String? = prefs.spaceGet(key)
+            override fun put(key: String, value: String?) = prefs.spacePut(key, value)
+        },
+        tokenStore.activeLogin.value,
+    )
+
     /** The biometric / screen-lock gate in front of the whole app (Settings > Security). */
     val lock = com.gitplay.app.ui.lock.AppLock(prefs)
 

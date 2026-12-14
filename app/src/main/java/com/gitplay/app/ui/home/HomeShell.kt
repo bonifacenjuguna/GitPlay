@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.gitplay.app.ui.home
 
@@ -122,15 +122,44 @@ import com.gitplay.app.ui.components.NavBarItem
 import com.gitplay.app.ui.components.Ic
 import com.gitplay.app.ui.components.installUrl
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.gitplay.app.data.Space
+import com.gitplay.app.data.SpaceOrg
+import com.gitplay.app.data.SpaceRequest
+import com.gitplay.app.data.SpaceTarget
+import com.gitplay.app.ui.OrgManageViewModel
+import com.gitplay.app.ui.space.LocalSpacePill
+import com.gitplay.app.ui.space.PulseScreen
+import com.gitplay.app.ui.space.PulseViewModel
+import com.gitplay.app.ui.space.RingAvatar
+import com.gitplay.app.ui.space.SpacePill
+import com.gitplay.app.ui.space.SpaceSheet
+import com.gitplay.app.ui.space.accentColorFor
+import com.gitplay.app.ui.space.spaceWash
+import com.gitplay.app.ui.user.OrgManageContent
 
 private enum class Tab(val label: String, val icon: @Composable () -> Painter) {
     HOME("Home", { rememberVectorPainter(Icons.Default.Home) }),
     REPOS("Repos", { painterResource(Ic.Book) }),
     WORK("Work", { painterResource(Ic.Work) }),
     EXPLORE("Explore", { painterResource(Ic.Explore) }),
+    /** Only inside an organization Space: members, teams, invitations. */
+    PEOPLE("People", { painterResource(Ic.People) }),
 }
 
-/** The signed-in shell: navigation drawer (hamburger) + bottom bar with the four main tabs. */
+/** The signed-in shell: navigation drawer (hamburger) + bottom bar with the main tabs (a fifth, People, inside an organization). */
 @Composable
 fun HomeShell(
     main: MainViewModel,
@@ -144,7 +173,19 @@ fun HomeShell(
     val startIndex = prefs.startTab.collectAsStateWithLifecycle().value.ordinal
     var tabIndex by rememberSaveable { mutableIntStateOf(prefs.startTab.value.ordinal) }
     val rail = useSideRail()
-    val navItems = remember { Tab.entries.map { NavBarItem(it.label, it.icon) } }
+    val spaces = main.spaces
+    val space by spaces.current.collectAsStateWithLifecycle()
+    val orgsState by spaces.orgs.collectAsStateWithLifecycle()
+    val recentOrgs by spaces.recents.collectAsStateWithLifecycle()
+    val pinnedOrgs by prefs.pinnedOrgs.collectAsStateWithLifecycle()
+    val orgInfo: SpaceOrg? = (space as? Space.Org)?.let { s ->
+        orgsState.orgs.firstOrNull { it.login.equals(s.login, ignoreCase = true) } ?: SpaceOrg(s.login)
+    }
+    // Inside an organization there is a fifth tab. A tab that does not exist in the new Space falls back to Home.
+    val tabs = remember(space) { if (space is Space.Org) Tab.entries.toList() else Tab.entries.filter { it != Tab.PEOPLE } }
+    val navItems = remember(tabs) { tabs.map { NavBarItem(it.label, it.icon) } }
+    val accent = accentColorFor(space)
+    var spaceSheet by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val openMenu: () -> Unit = { scope.launch { drawer.open() } }
@@ -164,8 +205,47 @@ fun HomeShell(
     var accountSheet by remember { mutableStateOf(false) }
     var createKind by remember { mutableStateOf<CreateKind?>(null) }
     var newFile by remember { mutableStateOf(false) }
-    val reposState by main.repos.collectAsStateWithLifecycle()
-    val counts by main.counts.collectAsStateWithLifecycle()
+    // The create flows pick from the repositories of the current Space only.
+    val reposState by main.spaceRepos.collectAsStateWithLifecycle()
+    val counts by main.spaceCounts.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current
+    val container = (appContext.applicationContext as com.gitplay.app.GitPlayApp).container
+    val haptics = LocalHapticFeedback.current
+    var peopleRequest by remember { mutableStateOf<String?>(null) }
+
+    // Notices ("You’re no longer in X"), a tick and a short fade when the Space changes, a closed drawer, and a tab that exists.
+    LaunchedEffect(Unit) {
+        spaces.notices.collect { android.widget.Toast.makeText(appContext, it, android.widget.Toast.LENGTH_LONG).show() }
+    }
+    val fade = remember { Animatable(1f) }
+    val firstSpace = remember { booleanArrayOf(true) }
+    LaunchedEffect(space) {
+        if (tabIndex >= tabs.size) tabIndex = Tab.HOME.ordinal
+        drawer.close()
+        if (firstSpace[0]) { firstSpace[0] = false; return@LaunchedEffect }
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val animationsOff = android.provider.Settings.Global.getFloat(appContext.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        if (!animationsOff) {
+            fade.snapTo(0.35f)
+            fade.animateTo(1f, tween(260))
+        }
+    }
+    val spaceRequest by spaces.request.collectAsStateWithLifecycle()
+    LaunchedEffect(spaceRequest) {
+        val req = spaceRequest ?: return@LaunchedEffect
+        spaces.consumeRequest()
+        when (req.target) {
+            SpaceTarget.HOME -> tabIndex = Tab.HOME.ordinal
+            SpaceTarget.PEOPLE -> { tabIndex = Tab.PEOPLE.ordinal; peopleRequest = req.section ?: "members" }
+        }
+        drawer.close()
+    }
+    val pulse: PulseViewModel? = (space as? Space.Org)?.let { s ->
+        viewModel<PulseViewModel>(
+            key = "pulse-${s.login}",
+            factory = viewModelFactory { initializer { PulseViewModel(container.gitHub, s.login) { main.spaceRepos.value.repos } } },
+        )
+    }
     // Work shortcuts switch tab, so unlike the other menu items they close the menu.
     val openWork: (WorkKind, WorkRole) -> Unit = { kind, role ->
         work.show(kind, role)
@@ -198,6 +278,8 @@ fun HomeShell(
     LaunchedEffect(command) {
         val target = command ?: return@LaunchedEffect
         commands.value = null
+        // Shortcut and widget labels and counts are personal, so they always land in Personal.
+        spaces.enter(Space.Personal)
         when (target) {
             com.gitplay.app.data.LaunchTarget.ASSIGNED -> { work.show(WorkKind.ISSUES, WorkRole.ASSIGNED); tabIndex = Tab.WORK.ordinal }
             com.gitplay.app.data.LaunchTarget.REVIEWS -> { work.show(WorkKind.PULLS, WorkRole.REVIEW); tabIndex = Tab.WORK.ordinal }
@@ -211,16 +293,17 @@ fun HomeShell(
     // Auto refresh: only what changes while you watch (counters, repositories, the open Work list).
     // Explore is public trending, so it is left alone. Seconds are set in Settings.
     val autoSeconds by prefs.autoRefreshSeconds.collectAsStateWithLifecycle()
-    AutoRefresh(autoSeconds, key = tabIndex) {
-        when (Tab.entries[tabIndex]) {
-            Tab.HOME -> main.refreshQuietly()
+    AutoRefresh(autoSeconds, key = tabIndex to space.key()) {
+        when (tabs.getOrElse(tabIndex) { Tab.HOME }) {
+            Tab.HOME -> { main.refreshQuietly(); pulse?.refresh() }
+            Tab.PEOPLE -> Unit
             Tab.REPOS -> main.refreshQuietly(reposNow = true)
             Tab.WORK -> { main.refreshQuietly(); work.refreshQuietly() }
             Tab.EXPLORE -> Unit
         }
     }
     // Explore quietly picks up new trending repositories now and then. Nothing on screen shows that it happened.
-    AutoRefresh(if (Tab.entries[tabIndex] == Tab.EXPLORE) 45 else 0, key = tabIndex) { explore.autoRefresh() }
+    AutoRefresh(if (tabs.getOrNull(tabIndex) == Tab.EXPLORE) 45 else 0, key = tabIndex) { explore.autoRefresh() }
     // Leave the drawer open when an item is chosen. The drawer's state survives navigation, so pressing back
     // from Starred / Organizations / Settings / a profile lands on the menu exactly as you left it.
     val fromMenu: (() -> Unit) -> Unit = { action -> action() }
@@ -244,6 +327,10 @@ fun HomeShell(
             ) {
                 Column(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        if (orgInfo != null) SpaceDrawerBanner(
+                            org = orgInfo, myLogin = me?.login ?: activeLogin.orEmpty(), accent = accent,
+                            onSwitch = { spaceSheet = true },
+                        ) else DrawerItem("Switch space", painterResource(Ic.Org)) { spaceSheet = true }
                         DrawerHeader(
                             user = me,
                             others = accounts.filterNot { it.login.equals(activeLogin ?: me?.login, ignoreCase = true) },
@@ -252,11 +339,11 @@ fun HomeShell(
                         )
 
                         DrawerLabel("Library")
-                        DrawerItem("Starred", painterResource(R.drawable.ic_menu_star)) { fromMenu(actions.starred) }
+                        if (space == Space.Personal) DrawerItem("Starred", painterResource(R.drawable.ic_menu_star)) { fromMenu(actions.starred) }
                         DrawerItem("Bookmarks", painterResource(Ic.BookmarkOutline), badge = bookmarks.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.bookmarks) }
                         DrawerItem("Recent", painterResource(Ic.History)) { fromMenu(actions.recent) }
                         DrawerItem("Studio", painterResource(Ic.Code)) { openStudio() }
-                        DrawerItem("Gists", painterResource(R.drawable.ic_menu_gist)) { fromMenu(actions.gists) }
+                        if (space == Space.Personal) DrawerItem("Gists", painterResource(R.drawable.ic_menu_gist)) { fromMenu(actions.gists) }
                         DrawerItem("Projects", painterResource(R.drawable.ic_menu_project)) { fromMenu(actions.projects) }
                         DrawerItem("Organizations", painterResource(com.gitplay.app.ui.components.Ic.Org)) { fromMenu(actions.orgs) }
 
@@ -287,7 +374,7 @@ fun HomeShell(
                             badge = newDownloads.takeIf { it > 0 }?.toString(),
                             highlight = true,
                         ) { fromMenu(actions.downloads) }
-                        DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
+                        if (space == Space.Personal) DrawerItem("Statistics", painterResource(Ic.Stats)) { fromMenu(actions.stats) }
 
                         DrawerLabel("App")
                         DrawerItem("Settings", painterResource(R.drawable.ic_menu_settings)) { fromMenu(actions.settings) }
@@ -311,8 +398,21 @@ fun HomeShell(
         ) { padding ->
             // The offline bar already covers the status bar, so the pages below must not add that space a second time.
             val offline = !com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle().value
+            val pill: @Composable () -> Unit = {
+                SpacePill(
+                    space = space,
+                    label = orgInfo?.login ?: "You",
+                    avatarUrl = orgInfo?.avatarUrl ?: me?.avatarUrl.orEmpty(),
+                    accent = accent,
+                    onClick = { spaceSheet = true },
+                    onLongClick = { spaces.swapBack() },
+                )
+            }
             Box(Modifier.fillMaxSize().padding(padding)
-                .then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).drawBehind { ambient(androidx.compose.ui.geometry.Offset.Zero) }) {
+                .then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
+                .spaceWash(space, accent)
+                .drawBehind { ambient(androidx.compose.ui.geometry.Offset.Zero) }) {
+                CompositionLocalProvider(LocalSpacePill provides pill) {
                 MaterialTheme(
                     colorScheme = MaterialTheme.colorScheme.copy(
                         background = androidx.compose.ui.graphics.Color.Transparent,
@@ -321,15 +421,32 @@ fun HomeShell(
                 ) {
                 TabHost(
                     selected = tabIndex,
-                    count = Tab.entries.size,
+                    count = tabs.size,
                     modifier = Modifier.fillMaxSize().padding(start = if (rail) 80.dp else 0.dp)
-                        .wrapContentWidth().widthIn(max = ReadableWidth).fillMaxSize().drawWithContent {
+                        .wrapContentWidth().widthIn(max = ReadableWidth).fillMaxSize()
+                        .graphicsLayer { alpha = fade.value; translationY = (1f - fade.value) * 8.dp.toPx() }
+                        .drawWithContent {
                         backdrop.record { this@drawWithContent.drawContent() }
                         drawLayer(backdrop)
                     },
                 ) { index ->
-                    tabState.SaveableStateProvider(index) { when (Tab.entries[index]) {
-                        Tab.HOME -> DashboardScreen(
+                    // The Space is part of the key: one Space's scroll position or filter never shows up in another.
+                    if (index < tabs.size) tabState.SaveableStateProvider("${space.key()}#$index") { when (tabs[index]) {
+                        Tab.HOME -> if (orgInfo != null && pulse != null) PulseScreen(
+                            vm = main,
+                            pulse = pulse,
+                            org = orgInfo,
+                            myLogin = me?.login ?: activeLogin.orEmpty(),
+                            actions = actions,
+                            onMenu = menuFor(Tab.HOME.ordinal),
+                            onOpenWork = { kind, role ->
+                                work.show(kind, role)
+                                tabIndex = Tab.WORK.ordinal
+                            },
+                            onNewRepo = { actions.newRepo() },
+                            onInvite = { tabIndex = Tab.PEOPLE.ordinal; peopleRequest = "invite" },
+                            onTeams = { tabIndex = Tab.PEOPLE.ordinal; peopleRequest = "teams" },
+                        ) else DashboardScreen(
                             vm = main,
                             actions = actions,
                             onMenu = menuFor(Tab.HOME.ordinal),
@@ -346,7 +463,21 @@ fun HomeShell(
                         Tab.REPOS -> ReposScreen(vm = main, actions = actions, onMenu = menuFor(Tab.REPOS.ordinal), onManageAccess = openAccess)
                         Tab.WORK -> WorkScreen(vm = work, actions = actions, onMenu = menuFor(Tab.WORK.ordinal))
                         Tab.EXPLORE -> ExploreScreen(vm = explore, actions = actions, onMenu = menuFor(Tab.EXPLORE.ordinal))
+                        Tab.PEOPLE -> (space as? Space.Org)?.let { s ->
+                            val peopleVm: OrgManageViewModel = viewModel(
+                                key = "people-${s.login}",
+                                factory = viewModelFactory { initializer { OrgManageViewModel(container.gitHub, s.login, me?.login ?: activeLogin) } },
+                            )
+                            OrgManageContent(
+                                vm = peopleVm,
+                                actions = actions,
+                                embedded = true,
+                                request = peopleRequest,
+                                onRequestHandled = { peopleRequest = null },
+                            )
+                        }
                     } }
+                }
                 }
                 }
                 // Overlaid, not a Scaffold bottom bar: lists scroll behind the floating pill.
@@ -354,6 +485,15 @@ fun HomeShell(
                     Modifier.align(Alignment.CenterStart),
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     windowInsets = WindowInsets(0),
+                    header = {
+                        // The pill's twin on wide screens: tap switches Space, long-press swaps back.
+                        Box(
+                            Modifier.padding(top = 12.dp).size(56.dp).clip(CircleShape)
+                                .combinedClickable(onClick = { spaceSheet = true }, onLongClick = { spaces.swapBack() })
+                                .semantics { contentDescription = "Space: ${orgInfo?.login ?: "Personal"}. Switch space." },
+                            contentAlignment = Alignment.Center,
+                        ) { RingAvatar(orgInfo?.avatarUrl ?: me?.avatarUrl.orEmpty(), 40.dp, accent) }
+                    },
                 ) {
                     Spacer(Modifier.weight(1f))
                     navItems.forEachIndexed { i, item ->
@@ -368,7 +508,7 @@ fun HomeShell(
                 } else FloatingNavBar(
                     items = navItems,
                     backdrop = backdrop,
-                    selectedIndex = tabIndex,
+                    selectedIndex = tabIndex.coerceAtMost(tabs.size - 1),
                     onSelect = { tabIndex = it },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
@@ -398,6 +538,28 @@ fun HomeShell(
         )
     }
 
+    if (spaceSheet) {
+        SpaceSheet(
+            current = space,
+            personalLogin = me?.login ?: activeLogin.orEmpty(),
+            personalAvatar = me?.avatarUrl.orEmpty(),
+            orgs = orgsState,
+            pinned = pinnedOrgs,
+            recents = recentOrgs,
+            loadBadge = main::loadBadge,
+            onPick = { picked ->
+                spaceSheet = false
+                spaces.enter(picked)
+            },
+            onRetry = main::refresh,
+            onManage = {
+                spaceSheet = false
+                actions.orgs()
+            },
+            onDismiss = { spaceSheet = false },
+        )
+    }
+
     if (accountSheet) {
         AccountSheet(
             accounts = accounts,
@@ -424,6 +586,27 @@ fun HomeShell(
                 main.signOut()
             },
         )
+    }
+}
+
+/** Top of the drawer inside an organization: whose Space this is, and how you are in it. */
+@Composable
+private fun SpaceDrawerBanner(org: SpaceOrg, myLogin: String, accent: Color, onSwitch: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RingAvatar(org.avatarUrl, 48.dp, accent)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(org.login, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Viewing as @$myLogin" + (org.roleLabel?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(onClick = onSwitch) { Text("Switch space") }
     }
 }
 
