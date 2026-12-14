@@ -93,7 +93,7 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
         },
     ) { padding ->
         when (val s = issueState) {
-            UiState.Loading -> LoadingState(Modifier.padding(padding))
+            UiState.Loading -> LoadingState(Modifier.padding(padding), label = "Opening…")
             is UiState.Error -> ErrorState(s.message, vm::reloadAll, Modifier.padding(padding))
             is UiState.Success -> {
                 val i = s.data

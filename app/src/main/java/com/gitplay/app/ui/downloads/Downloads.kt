@@ -481,6 +481,11 @@ object Downloads {
         scope.launch(Dispatchers.Main) { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
     }
 
+    /** The progress, done and failed notifications already say this; a toast too would tell you everything twice. */
+    private fun toastIfNoNotification(app: Context, text: String) {
+        if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) toast(app, text)
+    }
+
     private fun enqueue(app: GitPlayApp, label: String, fileName: String, mime: String, request: Request, expected: Long) {
         val key = request.url.toString()
         if (_active.value.any { it.key == key }) {
@@ -491,7 +496,7 @@ object Downloads {
         _active.update { it + ActiveDownload(id, key, fileName, 0, expected) }
         ensureChannel(app)
         post(app, id, progressNotification(app, id, fileName, 0, expected))
-        toast(app, "Downloading $label…")
+        toastIfNoNotification(app, "Downloading $label…")
 
         jobs[id] = scope.launch {
             try {
@@ -540,7 +545,7 @@ object Downloads {
                         else -> e.toUserMessage()
                     }
                     post(app, id, failedNotification(app, fileName, why))
-                    toast(app, "Download failed: $why")
+                    toastIfNoNotification(app, "Download failed: $why")
                 }
             } finally {
                 calls.remove(id)

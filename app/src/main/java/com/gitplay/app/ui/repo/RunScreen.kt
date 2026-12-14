@@ -99,6 +99,7 @@ fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
     val webUrl = run?.htmlUrl?.ifBlank { null } ?: "https://github.com/${vm.owner}/${vm.name}/actions/runs/${vm.runId}"
     val running = run != null && !run.isFinished
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val canWrite by vm.canWrite.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -135,7 +136,7 @@ fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
                         }
                     }
                     IconButton(onClick = { uriHandler.openUri(webUrl) }) { Icon(painterResource(Ic.OpenNew), "Open on GitHub") }
-                    if (run != null) {
+                    if (run != null && canWrite) {
                         IconButton(onClick = { menu = true }, enabled = !busy) { Icon(Icons.Default.MoreVert, "Run actions") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (running) {
@@ -153,7 +154,7 @@ fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
         },
     ) { padding ->
         when (val s = runState) {
-            UiState.Loading -> LoadingState(Modifier.padding(padding))
+            UiState.Loading -> LoadingState(Modifier.padding(padding), label = "Opening run…")
             is UiState.Error -> MessageState(
                 icon = rememberVectorPainter(Icons.Default.Warning),
                 title = "Couldn’t load this run",

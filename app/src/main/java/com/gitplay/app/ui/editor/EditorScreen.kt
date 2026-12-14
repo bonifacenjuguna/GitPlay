@@ -147,6 +147,10 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     val ready = vm.phase == EditorPhase.READY
     // A different file means a different search.
     LaunchedEffect(vm.currentUri) { tools.closeFind() }
+    val activity = context as? android.app.Activity
+    androidx.compose.runtime.DisposableEffect(vm) {
+        onDispose { if (activity?.isChangingConfigurations != true) vm.closed() }
+    }
     BackHandler(enabled = vm.dirty) { guarded(onBack) }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = tools.findOpen) { tools.closeFind() } // the most recent handler wins, so Back closes find first
@@ -381,7 +385,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
             },
         ) { padding ->
             when (vm.phase) {
-                EditorPhase.LOADING -> LoadingState(Modifier.padding(padding))
+                EditorPhase.LOADING -> LoadingState(Modifier.padding(padding), label = "Opening ${name.ifEmpty { "file" }}…", detail = "Bigger files can take a few seconds")
                 EditorPhase.FAILED -> MessageState(
                     icon = painterResource(Ic.File),
                     title = if (vm.tooBig) "Too big to edit here" else "Can’t edit this file here",

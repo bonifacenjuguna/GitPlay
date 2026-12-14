@@ -646,7 +646,7 @@ private fun AccountMenu(account: Account, active: Boolean, onSwitch: () -> Unit,
                 open = false
                 context.getSystemService(android.content.ClipboardManager::class.java)
                     ?.setPrimaryClip(android.content.ClipData.newPlainText("GitHub username", handle))
-                android.widget.Toast.makeText(context, "Copied $handle", android.widget.Toast.LENGTH_SHORT).show()
+                com.gitplay.app.ui.components.confirmCopied(context, "Copied $handle")
             }
             MenuEntry("Open on GitHub", Ic.OpenNew) { open = false; uriHandler.openUri("https://github.com/${account.login}") }
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.onSurface.copy(alpha = 0.08f))

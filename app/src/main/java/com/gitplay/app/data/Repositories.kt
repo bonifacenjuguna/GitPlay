@@ -10,6 +10,7 @@ import com.gitplay.app.data.model.FileResult
 import com.gitplay.app.data.model.GhBranch
 import com.gitplay.app.data.model.GhCodeItem
 import com.gitplay.app.data.model.GhComment
+import com.gitplay.app.data.model.GhPermissions
 import com.gitplay.app.data.model.GhCommit
 import com.gitplay.app.data.model.GhCommitFull
 import com.gitplay.app.data.model.GhContent
@@ -230,7 +231,31 @@ class GitHubRepository(private val api: GitHubApi) {
 
     // ----- Repository -----
 
-    suspend fun repo(owner: String, name: String): GhRepo = api.getRepo(owner, name)
+    private val repoCache = java.util.concurrent.ConcurrentHashMap<String, GhRepo>()
+    private var cachedLogin: String? = null
+
+    /** The signed-in user's login (remembered after the first lookup), or null when it can't be found. */
+    suspend fun myLogin(): String? = cachedLogin
+        ?: runCatching { user().login }.getOrNull()?.also { cachedLogin = it }
+
+    /**
+     * The repository, with the permissions it grants YOU. If GitHub leaves them out (some app tokens), your own
+     * repositories are treated as fully yours and everyone else's as read-only.
+     */
+    suspend fun repo(owner: String, name: String): GhRepo {
+        val fetched = api.getRepo(owner, name)
+        val resolved = if (fetched.permissions == null && fetched.owner.login.equals(myLogin(), ignoreCase = true)) {
+            fetched.copy(permissions = GhPermissions(admin = true, maintain = true, push = true, triage = true, pull = true))
+        } else fetched
+        repoCache["$owner/$name".lowercase()] = resolved
+        return resolved
+    }
+
+    /** Whether you can change things in this repository (files, runs, releases). False while unknown or archived. */
+    suspend fun canWrite(owner: String, name: String): Boolean {
+        val known = repoCache["$owner/$name".lowercase()] ?: runCatching { repo(owner, name) }.getOrNull()
+        return known != null && known.canWrite && !known.archived
+    }
 
     suspend fun contents(owner: String, name: String, path: String, ref: String? = null): List<GhContent> {
         val list = try {

@@ -12,6 +12,13 @@ object StudioStore {
         runCatching { sp(c).edit().putString("state", StudioCodec.encode(state)).apply() }
     }
 
+    /** The file that was open in the editor and wasn't closed (app killed, or left with unsaved work). Null once closed. */
+    fun resume(c: Context): String? = runCatching { sp(c).getString("resume", null) }.getOrNull()
+
+    fun setResume(c: Context, uri: String?) {
+        runCatching { sp(c).edit().apply { if (uri == null) remove("resume") else putString("resume", uri) }.apply() }
+    }
+
     fun sort(c: Context): StudioSort =
         runCatching { StudioSort.valueOf(sp(c).getString("sort", null).orEmpty()) }.getOrDefault(StudioSort.RECENT)
 

@@ -194,10 +194,18 @@ fun matchesQuery(path: String, query: String): Boolean {
     return tokens.all { lower.contains(it) }
 }
 
+/**
+ * Android 13+ shows its own "Copied" panel whenever something goes on the clipboard, and apps can't turn it off.
+ * So the app's own message is only shown on older Android, where nothing else would confirm the copy.
+ */
+fun confirmCopied(context: Context, message: String = "Copied") {
+    if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+}
+
 fun copyText(context: Context, label: String, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     manager.setPrimaryClip(ClipData.newPlainText(label, text))
-    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    confirmCopied(context)
 }
 
 fun shareText(context: Context, text: String) {

@@ -163,10 +163,14 @@ class RepoDetailViewModel(
     /** The branch actually being shown (explicit selection, otherwise the default branch). */
     fun currentRef(): String? = _ref.value ?: (_info.value as? UiState.Success)?.data?.defaultBranch
 
+    /** True when this repository belongs to the signed-in account (you can't fork your own). */
+    private val _isOwner = MutableStateFlow(false)
+    val isOwner: StateFlow<Boolean> = _isOwner.asStateFlow()
+
     fun loadInfo() {
         viewModelScope.launch {
             _info.value = UiState.Loading
-            _info.value = safeCall { gitHub.repo(owner, name) }.fold(
+            _info.value = safeCall { gitHub.repo(owner, name).also { _isOwner.value = it.owner.login.equals(gitHub.myLogin(), ignoreCase = true) } }.fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.toUserMessage()) },
             )
@@ -526,7 +530,14 @@ class FileViewModel(
     private val _deleting = MutableStateFlow(false)
     val deleting: StateFlow<Boolean> = _deleting.asStateFlow()
 
-    init { load() }
+    /** Whether you may edit or delete this file. False until known, and always false on repositories that aren't yours to change. */
+    private val _canWrite = MutableStateFlow(false)
+    val canWrite: StateFlow<Boolean> = _canWrite.asStateFlow()
+
+    init {
+        load()
+        viewModelScope.launch { _canWrite.value = gitHub.canWrite(owner, name) }
+    }
 
     /** Deletes this file with a commit on the branch being viewed (the default branch when none was chosen). */
     fun delete(message: String, onDone: () -> Unit, onError: (String) -> Unit) {
@@ -595,9 +606,13 @@ class RunViewModel(
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+    /** Re-running or cancelling a run needs write access; everyone else only watches. */
+    private val _canWrite = MutableStateFlow(false)
+    val canWrite: StateFlow<Boolean> = _canWrite.asStateFlow()
 
     init {
         load()
+        viewModelScope.launch { _canWrite.value = gitHub.canWrite(owner, name) }
         viewModelScope.launch {
             RunEvents.updates.collect { u ->
                 if (u.run.id == runId && u.owner.equals(owner, true) && u.name.equals(name, true)) {

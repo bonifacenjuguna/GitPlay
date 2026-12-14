@@ -101,7 +101,7 @@ fun CommitScreen(vm: CommitViewModel, owner: String, name: String, actions: Acti
         },
     ) { padding ->
         when (val s = state) {
-            UiState.Loading -> LoadingState(Modifier.padding(padding))
+            UiState.Loading -> LoadingState(Modifier.padding(padding), label = "Opening commit…")
             is UiState.Error -> ErrorState(s.message, vm::load, Modifier.padding(padding))
             is UiState.Success -> {
                 val c = s.data

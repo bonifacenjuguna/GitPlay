@@ -135,6 +135,7 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
     var state by remember { mutableStateOf(StudioStore.load(context)) }
     var query by rememberSaveable { mutableStateOf("") }
     var kindName by rememberSaveable { mutableStateOf(StudioKind.ALL.name) }
+    var resumeUri by remember { mutableStateOf(StudioStore.resume(context)) }
     var sort by remember { mutableStateOf(StudioStore.sort(context)) }
     var sortMenu by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf("") }
@@ -159,6 +160,7 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
         val result = withContext(Dispatchers.IO) { loadStudio(context) }
         files = result.first
         drafts = result.second
+        resumeUri = StudioStore.resume(context)
         now = System.currentTimeMillis()
         loaded = true
     }
@@ -166,7 +168,11 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
     val kind = remember(kindName) { runCatching { StudioKind.valueOf(kindName) }.getOrDefault(StudioKind.ALL) }
     val byUri = remember(files) { files.associateBy { it.uri } }
     val shown = remember(files, kind, query, sort) { files.matching(kind, query).ordered(sort) }
-    val latest = remember(files) { files.maxByOrNull { it.edited } }
+    // "Continue where you left off" is only for work that is really unfinished: a file that was left open, or one
+    // with unsaved changes. Once a file is saved and closed it is just another file in the list.
+    val latest = remember(files, drafts, resumeUri) {
+        files.firstOrNull { it.uri == resumeUri } ?: files.filter { it.uri in drafts }.maxByOrNull { it.edited }
+    }
     val pinned = remember(files, state) { state.pinned.mapNotNull { byUri[it] } }
     val mix = remember(files) { languageMix(files) }
 

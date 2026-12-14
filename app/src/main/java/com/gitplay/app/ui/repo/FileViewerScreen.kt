@@ -105,10 +105,13 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
     var goToLine by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(renderMd && startLine == 0) }
+    var copyingToStudio by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var deleteMessage by remember { mutableStateOf("") }
     var deleteError by remember { mutableStateOf<String?>(null) }
     val deleting by vm.deleting.collectAsStateWithLifecycle()
+    // Editing and deleting only appear on repositories you can change.
+    val canWrite by vm.canWrite.collectAsStateWithLifecycle()
 
     val fileName = vm.path.substringAfterLast('/')
     val folder = vm.path.substringBeforeLast('/', "")
@@ -146,7 +149,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                     },
                     navigationIcon = { IconButton(onClick = actions.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                     actions = {
-                        if (text != null) {
+                        if (text != null && canWrite) {
                             IconButton(onClick = { actions.editor(vm.repoOwner, vm.repoName, vm.path, vm.refName, "") }) {
                                 Icon(Icons.Default.Edit, "Edit file")
                             }
@@ -183,21 +186,27 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                                     onClick = {
                                         menu = false
                                         scope.launch {
+                                            copyingToStudio = true
                                             val uri = com.gitplay.app.ui.editor.importForEditing(context, fileName, text)
+                                            copyingToStudio = false
                                             if (uri != null) actions.textEditor(uri)
                                             else android.widget.Toast.makeText(context, "Couldn’t copy the file", android.widget.Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                 )
+                                if (canWrite) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit file") },
+                                        onClick = { menu = false; actions.editor(vm.repoOwner, vm.repoName, vm.path, vm.refName, "") },
+                                    )
+                                }
+                            }
+                            if (canWrite) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit file") },
-                                    onClick = { menu = false; actions.editor(vm.repoOwner, vm.repoName, vm.path, vm.refName, "") },
+                                    text = { Text("Delete file") },
+                                    onClick = { menu = false; deleteMessage = ""; deleteError = null; confirmDelete = true },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Delete file") },
-                                onClick = { menu = false; deleteMessage = ""; deleteError = null; confirmDelete = true },
-                            )
                             DropdownMenuItem(
                                 text = { Text("File history") },
                                 onClick = { menu = false; showHistory = true; vm.history.ensureLoaded() },
@@ -240,7 +249,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (val s = state) {
-                    UiState.Loading -> SkeletonList(rows = 8)
+                    UiState.Loading -> LoadingState(label = "Opening $fileName…", detail = "Fetching it from GitHub")
                     is UiState.Error -> ErrorState(s.message, vm::load, Modifier.padding(top = 64.dp))
                     is UiState.Success -> {
                         val file = s.data
@@ -314,6 +323,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
         )
     }
 
+    if (copyingToStudio) com.gitplay.app.ui.components.BusyDialog("Copying to Studio…")
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { if (!deleting) confirmDelete = false },

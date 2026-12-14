@@ -173,9 +173,85 @@ private fun TitleBlock(title: String, subtitle: String?) {
 
 // ---------- States ----------
 
+/**
+ * The wait for a screen's content. Pass a [label] ("Opening notes.txt…") so it's clear the app is working
+ * and hasn't frozen; [detail] adds a second, quieter line (for example that big files take longer).
+ */
 @Composable
-fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+fun LoadingState(modifier: Modifier = Modifier, label: String? = null, detail: String? = null) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (label == null) {
+            LoadingIndicator()
+        } else {
+            Column(
+                Modifier.padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                LoadingIndicator()
+                Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (detail != null) {
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+/** The same notice as [BusyOverlay], as a dialog: it sits above everything and blocks Back and taps until [label]'s work is done. */
+@Composable
+fun BusyDialog(label: String, detail: String? = null) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+    ) {
+        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), tonalElevation = 6.dp) {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                Column {
+                    Text(label, style = MaterialTheme.typography.titleSmall)
+                    if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A notice over the current screen while something takes a moment (copying a file, saving, deleting). It dims the
+ * screen and swallows taps so nothing is pressed twice, and says what is happening.
+ */
+@Composable
+fun BusyOverlay(label: String, modifier: Modifier = Modifier, detail: String? = null) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), tonalElevation = 6.dp, shadowElevation = 8.dp) {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                Column {
+                    Text(label, style = MaterialTheme.typography.titleSmall)
+                    if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
 }
 
 @Composable

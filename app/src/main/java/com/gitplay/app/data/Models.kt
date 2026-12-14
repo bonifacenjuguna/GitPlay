@@ -91,8 +91,11 @@ data class GhRepo(
 ) {
     /** Latest of push and metadata change, so lists and detail always agree (ISO-8601 sorts as text). */
     val lastActivity: String? get() = listOfNotNull(pushedAt, updatedAt).maxOrNull()
-    /** What the signed-in user may do here. Unknown (null) is treated as allowed: GitHub rejects it if not. */
-    val canWrite: Boolean get() = permissions?.let { it.push || it.admin || it.maintain } ?: true
+    /**
+     * What the signed-in user may do here. Unknown (null) means NOT allowed, so owner-only controls never show
+     * on someone else's repository. [GitHubRepository.repo] fills the permissions in for your own repositories.
+     */
+    val canWrite: Boolean get() = permissions?.let { it.push || it.admin || it.maintain } ?: false
     val canAdmin: Boolean get() = permissions?.admin ?: false
 }
 

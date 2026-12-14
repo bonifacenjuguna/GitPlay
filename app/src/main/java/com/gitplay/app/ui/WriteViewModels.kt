@@ -683,6 +683,9 @@ class GistViewModel(private val gitHub: GitHubRepository, val id: String) : View
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+    /** Edit and Delete belong to the gist's owner only. False until the owner is known. */
+    private val _mine = MutableStateFlow(false)
+    val mine: StateFlow<Boolean> = _mine.asStateFlow()
 
     init {
         load()
@@ -693,7 +696,7 @@ class GistViewModel(private val gitHub: GitHubRepository, val id: String) : View
         viewModelScope.launch {
             _gist.value = UiState.Loading
             _gist.value = safeCall { gitHub.gist(id) }.fold(
-                onSuccess = { UiState.Success(it) },
+                onSuccess = { _mine.value = it.owner?.login.equals(gitHub.myLogin(), ignoreCase = true); UiState.Success(it) },
                 onFailure = { UiState.Error(it.toUserMessage()) },
             )
         }

@@ -352,6 +352,7 @@ private fun GistRow(
 fun GistScreen(vm: GistViewModel, actions: Actions) {
     val state by vm.gist.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val mine by vm.mine.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -369,9 +370,11 @@ fun GistScreen(vm: GistViewModel, actions: Actions) {
             BackTopBar(gist?.title ?: "Gist", onBack = actions.back, actions = {
                 if (gist != null) {
                     IconButton(onClick = { shareText(context, gist.htmlUrl) }) { Icon(painterResource(Ic.Link), "Share") }
-                    IconButton(onClick = { actions.editGist(gist.id) }) { Icon(Icons.Default.Edit, "Edit") }
-                    IconButton(onClick = { confirmDelete = true }, enabled = !busy) { Icon(Icons.Default.Delete, "Delete") }
-                    androidx.compose.foundation.layout.Box {
+                    if (mine) {
+                        IconButton(onClick = { actions.editGist(gist.id) }) { Icon(Icons.Default.Edit, "Edit") }
+                        IconButton(onClick = { confirmDelete = true }, enabled = !busy) { Icon(Icons.Default.Delete, "Delete") }
+                    }
+                    if (!mine) androidx.compose.foundation.layout.Box {
                         IconButton(onClick = { reportMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         androidx.compose.material3.DropdownMenu(expanded = reportMenu, onDismissRequest = { reportMenu = false }) {
                             androidx.compose.material3.DropdownMenuItem(
@@ -385,7 +388,7 @@ fun GistScreen(vm: GistViewModel, actions: Actions) {
         },
     ) { padding ->
         when (val s = state) {
-            UiState.Loading -> LoadingState(Modifier.padding(padding))
+            UiState.Loading -> LoadingState(Modifier.padding(padding), label = "Opening gist…")
             is UiState.Error -> ErrorState(s.message, vm::load, Modifier.padding(padding))
             is UiState.Success -> Column(
                 Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding),

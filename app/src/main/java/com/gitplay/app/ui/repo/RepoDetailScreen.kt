@@ -154,7 +154,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                             )
                         }
                         DropdownMenuItem(text = { Text("View ${vm.owner}") }, onClick = { menu = false; actions.user(vm.owner) })
-                        if (repo?.canAdmin != true) {
+                        if (repo?.canWrite != true) {
                             DropdownMenuItem(
                                 text = { Text("Report repository") },
                                 onClick = { menu = false; reportTarget = com.gitplay.app.ui.report.ReportTarget("repository", webUrl, vm.owner) },
@@ -251,7 +251,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
         },
     ) { padding ->
         when (val s = info) {
-            UiState.Loading -> LoadingState(Modifier.padding(padding))
+            UiState.Loading -> LoadingState(Modifier.padding(padding), label = "Opening repository…")
             is UiState.Error -> ErrorState(s.message, vm::loadInfo, Modifier.padding(padding))
             is UiState.Success -> {
                 val r = s.data
@@ -406,10 +406,13 @@ private fun RepoHeader(repo: GhRepo, vm: RepoDetailViewModel, starred: Boolean?,
             } else {
                 Button(onClick = vm::toggleStar, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), enabled = starred != null, modifier = Modifier.weight(1f), content = content)
             }
-            OutlinedButton(onClick = onFork, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                Icon(painterResource(Ic.Fork), null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Fork", maxLines = 1)
+            val isOwner by vm.isOwner.collectAsStateWithLifecycle()
+            if (!isOwner) {
+                OutlinedButton(onClick = onFork, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                    Icon(painterResource(Ic.Fork), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Fork", maxLines = 1)
+                }
             }
         }
         IconStatStrip(

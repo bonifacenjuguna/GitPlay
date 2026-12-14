@@ -186,7 +186,7 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
         },
     ) { padding ->
         when (val state = load) {
-            UiState.Loading -> LoadingState(Modifier.padding(padding))
+            UiState.Loading -> LoadingState(Modifier.padding(padding), label = "Opening file…")
             is UiState.Error -> ErrorState(state.message, vm::loadOriginal, Modifier.padding(padding))
             is UiState.Success -> Column(Modifier.padding(padding).fillMaxSize().navigationBarsPadding().imePadding()) {
                 OutlinedTextField(

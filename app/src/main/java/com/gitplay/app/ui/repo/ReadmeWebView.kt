@@ -161,8 +161,7 @@ private fun ReadmeHtml(html: String, owner: String, repo: String, ref: String) {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         if (request.url.scheme == "gitplay-copy") {
                             currentCodes.value.getOrNull(request.url.schemeSpecificPart.toIntOrNull() ?: -1)?.let {
-                                copyText(context, "Code", it)
-                                android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                                copyText(context, "Code", it) // already confirms (once)
                             }
                         } else {
                             runCatching { openUri.value.openUri(request.url.toString()) }

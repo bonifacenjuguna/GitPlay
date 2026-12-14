@@ -58,6 +58,14 @@ class EditorViewModel(app: Context, firstUri: String) : ViewModel() {
     /** Unsaved text found from an earlier session, waiting for "Restore" or "Discard". */
     var pendingDraft by mutableStateOf<String?>(null); private set
 
+    /** True after the person chose Discard: nothing is left to continue, even though the screen still differs from disk. */
+    var discarded by mutableStateOf(false); private set
+
+    /** Called when the editor screen goes away for good: a saved or discarded file is no longer "left open". */
+    fun closed() {
+        if (!dirty || discarded) StudioStore.setResume(app, null)
+    }
+
     /** The file on disk no longer matches what was opened: another app changed it. Waiting for Overwrite, Save a copy or Reload. */
     var conflict by mutableStateOf(false); private set
     private var conflictAfter: (() -> Unit)? = null
@@ -100,6 +108,8 @@ class EditorViewModel(app: Context, firstUri: String) : ViewModel() {
                         tier == SizeTier.LARGE -> Notice("Large file: colours are off to keep typing smooth.")
                         else -> null
                     }
+                    StudioStore.setResume(app, uri)
+                    discarded = false
                     val draft = EditorDrafts.read(app, uri)
                     if (draft == null) {
                         // nothing waiting
@@ -159,6 +169,7 @@ class EditorViewModel(app: Context, firstUri: String) : ViewModel() {
 
     /** Throws away the draft of the open file. Called when you choose Discard. */
     fun discard() {
+        discarded = true
         draftJob?.cancel()
         val key = currentUri
         viewModelScope.launch { EditorDrafts.delete(app, key) }

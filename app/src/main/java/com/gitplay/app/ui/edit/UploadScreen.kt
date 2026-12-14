@@ -1547,7 +1547,7 @@ private fun SuccessPanel(result: CommitResult, repo: String, onView: () -> Unit,
                     Modifier.clip(CircleShape).clickable {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Commit", result.commitSha))
-                        Toast.makeText(context, "Commit id copied", Toast.LENGTH_SHORT).show()
+                        com.gitplay.app.ui.components.confirmCopied(context, "Commit id copied")
                     }.padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
