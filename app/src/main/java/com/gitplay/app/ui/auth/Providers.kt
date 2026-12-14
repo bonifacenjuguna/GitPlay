@@ -3,6 +3,7 @@
 package com.gitplay.app.ui.auth
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -134,15 +136,25 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
     }
 }
 
-/** One line on the sign-in screen (its height is fixed); the rest opens in a sheet. */
+/** The other platforms on the sign-in screen: the same pill and size as GitHub's, one step quieter. */
 @Composable
-fun OtherPlatforms() {
-    var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text("GitLab, Bitbucket or Azure DevOps") }
-    if (open) ModalBottomSheet(onDismissRequest = { open = false }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
-            ProviderAccountRows()
-            ProviderButtons()
+fun ProviderSignInButtons() {
+    var picked by remember { mutableStateOf<Provider?>(null) }
+    val ink = MaterialTheme.colorScheme.onSurface
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Provider.entries.forEach { p ->
+            Row(
+                Modifier.fillMaxWidth().height(50.dp).clip(CircleShape).background(ink.copy(alpha = 0.08f))
+                    .border(1.dp, ink.copy(alpha = 0.12f), CircleShape).clickable(role = Role.Button) { picked = p },
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(Color(p.color)), Alignment.Center) {
+                    Text(p.mark, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+                Text("Sign in with ${p.label}", style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
+    picked?.let { ConnectSheet(it) { picked = null } }
 }

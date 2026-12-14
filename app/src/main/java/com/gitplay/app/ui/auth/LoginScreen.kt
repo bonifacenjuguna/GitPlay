@@ -2,6 +2,9 @@
 
 package com.gitplay.app.ui.auth
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -85,18 +88,19 @@ fun LoginScreen(
     val ambient = rememberAmbient()
 
     Box(Modifier.fillMaxSize().drawBehind { ambient(Offset.Zero) }) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(0.8f))
             Box(
-                Modifier.size(96.dp).glass(RoundedCornerShape(30.dp), tint = 0.35f),
+                Modifier.size(76.dp).glass(RoundedCornerShape(24.dp), tint = 0.35f),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(Ic.Logo), null, Modifier.size(52.dp), tint = colors.onSurface)
+                Icon(painterResource(Ic.Logo), null, Modifier.size(42.dp), tint = colors.onSurface)
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(14.dp))
             Text("GitPlay", style = MaterialTheme.typography.displaySmall)
             val expired by (context.applicationContext as com.gitplay.app.GitPlayApp).container.tokenStore.sessionExpired.collectAsStateWithLifecycle()
             if (expired) {
@@ -162,7 +166,8 @@ fun LoginScreen(
 
                 else -> {
                     val saved by accounts.collectAsStateWithLifecycle()
-                    if (saved.isEmpty()) {
+                    val others by (context.applicationContext as com.gitplay.app.GitPlayApp).container.providers.accounts.collectAsStateWithLifecycle()
+                    if (saved.isEmpty() && others.isEmpty()) {
                         Column(
                             Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, ambient).padding(vertical = 6.dp, horizontal = 18.dp),
                         ) {
@@ -189,17 +194,18 @@ fun LoginScreen(
                                     }
                                 }
                             }
+                            ProviderAccountRows()
                         }
                     }
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(16.dp))
                     if (s is AuthUiState.Error) {
                         Text(s.message, color = colors.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
                     }
-                    PrimaryButton(if (saved.isEmpty()) "Sign in with GitHub" else "Add another account", Ic.GitHub) { vm.startBrowserLogin()?.let(uriHandler::openUri) }
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = vm::signIn) { Text("Use a code instead") }
-                    OtherPlatforms()
+                    PrimaryButton("Sign in with GitHub", Ic.GitHub, 50.dp) { vm.startBrowserLogin()?.let(uriHandler::openUri) }
+                    Spacer(Modifier.height(10.dp))
+                    ProviderSignInButtons()
+                    TextButton(onClick = vm::signIn) { Text("Use a GitHub code instead") }
                 }
             }
 
@@ -221,14 +227,15 @@ fun LoginScreen(
             Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium, color = colors.outline)
             Spacer(Modifier.height(12.dp))
         }
+        }
     }
 }
 
 /** Solid accent pill: the one loud thing on the screen. */
 @Composable
-internal fun PrimaryButton(label: String, icon: Int? = null, onClick: () -> Unit) {
+internal fun PrimaryButton(label: String, icon: Int? = null, height: androidx.compose.ui.unit.Dp = 58.dp, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().height(58.dp)
+        Modifier.fillMaxWidth().height(height)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)
             .border(1.dp, glassRim(), CircleShape)
@@ -245,12 +252,12 @@ internal fun PrimaryButton(label: String, icon: Int? = null, onClick: () -> Unit
 @Composable
 private fun FeatureLine(icon: Int, title: String, subtitle: String) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
         Column {
             Text(title, style = MaterialTheme.typography.titleSmall)

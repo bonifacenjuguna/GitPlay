@@ -363,7 +363,7 @@ fun GitPlayRoot(container: AppContainer) {
             }
         }
 
-        page(LOGIN) { ScrollWhenShort { LoginScreen(authVm, accounts = mainVm.accounts, onUseAccount = mainVm::switchAccount) } }
+        page(LOGIN) { LoginScreen(authVm, accounts = mainVm.accounts, onUseAccount = mainVm::switchAccount) }
 
         page(HOME, maxWidth = androidx.compose.ui.unit.Dp.Unspecified) {
             HomeShell(main = mainVm, explore = exploreVm, work = workVm, prefs = container.prefs, actions = actions, commands = container.homeCommand)

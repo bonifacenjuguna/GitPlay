@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.3 — 2026-12-15
+- Sign-in screen: GitHub, GitLab, Bitbucket and Azure DevOps each have their own button, with a slimmer logo and feature card. It scrolls on short screens instead of cutting anything off
+
 ## v3.0.0-alpha.2 — 2026-12-15
 - Crash on open: fixed GitPlay closing right after the logo on a fresh install or when signed out
 
