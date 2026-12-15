@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.17 — 2026-12-15
+- Self-hosted GitLab: connect your company’s own GitLab server from Other ways to sign in, with its address and a token; the server name shows beside the account, and links and clone addresses use it
+- GitLab labels and assignees: see them on issues and merge requests, and add or remove them from the new Labels & Assignees button
+- Azure DevOps tags and people: work items show their tags and assignee, pull requests show their labels and reviewers, and all of them can be changed
+- Bitbucket reviewers: see who was asked to review a pull request and change the list
+- Comment box: a row of Markdown keys (bold, italic, code, link, lists, quote and task) shows above the comment box on GitLab, Bitbucket and Azure DevOps while you type, except on Azure DevOps work items
+
 ## v3.0.0-alpha.16 — 2026-12-15
 - Azure DevOps pipelines: open a run to see its tasks, read a task's log in the code viewer, and retry a finished run
 - Azure DevOps commits: tap a commit to see exactly what it changed

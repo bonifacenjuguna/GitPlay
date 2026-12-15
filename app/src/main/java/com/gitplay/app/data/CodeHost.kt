@@ -38,6 +38,33 @@ data class HostHit(val path: String, val line: Int, val snippet: String)
 /** Merge request approvals: how many, whether you approved, and whether you are allowed to. */
 data class HostApproval(val count: Int, val mine: Boolean, val canApprove: Boolean)
 
+/** A label (GitLab, Azure pull requests) or tag (Azure work items). [color] is a hex string like "428BCA", or empty when the platform has none. */
+data class HostLabel(val name: String, val color: String = "")
+
+/** A person who can be assigned or asked to review. [handle] is the platform's own name for them (username, email) where it differs from [name]. */
+data class HostPerson(val id: String, val name: String, val handle: String = "")
+
+/** The labels and people attached to one issue, work item, merge request or pull request. */
+data class HostMeta(val labels: List<HostLabel> = emptyList(), val people: List<HostPerson> = emptyList())
+
+/**
+ * Labels and assignees. GitLab has both on issues and merge requests; Azure DevOps has tags and an assignee on work items,
+ * and labels and reviewers on pull requests; Bitbucket has reviewers only. A null name means the platform has no such thing.
+ */
+interface MetaHost {
+    fun labelsName(changes: Boolean): String?
+    fun peopleName(changes: Boolean): String?
+    /** True where a label can be typed in freely, as Azure DevOps tags are. */
+    fun canAddLabels(changes: Boolean): Boolean
+    /** True where only one person can be assigned. */
+    fun singlePerson(changes: Boolean): Boolean
+    suspend fun meta(repo: HostRepo, changes: Boolean, number: String): HostMeta
+    suspend fun labelOptions(repo: HostRepo, changes: Boolean): List<HostLabel>
+    suspend fun peopleOptions(repo: HostRepo, changes: Boolean): List<HostPerson>
+    suspend fun setLabels(repo: HostRepo, changes: Boolean, number: String, labels: List<String>)
+    suspend fun setPeople(repo: HostRepo, changes: Boolean, number: String, people: List<HostPerson>)
+}
+
 /** What the shared repository screens need from a platform. GitLab, Bitbucket and Azure DevOps implement it. */
 interface CodeHost {
     val changeName: String
@@ -76,12 +103,13 @@ private fun Response.whole(max: Long): String {
     return body.string()
 }
 
-class GitLabHost(private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost {
+/** GitLab. [base] is `https://gitlab.com` or the address of a self-hosted server. */
+class GitLabHost(private val auth: suspend () -> String, private val http: OkHttpClient, val base: String = GITLAB_COM) : WriteHost, MetaHost {
     override val changeName = "Merge requests"
     override val issuesName = "Issues"
 
     private fun url(vararg parts: String, query: Map<String, String> = emptyMap()): HttpUrl {
-        val b = "https://gitlab.com/api/v4".toHttpUrl().newBuilder()
+        val b = "$base/api/v4".toHttpUrl().newBuilder()
         parts.forEach { b.addPathSegment(it) } // a "/" inside a file path is encoded, as GitLab expects
         query.forEach { (k, v) -> b.addQueryParameter(k, v) }
         return b.build()
@@ -243,6 +271,44 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
 
     suspend fun addTodo(repo: HostRepo, changes: Boolean, number: String) { call(url("projects", repo.id, kind(changes), number, "todo"), "POST") }
 
+    // ---------- Labels and assignees ----------
+
+    override fun labelsName(changes: Boolean): String? = "Labels"
+    override fun peopleName(changes: Boolean): String? = "Assignees"
+    override fun canAddLabels(changes: Boolean) = false
+    override fun singlePerson(changes: Boolean) = false
+
+    private fun person(o: JSONObject) = HostPerson(o.getString("id"), o.text("name").ifBlank { o.text("username") }, o.text("username"))
+
+    override suspend fun labelOptions(repo: HostRepo, changes: Boolean) =
+        list(url("projects", repo.id, "labels", query = mapOf("per_page" to "100"))) { HostLabel(it.text("name"), it.text("color").removePrefix("#")) }
+
+    override suspend fun peopleOptions(repo: HostRepo, changes: Boolean) =
+        list(url("projects", repo.id, "members", "all", query = mapOf("per_page" to "100"))) {
+            val state = it.text("state")
+            if (state.isNotEmpty() && state != "active") null else person(it)
+        }.filterNotNull()
+
+    override suspend fun meta(repo: HostRepo, changes: Boolean, number: String): HostMeta = coroutineScope {
+        val item = async { JSONObject(call(url("projects", repo.id, kind(changes), number))) }
+        val known = async { runCatching { labelOptions(repo, changes) }.getOrDefault(emptyList()) }
+        val o = item.await()
+        val colors = known.await().associate { it.name to it.color }
+        val names = o.optJSONArray("labels")?.let { a -> (0 until a.length()).map { i -> a.optString(i) } }.orEmpty()
+        val who = o.optJSONArray("assignees")?.let { a -> (0 until a.length()).map { i -> person(a.getJSONObject(i)) } }.orEmpty()
+        HostMeta(names.map { HostLabel(it, colors[it].orEmpty()) }, who)
+    }
+
+    override suspend fun setLabels(repo: HostRepo, changes: Boolean, number: String, labels: List<String>) {
+        call(url("projects", repo.id, kind(changes), number), "PUT", form("labels" to labels.joinToString(",")))
+    }
+
+    override suspend fun setPeople(repo: HostRepo, changes: Boolean, number: String, people: List<HostPerson>) {
+        // "0" is how GitLab is told to clear every assignee.
+        val body = FormBody.Builder().apply { if (people.isEmpty()) add("assignee_ids[]", "0") else people.forEach { add("assignee_ids[]", it.id) } }.build()
+        call(url("projects", repo.id, kind(changes), number), "PUT", body)
+    }
+
     override suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
         val action = JSONObject().put("action", "update").put("file_path", path).put("content", content)
         val body = JSONObject().put("branch", branch).put("commit_message", message).put("actions", JSONArray().put(action))
@@ -251,7 +317,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
 }
 
 /** Bitbucket Cloud. Repositories are listed one workspace at a time, and there is no issue tracker. */
-class BitbucketHost(private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost {
+class BitbucketHost(private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost, MetaHost {
     override val changeName = "Pull requests"
     override val issuesName: String? = null
 
@@ -403,6 +469,33 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
         call(repoUrl(repo, "pullrequests", number, action), method = if (on) "POST" else "DELETE")
     }
 
+    // ---------- Reviewers (Bitbucket has no labels) ----------
+
+    override fun labelsName(changes: Boolean): String? = null
+    override fun peopleName(changes: Boolean): String? = "Reviewers"
+    override fun canAddLabels(changes: Boolean) = false
+    override fun singlePerson(changes: Boolean) = false
+
+    private fun person(u: JSONObject) = HostPerson(u.text("uuid"), u.text("display_name").ifBlank { u.text("nickname") }, u.text("nickname"))
+
+    override suspend fun labelOptions(repo: HostRepo, changes: Boolean) = emptyList<HostLabel>()
+    override suspend fun setLabels(repo: HostRepo, changes: Boolean, number: String, labels: List<String>) {}
+
+    override suspend fun meta(repo: HostRepo, changes: Boolean, number: String): HostMeta {
+        val all = JSONObject(call(repoUrl(repo, "pullrequests", number))).optJSONArray("reviewers")
+        return HostMeta(emptyList(), if (all == null) emptyList() else (0 until all.length()).map { person(all.getJSONObject(it)) })
+    }
+
+    override suspend fun peopleOptions(repo: HostRepo, changes: Boolean) =
+        values(url("workspaces", repo.id.substringBefore('/'), "members", query = listOf("pagelen" to "100")))
+            .map { person(it.child("user")) }.filter { it.id.isNotBlank() }
+
+    override suspend fun setPeople(repo: HostRepo, changes: Boolean, number: String, people: List<HostPerson>) {
+        val current = JSONObject(call(repoUrl(repo, "pullrequests", number)))
+        val body = JSONObject().put("title", current.text("title")).put("reviewers", JSONArray(people.map { JSONObject().put("uuid", it.id) }))
+        call(repoUrl(repo, "pullrequests", number), json(body), "PUT")
+    }
+
     override suspend fun merge(repo: HostRepo, number: String) { call(repoUrl(repo, "pullrequests", number, "merge"), method = "POST") }
     suspend fun decline(repo: HostRepo, number: String) { call(repoUrl(repo, "pullrequests", number, "decline"), method = "POST") }
     suspend fun diff(repo: HostRepo, number: String) = call(repoUrl(repo, "pullrequests", number, "diff"), max = MAX_FILE)
@@ -456,7 +549,7 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
 
 
 /** Azure DevOps, one organization per token. A repository id is "project/repositoryId". */
-class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost {
+class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost, MetaHost {
     override val changeName = "Pull requests"
     override val issuesName = "Work items"
 
@@ -477,7 +570,7 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         val request = Request.Builder().url(url).header("Authorization", auth()).header("Accept", "application/json")
         if (method != "GET") request.method(method, (body ?: "").toRequestBody(type.toMediaType()))
         http.newCall(request.build()).execute().use {
-            require(it.code == 200 || it.code == 201) {
+            require(it.code == 200 || it.code == 201 || it.code == 204) {
                 if (it.code == 203 || it.code == 401 || it.code == 403) "Azure DevOps refused this. Check the token's scopes (Code, Work Items and Build, with write access) and expiry."
                 else runCatching { JSONObject(it.peekBody(20_000).string()).getString("message") }.getOrDefault("Azure DevOps answered ${it.code}.")
             }
@@ -812,6 +905,72 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         val name = call(url("_apis", "connectionData", version = "7.1-preview.1")).getJSONObject("authenticatedUser").text("providerDisplayName")
         require(name.isNotBlank()) { "Couldn't find your name on Azure DevOps." }
         patchItem(url(project(repo), "_apis", "wit", "workitems", number), JSONArray().put(patchOp("/fields/System.AssignedTo", name)), "PATCH")
+    }
+
+    // ---------- Tags, labels, assignee and reviewers ----------
+
+    override fun labelsName(changes: Boolean): String? = if (changes) "Labels" else "Tags"
+    override fun peopleName(changes: Boolean): String? = if (changes) "Reviewers" else "Assignee"
+    override fun canAddLabels(changes: Boolean) = true
+    override fun singlePerson(changes: Boolean) = !changes
+
+    private fun identity(o: JSONObject) = HostPerson(o.text("id").ifBlank { o.text("uniqueName") }, o.text("displayName"), o.text("uniqueName"))
+
+    override suspend fun meta(repo: HostRepo, changes: Boolean, number: String): HostMeta {
+        if (changes) {
+            val people = call(pullUrl(repo, number)).items("reviewers").map(::identity)
+            val labels = call(git(repo, "pullRequests", number, "labels")).items().filter { it.optBoolean("active", true) }.map { HostLabel(it.text("name")) }
+            return HostMeta(labels, people)
+        }
+        val fields = call(url(project(repo), "_apis", "wit", "workitems", number, query = listOf("fields" to "System.Tags,System.AssignedTo"))).optJSONObject("fields") ?: JSONObject()
+        val tags = fields.text("System.Tags").split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        val who = fields.optJSONObject("System.AssignedTo")?.let(::identity)
+        return HostMeta(tags.map { HostLabel(it) }, listOfNotNull(who))
+    }
+
+    /** Tags already used in the project. Pull request labels are free text, so there is nothing to list. */
+    override suspend fun labelOptions(repo: HostRepo, changes: Boolean): List<HostLabel> =
+        if (changes) emptyList()
+        else call(url(project(repo), "_apis", "wit", "tags", version = "7.1-preview.1")).items().map { HostLabel(it.text("name")) }
+
+    /** People on the project's teams, as Azure DevOps has no single list of who can be assigned. */
+    override suspend fun peopleOptions(repo: HostRepo, changes: Boolean): List<HostPerson> {
+        val teams = call(url("_apis", "projects", project(repo), "teams", query = listOf("\$top" to "5"))).items()
+        return coroutineScope {
+            teams.map { team ->
+                async {
+                    runCatching {
+                        call(url("_apis", "projects", project(repo), "teams", team.getString("id"), "members", query = listOf("\$top" to "200")))
+                            .items().mapNotNull { it.optJSONObject("identity")?.let(::identity) }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+        }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
+    }
+
+    override suspend fun setLabels(repo: HostRepo, changes: Boolean, number: String, labels: List<String>) {
+        if (!changes) {
+            val op = if (labels.isEmpty()) JSONObject().put("op", "remove").put("path", "/fields/System.Tags")
+            else patchOp("/fields/System.Tags", labels.joinToString("; "))
+            patchItem(url(project(repo), "_apis", "wit", "workitems", number), JSONArray().put(op), "PATCH")
+            return
+        }
+        val now = meta(repo, true, number).labels.map { it.name }
+        labels.filter { it !in now }.forEach { call(git(repo, "pullRequests", number, "labels"), JSONObject().put("name", it)) }
+        now.filter { it !in labels }.forEach { send(git(repo, "pullRequests", number, "labels", it), method = "DELETE") }
+    }
+
+    override suspend fun setPeople(repo: HostRepo, changes: Boolean, number: String, people: List<HostPerson>) {
+        if (!changes) {
+            val first = people.firstOrNull()
+            val op = if (first == null) JSONObject().put("op", "remove").put("path", "/fields/System.AssignedTo")
+            else patchOp("/fields/System.AssignedTo", first.handle.ifBlank { first.name })
+            patchItem(url(project(repo), "_apis", "wit", "workitems", number), JSONArray().put(op), "PATCH")
+            return
+        }
+        val now = meta(repo, true, number).people
+        people.filter { p -> now.none { it.id == p.id } }.forEach { call(git(repo, "pullRequests", number, "reviewers", it.id), JSONObject().put("vote", 0), "PUT") }
+        now.filter { n -> people.none { it.id == n.id } }.forEach { send(git(repo, "pullRequests", number, "reviewers", it.id), method = "DELETE") }
     }
 
     /** The web address of a repository, which is also its clone address. */

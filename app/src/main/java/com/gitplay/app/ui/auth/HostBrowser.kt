@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package com.gitplay.app.ui.auth
 
@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -36,6 +37,8 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +49,7 @@ import com.gitplay.app.BuildConfig
 import com.gitplay.app.GitPlayApp
 import com.gitplay.app.R
 import com.gitplay.app.data.*
+import com.gitplay.app.data.model.GhLabel
 import com.gitplay.app.ui.code.CodeBlock
 import com.gitplay.app.ui.components.*
 import com.gitplay.app.ui.home.DrawerItem
@@ -262,24 +266,35 @@ private fun BranchPill(ref: String, dir: String, onClick: () -> Unit) {
     }
 }
 
-/** The comment pill: glass like the search field, with Send inside it. */
+/**
+ * The comment pill: glass like the search field, with Send inside it. While it has the keyboard, and [formatting] is on,
+ * a row of Markdown keys sits above it.
+ */
 @Composable
-private fun Composer(value: String, onChange: (String) -> Unit, sending: Boolean, onSend: () -> Unit) {
+private fun Composer(value: String, onChange: (String) -> Unit, sending: Boolean, formatting: Boolean = true, onSend: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 6.dp).heightIn(min = 48.dp)
-            .liquidGlass(RoundedCornerShape(26.dp), 40.dp, rememberAmbient()).padding(start = 18.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text("Write a comment", style = MaterialTheme.typography.bodyLarge, color = muted)
-            BasicTextField(
-                value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), maxLines = 4,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            )
+    var field by remember { mutableStateOf(TextFieldValue(value)) }
+    var focused by remember { mutableStateOf(false) }
+    // The parent clears the text after a comment is sent; follow it.
+    LaunchedEffect(value) { if (field.text != value) field = TextFieldValue(value, TextRange(value.length)) }
+    val edit: (TextFieldValue) -> Unit = { field = it; onChange(it.text) }
+    Column {
+        if (formatting && focused) MarkdownBar(field, edit, Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(top = 6.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 6.dp).heightIn(min = 48.dp)
+                .liquidGlass(RoundedCornerShape(26.dp), 40.dp, rememberAmbient()).padding(start = 18.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text("Write a comment", style = MaterialTheme.typography.bodyLarge, color = muted)
+                BasicTextField(
+                    value = field, onValueChange = edit, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, maxLines = 4,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                )
+            }
+            IconButton(enabled = !sending && value.isNotBlank(), onClick = onSend) { Icon(painterResource(Ic.Send), "Send") }
         }
-        IconButton(enabled = !sending && value.isNotBlank(), onClick = onSend) { Icon(painterResource(Ic.Send), "Send") }
     }
 }
 
@@ -339,7 +354,7 @@ private fun ProviderDrawerHeader(account: ProviderAccount, onAccounts: () -> Uni
         }
         Column {
             Text(account.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${account.handle} · ${account.provider.label}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("@${account.handle} · ${account.server.ifEmpty { account.provider.label }}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -405,11 +420,7 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
     val selectedTab = tabs.indexOf(current)
     val onTab: (Int) -> Unit = { i -> if (tabs[i] != current) section = tabs[i].sections.first() }
     val openWeb = androidx.compose.ui.platform.LocalUriHandler.current
-    val webHome = when (account.provider) {
-        Provider.GitLab -> "https://gitlab.com"
-        Provider.Bitbucket -> "https://bitbucket.org"
-        Provider.Azure -> "https://dev.azure.com/${account.extra}"
-    }
+    val webHome = account.webBase
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && page != null) { back() }
@@ -826,7 +837,7 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) ->
         DropdownMenu(menu, { menu = false }) {
             if (gl != null) DropdownMenuItem({ Text(if (starred) "Unstar" else "Star") }, { menu = false; run { gl.star(repo, !starred); starred = !starred; if (starred) "Starred" else "Unstarred" } })
             if (gl != null || bb != null || az != null) {
-                val clone = if (az != null) az.webUrl(repo) else "https://${if (gl != null) "gitlab.com" else "bitbucket.org"}/${repo.path}.git"
+                val clone = if (az != null) az.webUrl(repo) else "${gl?.base ?: "https://bitbucket.org"}/${repo.path}.git"
                 DropdownMenuItem({ Text("Copy clone URL") }, { menu = false; copyText(context, "Clone URL", clone) })
                 DropdownMenuItem({ Text("Share link") }, { menu = false; shareText(context, clone.removeSuffix(".git")) })
             }
@@ -943,6 +954,112 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
     if (picking) BranchSheet(host, repo, page.ref, { picking = false }) { page.ref = it; page.dir = "" }
 }
 
+/** Pick labels (or tags) and people for one issue, work item, merge request or pull request. */
+@Composable
+private fun MetaSheet(meta: MetaHost, repo: HostRepo, changes: Boolean, number: String, current: HostMeta, run: Run, dismiss: () -> Unit, saved: () -> Unit) {
+    val labelsTitle = meta.labelsName(changes)
+    val peopleTitle = meta.peopleName(changes)
+    val single = meta.singlePerson(changes)
+    var labelOptions by remember { mutableStateOf<Result<List<HostLabel>>?>(null) }
+    var peopleOptions by remember { mutableStateOf<Result<List<HostPerson>>?>(null) }
+    var picked by remember { mutableStateOf(current.labels.map { it.name }) }
+    var people by remember { mutableStateOf(current.people) }
+    var typed by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        if (labelsTitle != null) labelOptions = try { Result.success(meta.labelOptions(repo, changes)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+    }
+    LaunchedEffect(Unit) {
+        if (peopleTitle != null) peopleOptions = try { Result.success(meta.peopleOptions(repo, changes)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+    }
+    val bad = MaterialTheme.colorScheme.error
+    ModalBottomSheet(onDismissRequest = dismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding)
+                .padding(bottom = 24.dp).navigationBarsPadding().imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(listOfNotNull(labelsTitle, peopleTitle).joinToString(" and "), style = MaterialTheme.typography.titleLarge)
+            if (labelsTitle != null) {
+                Text(labelsTitle, style = MaterialTheme.typography.titleSmall)
+                val loaded = labelOptions
+                if (loaded == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else {
+                    loaded.exceptionOrNull()?.let { Text(it.hostMessage("Couldn't load the ${labelsTitle.lowercase()}."), color = bad, style = MaterialTheme.typography.bodySmall) }
+                    val names = (loaded.getOrNull().orEmpty().map { it.name } + picked).distinct()
+                    if (names.isEmpty() && !meta.canAddLabels(changes)) Text("There are no ${labelsTitle.lowercase()} here yet.", style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        names.forEach { name ->
+                            FilterChip(
+                                selected = name in picked,
+                                onClick = { picked = if (name in picked) picked - name else picked + name },
+                                label = { Text(name) },
+                            )
+                        }
+                    }
+                }
+                if (meta.canAddLabels(changes)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(typed, { typed = it }, Modifier.weight(1f), label = { Text("New ${labelsTitle.lowercase().removeSuffix("s")}") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+                    TextButton(enabled = typed.isNotBlank(), onClick = { picked = (picked + typed.trim()).distinct(); typed = "" }) { Text("Add") }
+                }
+            }
+            if (peopleTitle != null) {
+                Text(peopleTitle, style = MaterialTheme.typography.titleSmall)
+                val loaded = peopleOptions
+                if (loaded == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else {
+                    loaded.exceptionOrNull()?.let { Text(it.hostMessage("Couldn't load the people."), color = bad, style = MaterialTheme.typography.bodySmall) }
+                    val everyone = (loaded.getOrNull().orEmpty() + people).distinctBy { it.id }
+                    if (everyone.size > 12) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Find a person") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+                    val shown = everyone.filter { p -> query.isBlank() || p.name.contains(query, true) || p.handle.contains(query, true) || people.any { it.id == p.id } }
+                    if (everyone.isEmpty()) Text("There is nobody to choose from.", style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        shown.forEach { p ->
+                            val on = people.any { it.id == p.id }
+                            FilterChip(
+                                selected = on,
+                                onClick = { people = if (on) people.filter { it.id != p.id } else if (single) listOf(p) else people + p },
+                                label = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
+                    }
+                }
+            }
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val wantLabels = picked
+                    val wantPeople = people
+                    dismiss()
+                    run {
+                        val labelsChanged = labelsTitle != null && wantLabels.toSet() != current.labels.map { it.name }.toSet()
+                        val peopleChanged = peopleTitle != null && wantPeople.map { it.id }.toSet() != current.people.map { it.id }.toSet()
+                        try {
+                            if (labelsChanged) meta.setLabels(repo, changes, number, wantLabels)
+                            if (peopleChanged) meta.setPeople(repo, changes, number, wantPeople)
+                        } finally { saved() }
+                        if (labelsChanged || peopleChanged) "Saved" else "Nothing changed"
+                    }
+                },
+            ) { Text("Save") }
+        }
+    }
+}
+
+/** Labels as the same chips GitHub uses, and the people beneath them. Tap to edit. */
+@Composable
+private fun MetaChips(meta: MetaHost, changes: Boolean, value: HostMeta, onClick: () -> Unit) {
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (value.labels.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            value.labels.forEach { LabelChip(GhLabel(it.name, it.color.ifBlank { "8B8B9A" })) }
+        }
+        if (value.people.isNotEmpty()) Text(
+            "${meta.peopleName(changes) ?: "People"}: " + value.people.joinToString(", ") { it.name },
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) -> Unit) {
     val gl = host as? GitLabHost
@@ -956,6 +1073,12 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
     val t = page.thread
     var state by remember { mutableStateOf(t.state) }
     var approval by remember { mutableStateOf<HostApproval?>(null) }
+    val meta = host as? MetaHost
+    var tags by remember(t.number) { mutableStateOf<HostMeta?>(null) }
+    var tagsVersion by remember { mutableIntStateOf(0) }
+    var editingTags by remember { mutableStateOf(false) }
+    if (meta != null) LaunchedEffect(t.number, tagsVersion) { tags = runCatching { meta.meta(page.repo, page.changes, t.number) }.getOrNull() }
+    val shownTags = tags
     val status = threadStatus(state, page.changes)
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.weight(1f)) {
@@ -968,6 +1091,9 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
                             if (t.author.isNotBlank()) Text(t.author, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             approval?.takeIf { it.count > 0 }?.let { Mono("${it.count} approved") }
                         }
+                    }
+                    if (meta != null && shownTags != null && (shownTags.labels.isNotEmpty() || shownTags.people.isNotEmpty())) item {
+                        MetaChips(meta, page.changes, shownTags) { editingTags = true }
                     }
                     item { MarkdownText(t.body.ifBlank { "No description." }) }
                     if (notes.isNotEmpty()) item { Text("Comments", style = MaterialTheme.typography.titleMedium) }
@@ -993,6 +1119,11 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
         val canAct = gl != null || bb != null || az != null
         if (canAct) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (bb != null || (az != null && page.changes)) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text("View changes") }
+            if (meta != null && (meta.labelsName(page.changes) != null || meta.peopleName(page.changes) != null)) {
+                OutlinedButton(enabled = tags != null, onClick = { editingTags = true }) {
+                    Text(listOfNotNull(meta.labelsName(page.changes), meta.peopleName(page.changes)).joinToString(" & "))
+                }
+            }
             if (az != null && page.changes && state == "active") {
                 val approved = vote >= 10
                 val waiting = vote == -5
@@ -1058,8 +1189,9 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
                 }
             }
         }
+        if (editingTags && meta != null && shownTags != null) MetaSheet(meta, page.repo, page.changes, t.number, shownTags, run, { editingTags = false }) { tagsVersion++ }
         error?.let { Text(it, Modifier.padding(horizontal = ScreenPadding), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        Composer(draft, { draft = it }, sending) {
+        Composer(draft, { draft = it }, sending, formatting = az == null || page.changes) {
             sending = true
             error = null
             scope.launch {

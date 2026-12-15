@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.gitplay.app.GitPlayApp
 import com.gitplay.app.R
 import com.gitplay.app.data.Provider
+import com.gitplay.app.data.cleanGitLabAddress
 import com.gitplay.app.data.ProviderAccount
 import com.gitplay.app.ui.components.Avatar
 import com.gitplay.app.ui.components.BackTopBar
@@ -55,11 +56,12 @@ private fun Mark(p: Provider) = Box(Modifier.size(40.dp).clip(CircleShape).backg
 }
 
 @Composable
-private fun ConnectSheet(p: Provider, onDismiss: () -> Unit) {
+private fun ConnectSheet(p: Provider, selfHosted: Boolean = false, onDismiss: () -> Unit) {
     val store = providers()
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var extra by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -67,21 +69,34 @@ private fun ConnectSheet(p: Provider, onDismiss: () -> Unit) {
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Connect ${p.label}", style = MaterialTheme.typography.titleLarge)
+            Text(if (selfHosted) "Connect your GitLab server" else "Connect ${p.label}", style = MaterialTheme.typography.titleLarge)
             Text("${p.hint}. It is encrypted and kept on this device.", style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { uri.openUri(p.tokenPage) }) { Text("Create a token") }
+            if (selfHosted) OutlinedTextField(
+                server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") },
+                placeholder = { Text("gitlab.example.com") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            // A self-hosted server has its own token page, so the link waits for a usable address.
+            val tokenLink = if (selfHosted) runCatching { cleanGitLabAddress(server) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { "$it/-/user_settings/personal_access_tokens" } else p.tokenPage
+            if (tokenLink != null) TextButton(onClick = { uri.openUri(tokenLink) }) { Text("Create a token") }
             if (extraLabel != null) OutlinedTextField(extra, { extra = it }, Modifier.fillMaxWidth(), label = { Text(extraLabel) }, singleLine = true)
             OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             PrimaryButton(if (busy) "Checking…" else "Connect") {
-                if (busy || token.isBlank() || (extraLabel != null && extra.isBlank())) return@PrimaryButton
+                if (busy || token.isBlank() || (extraLabel != null && extra.isBlank()) || (selfHosted && server.isBlank())) return@PrimaryButton
                 busy = true
                 error = null
                 scope.launch {
-                    runCatching { store.connect(p, token.trim(), extra.trim()) }
+                    runCatching { store.connect(p, token.trim(), if (selfHosted) server else extra.trim()) }
                         .onSuccess { onDismiss() }
-                        .onFailure { error = if (it is IllegalArgumentException) it.message else "Couldn't connect. Check your network and try again." }
+                        .onFailure {
+                            error = when {
+                                it is IllegalArgumentException -> it.message
+                                selfHosted -> "Couldn't reach ${server.trim()}. Check the address, your network, and that the server has a trusted https certificate."
+                                else -> "Couldn't connect. Check your network and try again."
+                            }
+                        }
                     busy = false
                 }
             }
@@ -171,6 +186,7 @@ private fun rememberBrowserSignIn(): (Provider) -> Unit {
 fun OtherWays(onGitHubCode: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Provider?>(null) }
+    var hosted by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }) { Text("Other ways to sign in") }
     if (open) ModalBottomSheet(onDismissRequest = { open = false }) {
         Column(Modifier.padding(bottom = 24.dp)) {
@@ -184,12 +200,18 @@ fun OtherWays(onGitHubCode: (() -> Unit)?) {
                 ListItem(
                     leadingContent = { Logo(p, 24.dp) },
                     headlineContent = { Text("${p.label} with a token") },
-                    modifier = Modifier.clickable { open = false; picked = p },
+                    modifier = Modifier.clickable { open = false; hosted = false; picked = p },
                 )
             }
+            ListItem(
+                leadingContent = { Logo(Provider.GitLab, 24.dp) },
+                headlineContent = { Text("Self-hosted GitLab") },
+                supportingContent = { Text("Your own server, with a token") },
+                modifier = Modifier.clickable { open = false; hosted = true; picked = Provider.GitLab },
+            )
         }
     }
-    picked?.let { ConnectSheet(it) { picked = null } }
+    picked?.let { ConnectSheet(it, hosted) { picked = null } }
 }
 
 /** The other platforms on the sign-in screen: the same pill and size as GitHub's, one step quieter. */

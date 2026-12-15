@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.1.0-alpha.4 — 2026-12-15
+- Privacy: explains that a self-hosted GitLab server address is kept on your device and that the app talks to that server directly.
+
 ## v1.1.0-alpha.3 — 2026-12-15
 - Privacy, terms and data deletion: updated for GitLab, Bitbucket and Azure DevOps accounts.
 - Home page: describes what each platform can do in the app.

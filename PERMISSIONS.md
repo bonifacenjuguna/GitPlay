@@ -90,4 +90,17 @@ and uploading release assets are not implemented.
 | Bitbucket | account, workspace and project read; repositories, pull requests and pipelines write | `read:user`, `read:workspace`, `read:project`, and read and write for `repository`, `pullrequest` and `pipeline` |
 | Azure DevOps | `vso.code_write vso.work_write vso.profile` | Code and Work Items, read (write to comment) |
 
+### Self-hosted GitLab
+
+Choose **Other ways to sign in**, then **Self-hosted GitLab**, and enter the server address (for example `gitlab.example.com`) and a personal access token with the `api` scope. Only https addresses are accepted, and the server needs a certificate Android trusts. Browser sign-in is for gitlab.com only, because it goes through GitPlay's website and its registered GitLab application. Each self-hosted account is a separate account, even when the usernames match.
+
+### Labels, assignees and reviewers
+
+| Platform | What it shows and changes | What it needs |
+| --- | --- | --- |
+| GitLab | Labels and assignees on issues and merge requests; the people list is the project's members (`GET /projects/{id}/members/all`) | `api` (`read_api` shows them, not edits) |
+| Bitbucket | Reviewers on a pull request; the people list is the workspace's members (`GET /workspaces/{workspace}/members`). Bitbucket has no labels | Pull requests write, and workspace membership read |
+| Azure DevOps | Tags and the assignee on work items; labels and reviewers on pull requests | Work Items write for tags and the assignee, Code write for pull request labels and reviewers |
+| Azure DevOps (people list) | Choosing a person lists the members of the project's teams (`GET /_apis/projects/{project}/teams/{team}/members`) | Project and Team: Read (`vso.project`). Browser sign-in does not ask for it yet, so choosing a person may say it could not load the people; **Assign to me** still works, and a token with that scope does |
+
 Setup is in [OAUTH.md](OAUTH.md).

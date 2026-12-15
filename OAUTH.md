@@ -10,6 +10,8 @@ Callback URLs below use the production site, `https://gitplay-mobile.vercel.app`
 3. Keep **Confidential** ticked. Scopes: `api`, `read_user`.
 4. Set `GITLAB_CLIENT_ID` (Application ID) and `GITLAB_CLIENT_SECRET`.
 
+This application is registered on gitlab.com, so browser sign-in only works there. A self-hosted GitLab server signs in with a personal access token (see [PERMISSIONS.md](PERMISSIONS.md)).
+
 ## Bitbucket
 1. In your workspace: Settings, OAuth consumers, Add consumer.
 2. Callback URL: `https://gitplay-mobile.vercel.app/api/oauth/bitbucket/callback`

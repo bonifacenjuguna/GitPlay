@@ -106,6 +106,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.gitplay.app.data.server
+import com.gitplay.app.data.webBase
 import com.gitplay.app.data.Account
 import com.gitplay.app.ui.components.plural
 import com.gitplay.app.data.UiState
@@ -725,9 +727,9 @@ private class SheetEntry(
 )
 
 private fun com.gitplay.app.data.ProviderAccount.pageUrl() = when (provider) {
-    com.gitplay.app.data.Provider.GitLab -> "https://gitlab.com/$handle"
-    com.gitplay.app.data.Provider.Bitbucket -> "https://bitbucket.org/$handle/"
-    com.gitplay.app.data.Provider.Azure -> "https://dev.azure.com/$extra"
+    com.gitplay.app.data.Provider.GitLab -> "$webBase/$handle"
+    com.gitplay.app.data.Provider.Bitbucket -> "$webBase/$handle/"
+    com.gitplay.app.data.Provider.Azure -> webBase
 }
 
 /** Everyone signed in on this device, on any platform. Tap to switch, add another, or log out. */
@@ -817,7 +819,7 @@ internal fun AccountSheet(
                     Column(Modifier.weight(1f)) {
                         Text(e.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (e.active) "@${e.handle} · in use" else "@${e.handle}",
+                            (if (e.active) "@${e.handle} · in use" else "@${e.handle}") + (e.other?.server?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
                         )
                     }

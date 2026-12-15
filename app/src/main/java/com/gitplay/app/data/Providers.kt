@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -31,10 +32,39 @@ enum class Provider(val label: String, val mark: String, val color: Long, val to
 }
 
 val Provider.slug get() = name.lowercase()
+
+const val GITLAB_COM = "https://gitlab.com"
+
+/**
+ * What a person typed for a self-hosted GitLab server, made into `https://host[:port][/path]` with no trailing slash and
+ * no `/api/v4`. Returns "" for gitlab.com (or nothing typed). Only https is accepted, as the app never uses plain http.
+ */
+fun cleanGitLabAddress(input: String): String {
+    var s = input.trim()
+    if (s.isEmpty()) return ""
+    require(!s.startsWith("http://", ignoreCase = true)) { "Use an https address. GitPlay only talks to servers over a secure connection." }
+    if (!s.startsWith("https://", ignoreCase = true)) s = "https://$s"
+    val url = s.toHttpUrlOrNull() ?: throw IllegalArgumentException("That doesn't look like a server address.")
+    require(url.query == null && url.fragment == null && url.username.isEmpty()) { "Enter just the server address, for example gitlab.example.com." }
+    val path = url.encodedPath.trimEnd('/').removeSuffix("/api/v4")
+    val host = if (':' in url.host) "[${url.host}]" else url.host
+    val base = "https://" + host + (if (url.port != 443) ":${url.port}" else "") + path
+    return if (base.equals(GITLAB_COM, ignoreCase = true)) "" else base
+}
 private const val B64 = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
 
 /** [id] is provider + the platform's own user id, so equal usernames never collide. */
 data class ProviderAccount(val id: String, val provider: Provider, val handle: String, val name: String, val avatarUrl: String, val extra: String)
+
+/** Where this account's web pages and clone addresses live. For GitLab that is gitlab.com or the self-hosted server in [ProviderAccount.extra]. */
+val ProviderAccount.webBase: String get() = when (provider) {
+    Provider.GitLab -> extra.ifBlank { GITLAB_COM }
+    Provider.Bitbucket -> "https://bitbucket.org"
+    Provider.Azure -> "https://dev.azure.com/$extra"
+}
+
+/** The name of a self-hosted GitLab server ("git.acme.com"); empty for gitlab.com and every other platform. */
+val ProviderAccount.server: String get() = if (provider == Provider.GitLab) extra.removePrefix("https://") else ""
 
 /** GitLab, Bitbucket and Azure DevOps accounts. GitHub stays in [TokenStore], untouched. */
 class ProviderStore(context: Context, private val tokens: TokenStore, private val http: OkHttpClient) {
@@ -56,7 +86,7 @@ class ProviderStore(context: Context, private val tokens: TokenStore, private va
         val auth: suspend () -> String =
             if (saved.optBoolean("oauth")) ({ bearer(a) }) else ({ header(a.provider, secret, a.extra) })
         return when (a.provider) {
-            Provider.GitLab -> GitLabHost(auth, http)
+            Provider.GitLab -> GitLabHost(auth, http, a.extra.ifBlank { GITLAB_COM })
             Provider.Bitbucket -> BitbucketHost(auth, http)
             Provider.Azure -> AzureHost(a.extra, auth, http)
         }
@@ -136,15 +166,17 @@ class ProviderStore(context: Context, private val tokens: TokenStore, private va
 
     fun removeAll() { write(emptyList()); activate(null) }
 
-    /** Token sign-in. [extra] is the Atlassian email or Azure organization. */
-    suspend fun connect(provider: Provider, token: String, extra: String) =
-        save(provider, header(provider, token, extra), token, extra, oauth = false)
+    /** Token sign-in. [extra] is the Atlassian email, the Azure organization, or a self-hosted GitLab address (empty for gitlab.com). */
+    suspend fun connect(provider: Provider, token: String, extra: String): Unit {
+        val address = if (provider == Provider.GitLab) cleanGitLabAddress(extra) else extra
+        save(provider, header(provider, token, address), token, address, oauth = false)
+    }
 
     /** Checks the sign-in with the platform, then stores the secret encrypted. */
     private suspend fun save(provider: Provider, auth: String, secret: String, extra: String, oauth: Boolean) = withContext(Dispatchers.IO) {
         val request = Request.Builder()
         when (provider) {
-            Provider.GitLab -> request.url("https://gitlab.com/api/v4/user").header("Authorization", auth)
+            Provider.GitLab -> request.url("${extra.ifBlank { GITLAB_COM }}/api/v4/user").header("Authorization", auth)
             Provider.Bitbucket -> request.url("https://api.bitbucket.org/2.0/user").header("Authorization", auth)
             Provider.Azure -> {
                 require(extra.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]*"))) { "Enter just the organization name" }
@@ -154,11 +186,13 @@ class ProviderStore(context: Context, private val tokens: TokenStore, private va
         }
         val json = http.newCall(request.build()).execute().use {
             require(it.code == 200) { "${provider.label} refused the sign-in (${it.code}). Check the details and the token's access." }
-            JSONObject(it.body?.string().orEmpty())
+            try { JSONObject(it.body?.string().orEmpty()) } catch (e: org.json.JSONException) {
+                throw IllegalArgumentException("${provider.label} didn't answer as expected. Check the address.")
+            }
         }
         val account = when (provider) {
-            Provider.GitLab -> entry(provider, json.getString("id"), json.getString("username"), json.optString("name"),
-                if (json.isNull("avatar_url")) "" else json.optString("avatar_url"), extra)
+            Provider.GitLab -> entry(provider, if (extra.isBlank()) json.getString("id") else "${extra.removePrefix("https://")}/${json.getString("id")}", json.getString("username"), json.optString("name"),
+                (if (json.isNull("avatar_url")) "" else json.optString("avatar_url")).let { if (it.startsWith("/")) extra + it else it }, extra)
             Provider.Bitbucket -> entry(provider, json.getString("uuid"), json.optString("username").ifBlank { json.optString("nickname") },
                 json.optString("display_name"), json.optJSONObject("links")?.optJSONObject("avatar")?.optString("href").orEmpty(), extra)
             Provider.Azure -> json.getJSONObject("authenticatedUser").let { user ->
