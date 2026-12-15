@@ -8,7 +8,7 @@ export default function Legal({ title, sections }: { title: string; sections: [s
       <main className="fb">
         <section className="fb-head">
           <h1>{title}</h1>
-          <p>GitPlay, by {DEVELOPER_NAME}. Last updated 13 December 2026.</p>
+          <p>GitPlay, by {DEVELOPER_NAME}. Last updated 15 December 2026.</p>
         </section>
         <div className="vs">
           {sections.map(([h, t]) => (

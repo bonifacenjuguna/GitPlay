@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.1.0-alpha.3 — 2026-12-15
+- Privacy, terms and data deletion: updated for GitLab, Bitbucket and Azure DevOps accounts.
+- Home page: describes what each platform can do in the app.
+
 ## v1.1.0-alpha.2 — 2026-12-15
 - Sign-in backend: added browser sign-in and renewal for GitLab, Bitbucket and Azure DevOps.
 

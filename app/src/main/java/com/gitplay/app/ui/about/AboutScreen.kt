@@ -251,10 +251,10 @@ private fun UnofficialCard() {
                 contentAlignment = Alignment.Center,
             ) { Icon(painterResource(Ic.Shield), null, Modifier.size(20.dp), tint = scheme.onSurface) }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Unofficial GitHub app", style = MaterialTheme.typography.titleSmall)
+                Text("Unofficial Git app", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "GitPlay is made by an independent developer. It isn’t made, endorsed, sponsored or approved by GitHub, Inc. or Microsoft. " +
-                        "“GitHub” and the GitHub logo are trademarks of GitHub, Inc., used here only to say which service GitPlay connects to.",
+                    "GitPlay is made by an independent developer. It isn’t made, endorsed, sponsored or approved by GitHub, GitLab, Atlassian or Microsoft. " +
+                        "Their names and logos are trademarks of their owners, used here only to say which services GitPlay connects to.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -303,7 +303,7 @@ private fun AppHeader(website: String?) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
-            Text("Unofficial GitHub app", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+            Text("Unofficial Git app", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         }
     }
 }

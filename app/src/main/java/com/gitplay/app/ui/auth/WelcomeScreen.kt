@@ -85,7 +85,7 @@ private val Pages = listOf(
     IntroPage("Your code, in your pocket", "GitHub, GitLab, Bitbucket and Azure DevOps accounts in one app."),
     IntroPage("Read code like a native", "Browse branches, open files in colour and read READMEs and diagrams without squinting."),
     IntroPage("Review without the laptop", "Go through diffs line by line, comment on issues and pull requests, and follow up from anywhere."),
-    IntroPage("Ship from your phone", "Upload files, folders or whole archives, see exactly what will change, then commit."),
+    IntroPage("Ship from your phone", "On GitHub, upload files, folders or whole archives, see what will change, then commit."),
 )
 
 /**

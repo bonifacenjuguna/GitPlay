@@ -22,7 +22,7 @@ export default function Home() {
         <section className="hero">
           <div>
             <h1>Your code, in your hand.</h1>
-            <p>A native Android app for reading, editing and keeping up with your repositories. GitHub in full today, with GitLab, Bitbucket and Azure DevOps sign-in arriving in the app’s 3.0 alpha.</p>
+            <p>A native Android app for reading, editing and keeping up with your repositories. Full GitHub features, plus repositories and reviews for GitLab, Bitbucket and Azure DevOps in the 3.0 alpha.</p>
             {ANDROID_APP_URL ? (
               <a href={ANDROID_APP_URL} className="cta">Get the Android app</a>
             ) : (

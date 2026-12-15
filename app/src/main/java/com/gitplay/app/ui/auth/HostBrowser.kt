@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import com.gitplay.app.ui.components.Ic
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.data.*
@@ -75,8 +77,12 @@ fun HostBrowser(host: CodeHost, onAccount: () -> Unit) {
                 }, maxLines = 1)
             },
             navigationIcon = { if (page != null) TextButton(onClick = { back() }) { Text("Back") } },
-            actions = { TextButton(onClick = onAccount) { Text("Account") } },
         )
+    }, bottomBar = {
+        NavigationBar {
+            NavigationBarItem(selected = true, onClick = { stack.clear() }, icon = { Icon(painterResource(Ic.Book), null, Modifier.size(22.dp)) }, label = { Text("Repositories") })
+            NavigationBarItem(selected = false, onClick = onAccount, icon = { Icon(painterResource(Ic.SwitchAccount), null, Modifier.size(22.dp)) }, label = { Text("Accounts") })
+        }
     }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (page) {

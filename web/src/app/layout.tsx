@@ -7,7 +7,7 @@ const sans = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-code", display: "swap" });
 
 const description =
-  "GitPlay is an independent, native Android client for GitHub. Browse your repositories, files and READMEs from your phone.";
+  "GitPlay is an independent, native Android client for GitHub, GitLab, Bitbucket and Azure DevOps. Browse your repositories, files and READMEs from your phone.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

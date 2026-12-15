@@ -81,3 +81,13 @@ GitHub Projects (the current kind) are GraphQL-only, and who can reach them depe
 
 Merging via the merge queue, the notifications inbox (`/notifications`), marking a draft ready for review (GraphQL only),
 and uploading release assets are not implemented.
+
+## Other platforms
+
+| Platform | Browser sign-in | Token |
+| --- | --- | --- |
+| GitLab | `api read_user` | `api`, or `read_api` to only read |
+| Bitbucket | account and workspace read, repositories read, pull requests write | the matching read scopes, plus pull request write to comment |
+| Azure DevOps | `vso.code_write vso.work_write vso.profile` | Code and Work Items, read (write to comment) |
+
+Setup is in [OAUTH.md](OAUTH.md).
