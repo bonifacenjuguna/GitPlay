@@ -17,7 +17,11 @@ data class HostRepo(val id: String, val name: String, val path: String, val abou
 data class HostEntry(val name: String, val path: String, val dir: Boolean)
 data class HostNote(val author: String, val body: String)
 data class HostCommit(val title: String, val author: String, val date: String)
-data class HostThread(val number: String, val title: String, val author: String, val state: String, val body: String)
+data class HostThread(
+    val number: String, val title: String, val author: String, val state: String, val body: String,
+    val repo: HostRepo? = null, val changes: Boolean = false, val todo: String = "",
+)
+data class HostRun(val id: String, val status: String, val ref: String, val date: String)
 
 /** What the shared repository screens need from a platform. Bitbucket and Azure DevOps implement this next. */
 interface CodeHost {
@@ -45,12 +49,12 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
         return b.build()
     }
 
-    private suspend fun call(url: HttpUrl, post: FormBody? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun call(url: HttpUrl, method: String = "GET", body: RequestBody? = null): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("Authorization", auth())
-        if (post != null) request.post(post)
+        if (method != "GET") request.method(method, body ?: ByteArray(0).toRequestBody(null))
         http.newCall(request.build()).execute().use {
-            require(it.isSuccessful) {
-                if (it.code == 403 && post != null) "Commenting needs a token with the api scope. Reconnect with one."
+            require(it.isSuccessful || it.code == 304) { // 304: already starred or unstarred
+                if (it.code == 403 && method != "GET") "That needs a token with the api scope. Reconnect with one."
                 else "GitLab answered ${it.code}."
             }
             it.peekBody(1_000_000).string()
@@ -93,7 +97,54 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     ) { if (it.optBoolean("system")) null else HostNote(it.author(), it.text("body")) }.filterNotNull()
 
     override suspend fun comment(repo: HostRepo, changes: Boolean, number: String, text: String) {
-        call(url("projects", repo.id, kind(changes), number, "notes"), FormBody.Builder().add("body", text).build())
+        call(url("projects", repo.id, kind(changes), number, "notes"), "POST", form("body" to text))
+    }
+
+    // GitLab-only tools: the menu sections and the write actions.
+    private fun form(vararg p: Pair<String, String>) = FormBody.Builder().apply { p.forEach { add(it.first, it.second) } }.build()
+    private fun repoOf(it: JSONObject) = HostRepo(it.getString("id"), it.text("name"), it.text("path_with_namespace").ifBlank { it.text("full_path") }, it.text("description"), it.text("default_branch"))
+    private fun projects(q: Map<String, String>) = url("projects", query = mapOf("per_page" to "50") + q)
+
+    suspend fun starred() = list(projects(mapOf("starred" to "true", "order_by" to "last_activity_at")), ::repoOf)
+    suspend fun starredIds() = list(projects(mapOf("starred" to "true", "per_page" to "100", "simple" to "true"))) { it.getString("id") }
+    suspend fun groups() = list(url("groups", query = mapOf("per_page" to "50", "top_level_only" to "true")), ::repoOf)
+    suspend fun groupProjects(g: HostRepo) = list(url("groups", g.id, "projects", query = mapOf("include_subgroups" to "true", "per_page" to "50", "order_by" to "last_activity_at")), ::repoOf)
+
+    suspend fun mine(changes: Boolean) = list(url(kind(changes), query = mapOf("scope" to "assigned_to_me", "state" to "opened", "per_page" to "50"))) {
+        val full = it.optJSONObject("references")?.text("full").orEmpty().split('#', '!').first()
+        HostThread(it.getString("iid"), it.text("title"), it.author(), it.text("state"), it.text("description"), HostRepo(it.getString("project_id"), full, full, "", ""), changes)
+    }
+
+    suspend fun todos() = list(url("todos", query = mapOf("state" to "pending", "per_page" to "50"))) { t ->
+        val p = t.optJSONObject("project")
+        val target = t.optJSONObject("target") ?: JSONObject()
+        HostThread(
+            target.text("iid"), target.text("title").ifBlank { t.text("body") }, p?.text("path_with_namespace").orEmpty(),
+            t.text("action_name").replace('_', ' '), t.text("body"),
+            p?.let { HostRepo(it.text("id"), it.text("name"), it.text("path_with_namespace"), "", "") }, t.text("target_type") == "MergeRequest", t.text("id"),
+        )
+    }.filter { it.number.isNotBlank() && it.repo != null }
+
+    suspend fun done(todo: String) { call(url("todos", todo, "mark_as_done"), "POST") }
+    suspend fun star(repo: HostRepo, on: Boolean) { call(url("projects", repo.id, if (on) "star" else "unstar"), "POST") }
+    suspend fun createIssue(repo: HostRepo, title: String, text: String) { call(url("projects", repo.id, "issues"), "POST", form("title" to title, "description" to text)) }
+    suspend fun setOpen(repo: HostRepo, changes: Boolean, number: String, open: Boolean) {
+        call(url("projects", repo.id, kind(changes), number), "PUT", form("state_event" to if (open) "reopen" else "close"))
+    }
+    suspend fun merge(repo: HostRepo, number: String) { call(url("projects", repo.id, "merge_requests", number, "merge"), "PUT") }
+    suspend fun createBranch(repo: HostRepo, name: String, from: String) {
+        call(url("projects", repo.id, "repository", "branches", query = mapOf("branch" to name, "ref" to from)), "POST")
+    }
+
+    suspend fun pipelines(repo: HostRepo, ref: String) = list(url("projects", repo.id, "pipelines", query = mapOf("ref" to ref, "per_page" to "30"))) {
+        HostRun(it.getString("id"), it.text("status"), it.text("ref"), it.text("created_at").take(10))
+    }
+    suspend fun pipelineAction(repo: HostRepo, id: String, retry: Boolean) { call(url("projects", repo.id, "pipelines", id, if (retry) "retry" else "cancel"), "POST") }
+
+    suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
+        val action = JSONObject().put("action", "update").put("file_path", path).put("content", content)
+        val body = JSONObject().put("branch", branch).put("commit_message", message).put("actions", JSONArray().put(action))
+        call(url("projects", repo.id, "repository", "commits"), "POST", body.toString().toRequestBody("application/json".toMediaType()))
     }
 }
 

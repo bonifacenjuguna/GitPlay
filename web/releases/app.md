@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.9 — 2026-12-15
+- GitLab menu: a side menu with Projects, Starred, Groups, To-Do, My issues and My merge requests
+- GitLab actions: star projects, create branches and issues, close, reopen and merge, edit files and commit, and retry or cancel pipelines
+
 ## v3.0.0-alpha.8 — 2026-12-15
 - Navigation: GitLab, Bitbucket and Azure DevOps accounts have a bottom bar for Repositories and Accounts
 - Wording: About and welcome screens now cover all four platforms
