@@ -1,5 +1,0 @@
-fix: restore add account and remove duplicate accounts entries
-
-- Leave the active account before opening sign-in so Add another account works
-- Replace the Accounts tab with Starred or Projects in the bottom bar
-- Replace the second Accounts row in the side menu with an Open on platform link
