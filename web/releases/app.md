@@ -5,6 +5,12 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.13 — 2026-12-15
+- Accounts: GitLab, Bitbucket and Azure DevOps now open the same Accounts window as GitHub instead of a separate page
+- Account rows: your real profile picture with the platform's small logo beneath it, and the platform name no longer repeated in the text
+- Account menu: the three dots work on every account, with switch, copy username, open on its platform and log out
+- Sign-in: the "Continue as" card is gone, and a Back arrow at the top left returns to your previous account when you are adding another one
+
 ## v3.0.0-alpha.12 — 2026-12-15
 - Azure DevOps menu: a side menu with Repositories, Projects, My work items, My pull requests and To review, like Bitbucket and GitLab
 - Azure DevOps pull requests: create, view changes, approve, request changes, complete, abandon and reopen

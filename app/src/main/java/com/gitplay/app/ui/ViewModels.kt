@@ -566,8 +566,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** Opens the sign-in screen for another GitHub account. The current one stays signed in. */
-    fun addAccount() {
+    fun addAccount(returnTo: String? = container.tokenStore.activeLogin.value) {
         prefs.clearAccountState()
+        container.tokenStore.returnTo = returnTo
         container.tokenStore.beginAdd()
         prefs.bindAccount(null)
         com.gitplay.app.notify.RunWatcher.sync(container.appContext)

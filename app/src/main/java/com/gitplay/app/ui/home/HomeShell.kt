@@ -719,9 +719,21 @@ internal fun DrawerItem(
     }
 }
 
-/** Everyone signed in on this device. Tap to switch, add another, or log out. */
+/** One row of the account sheet: a GitHub account, or one from another platform. */
+private class SheetEntry(
+    val name: String, val handle: String, val avatar: String, val provider: com.gitplay.app.data.Provider?, val active: Boolean,
+    val github: Account?, val other: com.gitplay.app.data.ProviderAccount?,
+)
+
+private fun com.gitplay.app.data.ProviderAccount.pageUrl() = when (provider) {
+    com.gitplay.app.data.Provider.GitLab -> "https://gitlab.com/$handle"
+    com.gitplay.app.data.Provider.Bitbucket -> "https://bitbucket.org/$handle/"
+    com.gitplay.app.data.Provider.Azure -> "https://dev.azure.com/$extra"
+}
+
+/** Everyone signed in on this device, on any platform. Tap to switch, add another, or log out. */
 @Composable
-private fun AccountSheet(
+internal fun AccountSheet(
     accounts: List<Account>,
     activeLogin: String?,
     onDismiss: () -> Unit,
@@ -729,15 +741,22 @@ private fun AccountSheet(
     onAdd: () -> Unit,
     onRemove: (String) -> Unit,
     onSignOut: () -> Unit,
-    onProfile: (String) -> Unit,
+    onProfile: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState()
+    val store = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.gitplay.app.GitPlayApp).container.providers
+    val others by store.accounts.collectAsStateWithLifecycle()
+    val activeOther by store.active.collectAsStateWithLifecycle()
     var confirmRemove by remember { mutableStateOf<Account?>(null) }
+    var confirmOther by remember { mutableStateOf<com.gitplay.app.data.ProviderAccount?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
-    val ordered = remember(accounts, activeLogin) {
-        accounts.sortedByDescending { it.login.equals(activeLogin, ignoreCase = true) }
+    val entries = remember(accounts, others, activeLogin, activeOther) {
+        (accounts.map { SheetEntry(it.name ?: it.login, it.login, it.avatarUrl, null, activeOther == null && it.login.equals(activeLogin, ignoreCase = true), it, null) } +
+            others.map { SheetEntry(it.name, it.handle, it.avatarUrl, it.provider, it.id == activeOther?.id, null, it) })
+            .sortedByDescending { it.active }
     }
+    val activeHandle = activeOther?.handle ?: activeLogin
 
     confirmRemove?.let { account ->
         AlertDialog(
@@ -746,6 +765,15 @@ private fun AccountSheet(
             text = { Text("@${account.login} is signed out on this device. You’ll need to sign in again to use it.") },
             confirmButton = { TextButton(onClick = { confirmRemove = null; onRemove(account.login) }) { Text("Log out", color = scheme.error) } },
             dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+        )
+    }
+    confirmOther?.let { other ->
+        AlertDialog(
+            onDismissRequest = { confirmOther = null },
+            title = { Text("Log out of @${other.handle}?") },
+            text = { Text("Its token is removed from this device. You’ll need to sign in again to use it.") },
+            confirmButton = { TextButton(onClick = { confirmOther = null; onDismiss(); store.remove(other.id) }) { Text("Log out", color = scheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmOther = null }) { Text("Cancel") } },
         )
     }
     if (confirmSignOut) {
@@ -774,73 +802,82 @@ private fun AccountSheet(
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
             )
-            ordered.forEach { account ->
-                val active = account.login.equals(activeLogin, ignoreCase = true)
+            entries.forEach { e ->
+                val platform = e.provider?.label ?: "GitHub"
+                val switchTo: () -> Unit = {
+                    if (e.github != null) onSwitch(e.github.login) else { onDismiss(); store.activate(e.other!!.id) }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp))
-                        .clickable(enabled = !active) { onSwitch(account.login) }
+                        .clickable(enabled = !e.active, onClick = switchTo)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Avatar(account.avatarUrl, 44.dp, openable = false)
+                    com.gitplay.app.ui.auth.AccountFace(e.avatar, e.provider, 44.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(account.name ?: account.login, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(e.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (active) "@${account.login} · in use" else "@${account.login}",
+                            if (e.active) "@${e.handle} · in use" else "@${e.handle}",
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
                         )
                     }
-                    if (active) Icon(Icons.Default.Check, "In use", tint = scheme.primary)
+                    if (e.active) Icon(Icons.Default.Check, "In use", tint = scheme.primary)
                     AccountMenu(
-                        account = account,
-                        active = active,
-                        onSwitch = { onSwitch(account.login) },
-                        onProfile = { onProfile(account.login) },
-                        onLogout = { if (active) confirmSignOut = true else confirmRemove = account },
+                        name = e.name, handle = e.handle, platform = platform,
+                        pageUrl = e.other?.pageUrl() ?: "https://github.com/${e.handle}",
+                        active = e.active,
+                        onSwitch = switchTo,
+                        onProfile = if (e.github != null && onProfile != null) ({ onProfile(e.handle) }) else null,
+                        onLogout = {
+                            when {
+                                e.other != null -> confirmOther = e.other
+                                e.active -> confirmSignOut = true
+                                else -> confirmRemove = e.github
+                            }
+                        },
                     )
                 }
             }
-            com.gitplay.app.ui.auth.ProviderAccountRows()
             SheetAction("Add another account", painterResource(Ic.Add), scheme.onSurface, onAdd)
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = scheme.onSurface.copy(alpha = 0.08f))
             SheetAction(
-                if (activeLogin != null) "Log out of @$activeLogin" else "Log out",
+                if (activeHandle != null) "Log out of @$activeHandle" else "Log out",
                 painterResource(Ic.Logout), scheme.error,
-            ) { confirmSignOut = true }
+            ) { if (activeOther != null) confirmOther = activeOther else confirmSignOut = true }
         }
     }
 }
 
 /** The three dots on an account row. Everything you can do with that one account, named after it. */
 @Composable
-private fun AccountMenu(account: Account, active: Boolean, onSwitch: () -> Unit, onProfile: () -> Unit, onLogout: () -> Unit) {
+private fun AccountMenu(name: String, handle: String, platform: String, pageUrl: String, active: Boolean, onSwitch: () -> Unit, onProfile: (() -> Unit)?, onLogout: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     val uriHandler = LocalUriHandler.current
     var open by remember { mutableStateOf(false) }
-    val handle = "@${account.login}"
+    val at = "@$handle"
     Box {
         IconButton(onClick = { open = true }) {
-            Icon(painterResource(Ic.MoreHoriz), "More options for $handle", Modifier.size(22.dp), tint = scheme.onSurfaceVariant)
+            Icon(painterResource(Ic.MoreHoriz), "More options for $at", Modifier.size(22.dp), tint = scheme.onSurfaceVariant)
         }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(account.name ?: account.login, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(handle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(at, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.onSurface.copy(alpha = 0.08f))
-            if (!active) MenuEntry("Switch to $handle", Ic.SwitchAccount) { open = false; onSwitch() }
-            MenuEntry("View profile", Ic.People) { open = false; onProfile() }
+            if (!active) MenuEntry("Switch to $at", Ic.SwitchAccount) { open = false; onSwitch() }
+            if (onProfile != null) MenuEntry("View profile", Ic.People) { open = false; onProfile() }
             MenuEntry("Copy username", Ic.Copy) {
                 open = false
                 context.getSystemService(android.content.ClipboardManager::class.java)
-                    ?.setPrimaryClip(android.content.ClipData.newPlainText("GitHub username", handle))
-                com.gitplay.app.ui.components.confirmCopied(context, "Copied $handle")
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("$platform username", at))
+                com.gitplay.app.ui.components.confirmCopied(context, "Copied $at")
             }
-            MenuEntry("Open on GitHub", Ic.OpenNew) { open = false; uriHandler.openUri("https://github.com/${account.login}") }
+            MenuEntry("Open on $platform", Ic.OpenNew) { open = false; uriHandler.openUri(pageUrl) }
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.onSurface.copy(alpha = 0.08f))
-            MenuEntry("Log out of $handle", Ic.Logout, scheme.error) { open = false; onLogout() }
+            MenuEntry("Log out of $at", Ic.Logout, scheme.error) { open = false; onLogout() }
         }
     }
 }

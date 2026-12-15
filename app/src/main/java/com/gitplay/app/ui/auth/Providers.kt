@@ -55,31 +55,6 @@ private fun Mark(p: Provider) = Box(Modifier.size(40.dp).clip(CircleShape).backg
 }
 
 @Composable
-private fun AccountRow(title: String, subtitle: String, leading: @Composable () -> Unit, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        leading()
-        Column {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-    }
-}
-
-/** Connected GitLab, Bitbucket and Azure DevOps accounts; tap to switch. */
-@Composable
-fun ProviderAccountRows(skip: String? = null) {
-    val store = providers()
-    val all by store.accounts.collectAsState()
-    all.filter { it.id != skip }.forEach { a ->
-        AccountRow(a.name, "${a.provider.label} · ${a.handle}", { Mark(a.provider) }) { store.activate(a.id) }
-    }
-}
-
-@Composable
 private fun ConnectSheet(p: Provider, onDismiss: () -> Unit) {
     val store = providers()
     val uri = LocalUriHandler.current
@@ -114,41 +89,27 @@ private fun ConnectSheet(p: Provider, onDismiss: () -> Unit) {
     }
 }
 
-/** An account's picture with its platform's mark on the corner. A null [p] means GitHub. */
+/** An account's own picture with its platform's small mark beneath it. A null [p] means GitHub. */
 @Composable
-private fun Face(url: String, p: Provider?) = Box(Modifier.size(52.dp)) {
-    if (url.isBlank() && p != null) Mark(p) else Avatar(url, 48.dp, openable = false)
-    Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface), Alignment.Center) {
-        if (p != null) Logo(p, 15.dp) else Icon(painterResource(Ic.GitHub), null, Modifier.size(17.dp))
+fun AccountFace(url: String, p: Provider?, size: Dp = 44.dp) = Box(Modifier.size(size + 6.dp)) {
+    if (url.isBlank() && p != null) Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)), Alignment.Center) { Logo(p, size / 2) }
+    else Avatar(url, size, openable = false)
+    Box(Modifier.align(Alignment.BottomEnd).size(21.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface), Alignment.Center) {
+        if (p != null) Logo(p, 14.dp) else Icon(painterResource(Ic.GitHub), null, Modifier.size(16.dp))
     }
 }
 
+/** A non-GitHub account: its repositories, with the same account sheet GitHub uses one tap away. */
 @Composable
-private fun SwitchRow(name: String, sub: String, face: @Composable () -> Unit, current: Boolean, onClick: () -> Unit) = ListItem(
-    leadingContent = face,
-    headlineContent = { Text(name, maxLines = 1) },
-    supportingContent = { Text(sub, maxLines = 1) },
-    trailingContent = if (current) ({ Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary) }) else null,
-    modifier = Modifier.clickable(onClick = onClick),
-)
-
-@Composable
-private fun RowScope.AddChoice(label: String, onClick: () -> Unit, mark: @Composable () -> Unit) = Column(
-    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
-    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+fun ProviderHomeScreen(
+    a: ProviderAccount,
+    github: List<com.gitplay.app.data.Account>,
+    onGitHub: (String) -> Unit,
+    onAddGitHub: () -> Unit,
+    onRemoveGitHub: (String) -> Unit,
 ) {
-    mark()
-    Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-}
-
-/** A non-GitHub account: its repositories, with the account switcher one tap away. */
-@Composable
-fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Account>, onGitHub: (String) -> Unit, onAddGitHub: () -> Unit) {
     val store = providers()
-    val all by store.accounts.collectAsState()
-    var account by remember(a.id) { mutableStateOf(false) }
-    val signIn = rememberBrowserSignIn()
-    var leaving by remember { mutableStateOf(false) }
+    var sheet by remember(a.id) { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     val host = remember(a.id, a.name) { store.host(a) }
     if (settings) {
@@ -156,50 +117,21 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
         ProviderSettingsScreen { settings = false }
         return
     }
-    if (host != null && !account) {
-        key(a.id) { HostBrowser(a, host, { account = true }, { settings = true }) }
-        return
-    }
-    BackHandler(enabled = account) { account = false }
-    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
-        BackTopBar("Accounts", onBack = { account = false })
-    }) { pad ->
-        Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
-            // The account in use comes first.
-            all.sortedBy { it.id != a.id }.forEach { p ->
-                SwitchRow(p.name, "${p.provider.label} · ${p.handle}", { Face(p.avatarUrl, p.provider) }, p.id == a.id) {
-                    if (p.id == a.id) account = false else store.activate(p.id)
-                }
-            }
-            github.forEach { g ->
-                SwitchRow(g.name ?: g.login, "GitHub · ${g.login}", { Face(g.avatarUrl, null) }, false) {
-                    store.activate(null)
-                    onGitHub(g.login)
-                }
-            }
-            if (host == null) Text("This saved sign-in can’t be read. Log out and connect again.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-            HorizontalDivider(Modifier.padding(16.dp))
-            SwitchRow("Settings", "Theme, file icons and code", { Icon(painterResource(R.drawable.ic_menu_settings), null, Modifier.size(24.dp)) }, false) { settings = true }
-            HorizontalDivider(Modifier.padding(16.dp))
-            Text("Add account", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.fillMaxWidth().padding(8.dp)) {
-                AddChoice("GitHub", { store.activate(null); onAddGitHub() }) { Icon(painterResource(Ic.GitHub), null, Modifier.size(40.dp).padding(6.dp)) }
-                Provider.entries.forEach { p ->
-                    AddChoice(if (p == Provider.Azure) "Azure" else p.label, { signIn(p) }) { Mark(p) }
-                }
-            }
-            Box(Modifier.padding(horizontal = 4.dp)) { OtherWays(null) }
-            TextButton(onClick = { leaving = true }, Modifier.padding(horizontal = 4.dp, vertical = 12.dp)) {
-                Text("Log out of ${a.handle}", color = MaterialTheme.colorScheme.error)
-            }
+    if (host != null) key(a.id) { HostBrowser(a, host, { sheet = true }, { settings = true }) }
+    else Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+        Column(Modifier.padding(pad).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("This saved sign-in can’t be read. Log out and connect again.", style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = { sheet = true }) { Text("Accounts") }
         }
     }
-    if (leaving) AlertDialog(
-        onDismissRequest = { leaving = false },
-        title = { Text("Log out of ${a.handle}?") },
-        text = { Text("Its token is removed from this device.") },
-        confirmButton = { TextButton(onClick = { leaving = false; store.remove(a.id) }) { Text("Log out") } },
-        dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
+    if (sheet) com.gitplay.app.ui.home.AccountSheet(
+        accounts = github,
+        activeLogin = null,
+        onDismiss = { sheet = false },
+        onSwitch = { login -> sheet = false; store.activate(null); onGitHub(login) },
+        onAdd = { sheet = false; onAddGitHub() },
+        onRemove = onRemoveGitHub,
+        onSignOut = { sheet = false; store.remove(a.id) },
     )
 }
 

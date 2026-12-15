@@ -2,6 +2,8 @@
 
 package com.gitplay.app.ui.auth
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -78,16 +80,22 @@ import com.gitplay.app.ui.components.rememberAmbient
 @Composable
 fun LoginScreen(
     vm: AuthViewModel,
-    accounts: StateFlow<List<Account>>,
-    onUseAccount: (String) -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val colors = MaterialTheme.colorScheme
     val ambient = rememberAmbient()
+    val hasAccounts = onBack != null
 
+    if (onBack != null) androidx.activity.compose.BackHandler(onBack = onBack)
     Box(Modifier.fillMaxSize().drawBehind { ambient(Offset.Zero) }) {
+        if (onBack != null) Box(
+            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 16.dp, top = 8.dp).size(48.dp)
+                .glass(CircleShape, tint = 0.35f).clip(CircleShape).clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.onSurface) }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
@@ -165,36 +173,14 @@ fun LoginScreen(
                 }
 
                 else -> {
-                    val saved by accounts.collectAsStateWithLifecycle()
-                    val others by (context.applicationContext as com.gitplay.app.GitPlayApp).container.providers.accounts.collectAsStateWithLifecycle()
-                    if (saved.isEmpty() && others.isEmpty()) {
+                    // The sign-in options only. Accounts already on this device are reached with Back.
+                    if (!hasAccounts) {
                         Column(
                             Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, ambient).padding(vertical = 6.dp, horizontal = 18.dp),
                         ) {
                             FeatureLine(Ic.Book, "Your repositories", "Browse code, branches and READMEs")
                             FeatureLine(Ic.Pull, "Issues & pull requests", "Review diffs, comment and follow up")
                             FeatureLine(Ic.Explore, "Explore", "Search repositories, people and code")
-                        }
-                    } else {
-                        // Other accounts are already signed in on this device: one tap and you are back.
-                        Column(
-                            Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp), 28.dp, ambient).padding(vertical = 10.dp, horizontal = 18.dp),
-                        ) {
-                            Text("Continue as", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                            saved.take(3).forEach { account ->
-                                Row(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onUseAccount(account.login) }.padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    Avatar(account.avatarUrl, 40.dp, openable = false)
-                                    Column(Modifier.weight(1f)) {
-                                        Text(account.name ?: account.login, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                        Text("@${account.login}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
-                                    }
-                                }
-                            }
-                            ProviderAccountRows()
                         }
                     }
                     Spacer(Modifier.height(16.dp))

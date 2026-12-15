@@ -40,6 +40,9 @@ class TokenStore(context: Context) {
 
     fun get(): String? = _token.value
 
+    /** Where Back on the sign-in screen goes: a GitHub login, or "provider:<id>". Not saved. */
+    @Volatile var returnTo: String? = null
+
     /** A new sign-in just produced [token]. Which account it belongs to is learned when the profile loads ([register]). */
     fun save(token: String) = synchronized(lock) {
         // If the Keystore is broken (some devices after a lock-screen change), stay signed in for this session

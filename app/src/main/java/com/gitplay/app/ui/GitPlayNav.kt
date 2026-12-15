@@ -282,7 +282,7 @@ fun GitPlayRoot(container: AppContainer) {
     val account = other
     if (account != null) {
         val github by mainVm.accounts.collectAsStateWithLifecycle()
-        com.gitplay.app.ui.auth.ProviderHomeScreen(account, github, mainVm::switchAccount) { mainVm.addAccount() }
+        com.gitplay.app.ui.auth.ProviderHomeScreen(account, github, mainVm::switchAccount, { mainVm.addAccount("provider:${account.id}") }, mainVm::removeAccount)
         return
     }
     val me = (mainVm.user.collectAsStateWithLifecycle().value as? UiState.Success)?.data?.login
@@ -363,7 +363,22 @@ fun GitPlayRoot(container: AppContainer) {
             }
         }
 
-        page(LOGIN) { LoginScreen(authVm, accounts = mainVm.accounts, onUseAccount = mainVm::switchAccount) }
+        page(LOGIN) {
+            val saved by mainVm.accounts.collectAsStateWithLifecycle()
+            val others by container.providers.accounts.collectAsStateWithLifecycle()
+            // Back only exists when another account is signed in to go back to.
+            val back: (() -> Unit)? = if (saved.isEmpty() && others.isEmpty()) null else ({
+                val target = container.tokenStore.returnTo
+                when {
+                    target != null && target.startsWith("provider:") && others.any { it.id == target.removePrefix("provider:") } ->
+                        container.providers.activate(target.removePrefix("provider:"))
+                    target != null && saved.any { it.login.equals(target, ignoreCase = true) } -> mainVm.switchAccount(target)
+                    saved.isNotEmpty() -> mainVm.switchAccount(saved.first().login)
+                    else -> container.providers.activate(others.first().id)
+                }
+            })
+            LoginScreen(authVm, onBack = back)
+        }
 
         page(HOME, maxWidth = androidx.compose.ui.unit.Dp.Unspecified) {
             HomeShell(main = mainVm, explore = exploreVm, work = workVm, prefs = container.prefs, actions = actions, commands = container.homeCommand)

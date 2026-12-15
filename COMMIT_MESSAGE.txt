@@ -1,7 +1,6 @@
-feat: add Azure DevOps write tools and Work tab
+feat: use one accounts window for every platform
 
-- Add pull request create, view changes, approve, request changes, complete and abandon
-- Add work item create, state change and comments
-- Add branch create, file edit and commit, and pipeline run and stop
-- Add Projects, My work items and To review to the shared menu
-- Fill in the Azure DevOps roadmap
+- Replace the GitLab, Bitbucket and Azure DevOps accounts page with the GitHub accounts window
+- Show profile pictures with a small platform logo and drop the platform name from the text
+- Add the three-dot menu to accounts from every platform
+- Remove the Continue as card from sign-in and add a Back arrow when another account exists
