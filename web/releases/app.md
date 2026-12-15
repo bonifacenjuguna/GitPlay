@@ -5,6 +5,15 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.18 — 2026-12-15
+- New file: create a file from the repository menu on GitLab, Bitbucket and Azure DevOps, with folders made by typing a / in the name, and commit it in one step
+- Upload files: pick one or many files from your phone into the folder you are viewing, add a commit message, and see how many replaced existing files; files over 25 MB are refused
+- Download: save any file, including images and other non-text files, to your phone from the file’s menu
+- Rename or move: change a file’s name or folder from its menu, and the app checks the new path is free first
+- Delete file: remove a file in its own commit after a confirmation
+- Copy path: copy a file’s path from its menu
+- File list: it reloads by itself after you create, upload, move, delete or edit a file
+
 ## v3.0.0-alpha.17 — 2026-12-15
 - Self-hosted GitLab: connect your company’s own GitLab server from Other ways to sign in, with its address and a token; the server name shows beside the account, and links and clone addresses use it
 - GitLab labels and assignees: see them on issues and merge requests, and add or remove them from the new Labels & Assignees button

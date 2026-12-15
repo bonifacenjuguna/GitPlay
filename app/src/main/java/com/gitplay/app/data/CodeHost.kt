@@ -6,7 +6,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import android.util.Base64
 import okhttp3.FormBody
+import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -84,6 +86,10 @@ interface CodeHost {
 interface WriteHost : CodeHost {
     suspend fun createBranch(repo: HostRepo, name: String, from: String)
     suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String)
+    /** Applies every change in one commit on [branch]. */
+    suspend fun commit(repo: HostRepo, branch: String, message: String, changes: List<FileChange>)
+    /** The file's exact bytes, for download. */
+    suspend fun raw(repo: HostRepo, ref: String, path: String): ByteArray
     suspend fun merge(repo: HostRepo, number: String)
     suspend fun mine(changes: Boolean): List<HostThread>
     suspend fun pipelines(repo: HostRepo, ref: String): List<HostRun>
@@ -95,6 +101,29 @@ private fun cleanLog(raw: String) = raw.replace(Regex("\u001B\\[[0-9;?]*[A-Za-z]
 
 private const val MAX_FILE = 1_000_000L
 private const val MAX_JSON = 4_000_000L
+/** The most one file may weigh when it is uploaded or downloaded on the phone. */
+const val MAX_TRANSFER = 25_000_000L
+
+private fun Response.bytesWhole(max: Long): ByteArray {
+    val body = body ?: return ByteArray(0)
+    require(body.contentLength() <= max) { "This file is too large to move on the phone (limit 25 MB)." }
+    val data = body.source().readByteArray(max + 1)
+    require(data.size <= max) { "This file is too large to move on the phone (limit 25 MB)." }
+    return data
+}
+
+private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+/** One change in a single commit: add or replace a file, delete one, or move one to a new path. */
+sealed interface FileChange {
+    class Put(val path: String, val bytes: ByteArray, val replace: Boolean) : FileChange
+    class Remove(val path: String) : FileChange
+    class Move(val from: String, val to: String) : FileChange
+}
+
+/** The full paths that already exist in [dir], so an upload knows what it replaces. */
+suspend fun CodeHost.existing(repo: HostRepo, ref: String, dir: String): Set<String> =
+    runCatching { tree(repo, ref, dir).map { it.path } }.getOrDefault(emptyList()).toSet()
 
 /** A cut-off body must never be shown or committed back, so anything over the limit is refused. */
 private fun Response.whole(max: Long): String {
@@ -314,6 +343,28 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
         val body = JSONObject().put("branch", branch).put("commit_message", message).put("actions", JSONArray().put(action))
         call(url("projects", repo.id, "repository", "commits"), "POST", body.toString().toRequestBody("application/json".toMediaType()))
     }
+
+    override suspend fun commit(repo: HostRepo, branch: String, message: String, changes: List<FileChange>) {
+        val actions = JSONArray()
+        changes.forEach { c ->
+            actions.put(when (c) {
+                is FileChange.Put -> JSONObject().put("action", if (c.replace) "update" else "create").put("file_path", c.path)
+                    .put("content", b64(c.bytes)).put("encoding", "base64")
+                is FileChange.Remove -> JSONObject().put("action", "delete").put("file_path", c.path)
+                is FileChange.Move -> JSONObject().put("action", "move").put("file_path", c.to).put("previous_path", c.from)
+            })
+        }
+        val body = JSONObject().put("branch", branch).put("commit_message", message).put("actions", actions)
+        call(url("projects", repo.id, "repository", "commits"), "POST", body.toString().toRequestBody("application/json".toMediaType()))
+    }
+
+    override suspend fun raw(repo: HostRepo, ref: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url("projects", repo.id, "repository", "files", path, "raw", query = mapOf("ref" to ref))).header("Authorization", auth()).build()
+        http.newCall(request).execute().use {
+            require(it.isSuccessful) { "GitLab answered ${it.code}." }
+            it.bytesWhole(MAX_TRANSFER)
+        }
+    }
 }
 
 /** Bitbucket Cloud. Repositories are listed one workspace at a time, and there is no issue tracker. */
@@ -449,6 +500,30 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     override suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
         // The leading "/" keeps a file called "message" or "branch" from colliding with those fields.
         call(repoUrl(repo, "src"), FormBody.Builder().add("message", message).add("branch", branch).add("/$path", content).build())
+    }
+
+    override suspend fun commit(repo: HostRepo, branch: String, message: String, changes: List<FileChange>) {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("message", message).addFormDataPart("branch", branch)
+        // Bitbucket has no move: write the file at its new path, then delete the old one.
+        changes.forEach { c ->
+            when (c) {
+                is FileChange.Put -> form.addFormDataPart("/${c.path}", c.path.substringAfterLast('/'), c.bytes.toRequestBody("application/octet-stream".toMediaType()))
+                is FileChange.Remove -> form.addFormDataPart("files", c.path)
+                is FileChange.Move -> {
+                    form.addFormDataPart("/${c.to}", c.to.substringAfterLast('/'), raw(repo, branch, c.from).toRequestBody("application/octet-stream".toMediaType()))
+                    form.addFormDataPart("files", c.from)
+                }
+            }
+        }
+        call(repoUrl(repo, "src"), form.build())
+    }
+
+    override suspend fun raw(repo: HostRepo, ref: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(repoUrl(repo, "src", head(repo, ref), *path.split('/').toTypedArray())).header("Authorization", auth()).build()
+        http.newCall(request).execute().use {
+            require(it.isSuccessful) { "Bitbucket answered ${it.code}." }
+            it.bytesWhole(MAX_TRANSFER)
+        }
     }
 
     suspend fun createPull(repo: HostRepo, title: String, text: String, source: String, target: String) {
@@ -739,6 +814,30 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         val commit = JSONObject().put("comment", message).put("changes", JSONArray().put(change))
         val update = JSONObject().put("name", "refs/heads/$branch").put("oldObjectId", head(repo, branch))
         call(git(repo, "pushes"), JSONObject().put("refUpdates", JSONArray().put(update)).put("commits", JSONArray().put(commit)))
+    }
+
+    override suspend fun commit(repo: HostRepo, branch: String, message: String, changes: List<FileChange>) {
+        val list = JSONArray()
+        changes.forEach { c ->
+            list.put(when (c) {
+                is FileChange.Put -> JSONObject().put("changeType", if (c.replace) "edit" else "add").put("item", JSONObject().put("path", "/${c.path}"))
+                    .put("newContent", JSONObject().put("content", b64(c.bytes)).put("contentType", "base64encoded"))
+                is FileChange.Remove -> JSONObject().put("changeType", "delete").put("item", JSONObject().put("path", "/${c.path}"))
+                is FileChange.Move -> JSONObject().put("changeType", "rename").put("sourceServerItem", "/${c.from}").put("item", JSONObject().put("path", "/${c.to}"))
+            })
+        }
+        val commit = JSONObject().put("comment", message).put("changes", list)
+        val update = JSONObject().put("name", "refs/heads/$branch").put("oldObjectId", head(repo, branch))
+        call(git(repo, "pushes"), JSONObject().put("refUpdates", JSONArray().put(update)).put("commits", JSONArray().put(commit)))
+    }
+
+    override suspend fun raw(repo: HostRepo, ref: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder().header("Authorization", auth()).header("Accept", "application/octet-stream")
+            .url(git(repo, "items", query = at(ref) + listOf("path" to "/$path", "download" to "true", "\$format" to "octetStream"))).build()
+        http.newCall(request).execute().use {
+            require(it.isSuccessful) { "Azure DevOps answered ${it.code}." }
+            it.bytesWhole(MAX_TRANSFER)
+        }
     }
 
     // ----- Pull requests -----

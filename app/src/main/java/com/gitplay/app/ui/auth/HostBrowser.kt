@@ -2,7 +2,11 @@
 
 package com.gitplay.app.ui.auth
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,7 +62,9 @@ import com.gitplay.app.ui.home.SwitchPill
 import com.gitplay.app.ui.repo.PillTabs
 import com.gitplay.app.ui.theme.StatusColors
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private sealed interface Page
@@ -68,6 +74,35 @@ private class RepoPage(val repo: HostRepo) : Page {
     var dir by mutableStateOf("")
 }
 private class FilePage(val repo: HostRepo, val ref: String, val path: String) : Page
+private class NewFilePage(val repo: HostRepo, val ref: String, val dir: String) : Page
+
+/** Goes up after any commit that adds, moves or removes files, so the file list reloads. */
+private var treeStamp by mutableIntStateOf(0)
+
+private data class Picked(val uri: Uri, val name: String, val size: Long)
+
+private fun picked(context: android.content.Context, uri: Uri): Picked {
+    var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank { "file" }
+    var size = -1L
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst()) {
+                it.getString(0)?.let { n -> name = n }
+                if (!it.isNull(1)) size = it.getLong(1)
+            }
+        }
+    }
+    return Picked(uri, name, size)
+}
+
+private fun sizeText(bytes: Long) = when {
+    bytes < 0 -> ""
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> "%.1f MB".format(bytes / 1048576.0)
+}
+
+private fun badPath(path: String) = path.isBlank() || path.startsWith("/") || path.endsWith("/") || path.split('/').any { it.isBlank() || it == "." || it == ".." }
 private class EditPage(val repo: HostRepo, val ref: String, val path: String) : Page
 private class ThreadPage(val repo: HostRepo, val changes: Boolean, val thread: HostThread) : Page
 private class GroupPage(val group: HostRepo) : Page
@@ -583,7 +618,10 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
         is FilePage -> {
             val name = page.path.substringAfterLast('/')
             BackTopBar(name, back, subtitle = page.path.substringBeforeLast('/', "").ifEmpty { null }, actions = {
-                if (tools != null) IconButton(onClick = { open(EditPage(page.repo, page.ref, page.path)) }) { Icon(Icons.Default.Edit, "Edit") }
+                if (tools != null) {
+                    IconButton(onClick = { open(EditPage(page.repo, page.ref, page.path)) }) { Icon(Icons.Default.Edit, "Edit") }
+                    FileMenu(tools, page, run, pop)
+                }
             })
             FileBody(host, page)
         }
@@ -607,11 +645,45 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
                         onClick = {
                             run {
                                 require(host.file(page.repo, page.ref, page.path) == text) { "This file changed since you opened it. Copy your edit, then open it again." }
-                                tools!!.editFile(page.repo, page.ref, page.path, draft, message.trim()); pop(2); "Committed to ${page.ref}"
+                                tools!!.editFile(page.repo, page.ref, page.path, draft, message.trim()); treeStamp++; pop(2); "Committed to ${page.ref}"
                             }
                         },
                     ) { Text("Commit to ${page.ref}") }
                 }
+            }
+        }
+        is NewFilePage -> {
+            BackTopBar("New file", back, subtitle = "${page.repo.name} · ${page.ref}")
+            Column(Modifier.fillMaxSize().imePadding().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var name by remember { mutableStateOf("") }
+                var text by remember { mutableStateOf("") }
+                var message by remember { mutableStateOf("") }
+                val prefix = if (page.dir.isEmpty()) "" else page.dir + "/"
+                val path = prefix + name.trim()
+                OutlinedTextField(
+                    name, { name = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("File name") }, singleLine = true,
+                    prefix = if (prefix.isEmpty()) null else ({ Text(prefix, maxLines = 1, overflow = TextOverflow.Ellipsis) }),
+                    supportingText = { Text("Use a / in the name to make folders, like docs/guide.md") },
+                    isError = name.isNotBlank() && badPath(name.trim()),
+                )
+                OutlinedTextField(
+                    text, { text = it }, Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Content") },
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = MaterialTheme.typography.bodySmall.fontSize),
+                )
+                OutlinedTextField(
+                    message, { message = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true,
+                    label = { Text("Commit message") }, placeholder = { Text("Add ${name.trim().substringAfterLast('/').ifEmpty { "file" }}") },
+                )
+                Button(
+                    enabled = name.isNotBlank() && !badPath(name.trim()), modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        run {
+                            require(path !in tools!!.existing(page.repo, page.ref, path.substringBeforeLast('/', ""))) { "A file called ${path.substringAfterLast('/')} is already there. Open it and edit it instead." }
+                            tools.commit(page.repo, page.ref, message.trim().ifEmpty { "Add ${path.substringAfterLast('/')}" }, listOf(FileChange.Put(path, text.toByteArray(), false)))
+                            treeStamp++; pop(1); "Created ${path.substringAfterLast('/')}"
+                        }
+                    },
+                ) { Text("Commit to ${page.ref}") }
             }
         }
         is NewIssuePage -> {
@@ -820,6 +892,59 @@ private fun RunBuild(az: AzureHost, repo: HostRepo, ref: String, run: Run, done:
 }
 
 @Composable
+private fun FileMenu(tools: WriteHost, page: FilePage, run: Run, pop: (Int) -> Unit) {
+    val context = LocalContext.current
+    val name = page.path.substringAfterLast('/')
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri != null) run {
+            val data = tools.raw(page.repo, page.ref, page.path)
+            withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openOutputStream(uri)) { "Couldn't write that file." }.use { it.write(data) } }
+            "Saved $name (${sizeText(data.size.toLong())})"
+        }
+    }
+    Box {
+        IconButton(onClick = { menu = true }) { Icon(painterResource(Ic.MoreHoriz), "More") }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text("Download") }, { menu = false; save.launch(name) })
+            DropdownMenuItem({ Text("Copy path") }, { menu = false; copyText(context, "File path", page.path) })
+            DropdownMenuItem({ Text("Rename or move") }, { menu = false; renaming = true })
+            DropdownMenuItem({ Text("Delete file", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true })
+        }
+    }
+    if (deleting) Confirm("Delete file?", "$name will be deleted from ${page.ref} in a new commit. You can restore it from the history.", "Delete", { deleting = false }) {
+        run { tools.commit(page.repo, page.ref, "Delete $name", listOf(FileChange.Remove(page.path))); treeStamp++; pop(1); "Deleted $name" }
+    }
+    if (renaming) {
+        var target by remember { mutableStateOf(page.path) }
+        val clean = target.trim()
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename or move") },
+            text = {
+                OutlinedTextField(
+                    target, { target = it }, shape = RoundedCornerShape(16.dp), label = { Text("New path") },
+                    supportingText = { Text("Change the folders in the path to move the file") }, isError = clean.isNotEmpty() && badPath(clean),
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = clean != page.path && !badPath(clean), onClick = {
+                    renaming = false
+                    run {
+                        require(clean !in tools.existing(page.repo, page.ref, clean.substringBeforeLast('/', ""))) { "Something called ${clean.substringAfterLast('/')} is already there." }
+                        tools.commit(page.repo, page.ref, "Rename $name to ${clean.substringAfterLast('/')}".takeIf { clean.substringBeforeLast('/', "") == page.path.substringBeforeLast('/', "") } ?: "Move $name to ${clean.substringBeforeLast('/', "top folder")}", listOf(FileChange.Move(page.path, clean)))
+                        treeStamp++; pop(1); "Moved to $clean"
+                    }
+                }) { Text("Move") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
 private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) -> Unit) {
     val gl = tools as? GitLabHost
     val bb = tools as? BitbucketHost
@@ -830,6 +955,10 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) ->
     var menu by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var uploads by remember { mutableStateOf<List<Picked>>(emptyList()) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uploads = uris.map { picked(context, it) }
+    }
     var starred by remember(repo.id) { mutableStateOf(false) }
     LaunchedEffect(repo.id) { starred = gl != null && runCatching { repo.id in gl.starredIds() }.getOrDefault(false) }
     Box {
@@ -841,6 +970,8 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) ->
                 DropdownMenuItem({ Text("Copy clone URL") }, { menu = false; copyText(context, "Clone URL", clone) })
                 DropdownMenuItem({ Text("Share link") }, { menu = false; shareText(context, clone.removeSuffix(".git")) })
             }
+            DropdownMenuItem({ Text("New file") }, { menu = false; open(NewFilePage(repo, ref, page.dir)) })
+            DropdownMenuItem({ Text("Upload files") }, { menu = false; pick.launch(arrayOf("*/*")) })
             if (gl != null) DropdownMenuItem({ Text("Search code") }, { menu = false; open(SearchPage(repo, ref)) })
             DropdownMenuItem({ Text("New branch from $ref") }, { menu = false; naming = true })
             if ((bb != null || gl != null) && ref != repo.branch) DropdownMenuItem({ Text("Delete branch $ref") }, { menu = false; deleting = true })
@@ -848,6 +979,46 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) ->
     }
     if (deleting && (bb != null || gl != null)) Confirm("Delete branch?", "$ref will be deleted on ${if (gl != null) "GitLab" else "Bitbucket"}.", "Delete", { deleting = false }) {
         run { if (gl != null) gl.deleteBranch(repo, ref) else bb!!.deleteBranch(repo, ref); page.ref = repo.branch; page.dir = ""; "Branch $ref deleted" }
+    }
+    if (uploads.isNotEmpty()) {
+        var message by remember(uploads) { mutableStateOf("") }
+        val tooBig = uploads.any { it.size > MAX_TRANSFER }
+        val fallback = if (uploads.size == 1) "Add ${uploads[0].name}" else "Add ${uploads.size} files"
+        AlertDialog(
+            onDismissRequest = { uploads = emptyList() },
+            title = { Text(if (uploads.size == 1) "Upload 1 file" else "Upload ${uploads.size} files") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("To ${if (page.dir.isEmpty()) "the top folder" else page.dir} on $ref", style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                        uploads.forEach { Text("${it.name}  ${sizeText(it.size)}".trim(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                    if (tooBig) Text("Files over 25 MB can't be uploaded from the phone.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(message, { message = it }, singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Commit message") }, placeholder = { Text(fallback) })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !tooBig, onClick = {
+                    val files = uploads
+                    uploads = emptyList()
+                    run {
+                        val taken = tools.existing(repo, ref, page.dir)
+                        val changes = files.map { f ->
+                            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() } }
+                                ?: throw IllegalStateException("Couldn't read ${f.name}.")
+                            require(bytes.size <= MAX_TRANSFER) { "${f.name} is over 25 MB." }
+                            val path = if (page.dir.isEmpty()) f.name else "${page.dir}/${f.name}"
+                            FileChange.Put(path, bytes, path in taken)
+                        }
+                        tools.commit(repo, ref, message.trim().ifEmpty { fallback }, changes)
+                        treeStamp++
+                        val replaced = changes.count { (it as FileChange.Put).replace }
+                        (if (changes.size == 1) "Uploaded ${files[0].name}" else "Uploaded ${changes.size} files") + if (replaced > 0) " ($replaced replaced)" else ""
+                    }
+                }) { Text("Upload") }
+            },
+            dismissButton = { TextButton(onClick = { uploads = emptyList() }) { Text("Cancel") } },
+        )
     }
     if (naming) {
         var name by remember { mutableStateOf("") }
@@ -875,7 +1046,7 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
         if (page.tab < 2 || page.tab == 4) BranchPill(page.ref, if (page.tab == 0) page.dir else "") { picking = true }
         Box(Modifier.weight(1f)) {
             when (page.tab) {
-                0 -> Load(page.ref to page.dir, { host.tree(repo, page.ref, page.dir) }) { entries ->
+                0 -> Load(Triple(page.ref, page.dir, treeStamp), { host.tree(repo, page.ref, page.dir) }) { entries ->
                     val sorted = entries.sortedWith(compareByDescending<HostEntry> { it.dir }.thenBy { it.name.lowercase() })
                     val readme = entries.firstOrNull { !it.dir && it.name.equals("README.md", true) }
                     if (entries.isEmpty()) Empty(Ic.Folder, "Empty folder", "There are no files here.")

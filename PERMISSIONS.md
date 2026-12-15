@@ -103,4 +103,16 @@ Choose **Other ways to sign in**, then **Self-hosted GitLab**, and enter the ser
 | Azure DevOps | Tags and the assignee on work items; labels and reviewers on pull requests | Work Items write for tags and the assignee, Code write for pull request labels and reviewers |
 | Azure DevOps (people list) | Choosing a person lists the members of the project's teams (`GET /_apis/projects/{project}/teams/{team}/members`) | Project and Team: Read (`vso.project`). Browser sign-in does not ask for it yet, so choosing a person may say it could not load the people; **Assign to me** still works, and a token with that scope does |
 
+### Files on GitLab, Bitbucket and Azure DevOps
+
+New file, upload, rename or move, delete and download use the same repository permissions as editing a file. Each change is one commit on the branch you are viewing.
+
+| Platform | What it calls | Needs |
+|---|---|---|
+| GitLab | `POST /projects/{id}/repository/commits` (create, update, delete, move; uploads are sent as base64); download is `GET /projects/{id}/repository/files/{path}/raw` | `api` (`read_api` can download, not change) |
+| Bitbucket | `POST /repositories/{workspace}/{repo}/src` (multipart; a move writes the new path and deletes the old one); download is `GET .../src/{commit}/{path}` | Repositories: read and write |
+| Azure DevOps | `POST .../git/repositories/{repo}/pushes` (add, edit, delete, rename; uploads are base64); download is `GET .../items?download=true` | Code: read and write (`vso.code_write`) |
+
+Files over 25 MB are refused on the phone. A protected branch refuses the commit on every platform, and the server's own message is shown.
+
 Setup is in [OAUTH.md](OAUTH.md).
