@@ -71,6 +71,8 @@ private class NewIssuePage(val repo: HostRepo) : Page
 private class NewPullPage(val repo: HostRepo) : Page
 private class DiffPage(val repo: HostRepo, val number: String) : Page
 
+private class HostTab(val label: String, val title: String, val icon: Int, val sections: List<Section>)
+
 private enum class Section { Repos, Starred, Groups, Todo, Issues, Merges, Review }
 
 /** The label of a section in the menu, and in the pill strip above its list. */
@@ -354,10 +356,11 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
             snack.showSnackbar(message)
         }
     }
-    val reposSections = when {
-        gl != null -> listOf(Section.Repos, Section.Starred, Section.Groups)
-        bb != null || az != null -> listOf(Section.Repos, Section.Groups)
-        else -> listOf(Section.Repos)
+    val reposSections = listOf(Section.Repos)
+    val librarySections = when {
+        gl != null -> listOf(Section.Starred, Section.Groups)
+        tools != null -> listOf(Section.Groups)
+        else -> emptyList()
     }
     val workSections = when {
         gl != null -> listOf(Section.Issues, Section.Merges, Section.Todo)
@@ -365,28 +368,33 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
         az != null -> listOf(Section.Issues, Section.Merges, Section.Review)
         else -> emptyList()
     }
-    val inWork = section in workSections
     val rail = useSideRail()
     val ambient = rememberAmbient()
     val backdrop = rememberGraphicsLayer()
     val openMenu: () -> Unit = { scope.launch { drawer.open() } }
     val go: (Section) -> Unit = { s -> section = s; stack.clear(); scope.launch { drawer.close() } }
-    val navItems = remember(tools != null) {
-        buildList {
-            add(NavBarItem("Repos") { painterResource(Ic.Book) })
-            if (tools != null) add(NavBarItem("Work") { painterResource(Ic.Work) })
-            add(NavBarItem("Accounts") { painterResource(Ic.SwitchAccount) })
-        }
-    }
-    val selectedTab = if (inWork) 1 else 0
-    val onTab: (Int) -> Unit = { i ->
-        when {
-            i == navItems.lastIndex -> onAccount()
-            i == 0 -> section = Section.Repos
-            else -> if (!inWork) section = workSections.first()
-        }
-    }
     val repoTitle = if (gl != null) "Projects" else "Repositories"
+    // Bottom bar: Repos, then the library (Starred and Groups, or Projects), then Work. Accounts live in the menu header.
+    val tabs = remember(gl != null, tools != null) {
+        buildList {
+            add(HostTab("Repos", repoTitle, Ic.Book, reposSections))
+            if (librarySections.isNotEmpty()) add(
+                if (gl != null) HostTab("Starred", "Library", R.drawable.ic_menu_star, librarySections)
+                else HostTab("Projects", "Projects", Ic.Org, librarySections),
+            )
+            if (workSections.isNotEmpty()) add(HostTab("Work", "Work", Ic.Work, workSections))
+        }
+    }
+    val current = tabs.firstOrNull { section in it.sections } ?: tabs.first()
+    val navItems = remember(tabs) { tabs.map { t -> NavBarItem(t.label) { painterResource(t.icon) } } }
+    val selectedTab = tabs.indexOf(current)
+    val onTab: (Int) -> Unit = { i -> if (tabs[i] != current) section = tabs[i].sections.first() }
+    val openWeb = androidx.compose.ui.platform.LocalUriHandler.current
+    val webHome = when (account.provider) {
+        Provider.GitLab -> "https://gitlab.com"
+        Provider.Bitbucket -> "https://bitbucket.org"
+        Provider.Azure -> "https://dev.azure.com/${account.extra}"
+    }
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && page != null) { back() }
@@ -418,7 +426,7 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
                     }
                     DrawerLabel("App")
                     DrawerItem("Settings", painterResource(R.drawable.ic_menu_settings)) { scope.launch { drawer.close() }; onSettings() }
-                    DrawerItem("Accounts", painterResource(Ic.SwitchAccount)) { scope.launch { drawer.close() }; onAccount() }
+                    DrawerItem("Open on ${account.provider.label}", painterResource(Ic.OpenNew)) { scope.launch { drawer.close() }; openWeb.openUri(webHome) }
                     Text(
                         "GitPlay v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelMedium,
@@ -446,8 +454,8 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
                     ) {
                         if (page == null) RootScreen(
                             host = host, section = section,
-                            sections = if (inWork) workSections else reposSections,
-                            title = if (inWork) "Work" else repoTitle,
+                            sections = current.sections,
+                            title = current.title,
                             onSection = { section = it },
                             search = search, onSearch = { search = it },
                             onMenu = openMenu, run = run, open = { stack.add(it) },

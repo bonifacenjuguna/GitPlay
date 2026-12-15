@@ -129,7 +129,7 @@ fun ProviderHomeScreen(
         activeLogin = null,
         onDismiss = { sheet = false },
         onSwitch = { login -> sheet = false; store.activate(null); onGitHub(login) },
-        onAdd = { sheet = false; onAddGitHub() },
+        onAdd = { sheet = false; store.activate(null); onAddGitHub() }, // leave this account first, or the sign-in screen never shows
         onRemove = onRemoveGitHub,
         onSignOut = { sheet = false; store.remove(a.id) },
     )

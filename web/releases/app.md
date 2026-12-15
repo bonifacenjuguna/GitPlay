@@ -5,6 +5,12 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.14 — 2026-12-15
+- Add another account: works again from GitLab, Bitbucket and Azure DevOps, and opens the sign-in screen
+- Bottom bar: the Accounts tab is replaced by Starred (GitLab) or Projects (Bitbucket and Azure DevOps); accounts open from the top of the side menu
+- Side menu: the second Accounts row is replaced by Open on GitLab, Bitbucket or Azure DevOps
+- Repositories: Starred and Groups moved from the pill strip to their own tab
+
 ## v3.0.0-alpha.13 — 2026-12-15
 - Accounts: GitLab, Bitbucket and Azure DevOps now open the same Accounts window as GitHub instead of a separate page
 - Account rows: your real profile picture with the platform's small logo beneath it, and the platform name no longer repeated in the text
