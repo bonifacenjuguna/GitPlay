@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.7 — 2026-12-15
+- Browser sign-in: GitLab, Bitbucket and Azure DevOps now sign in through their own pages, and stay signed in
+- Other ways to sign in: GitHub codes and access tokens moved into one place
+
 ## v3.0.0-alpha.6 — 2026-12-15
 - Azure DevOps: browse your organization's repositories, files, branches and commits, and read and comment on pull requests and work items
 

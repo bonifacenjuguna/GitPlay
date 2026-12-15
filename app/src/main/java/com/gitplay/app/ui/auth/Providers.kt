@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -143,7 +144,7 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
     val store = providers()
     val all by store.accounts.collectAsState()
     var account by remember(a.id) { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<Provider?>(null) }
+    val signIn = rememberBrowserSignIn()
     var leaving by remember { mutableStateOf(false) }
     val host = remember(a.id, a.name) { store.host(a) }
     if (host != null && !account) {
@@ -173,15 +174,15 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
             Row(Modifier.fillMaxWidth().padding(8.dp)) {
                 AddChoice("GitHub", { store.activate(null); onAddGitHub() }) { Icon(painterResource(Ic.GitHub), null, Modifier.size(40.dp).padding(6.dp)) }
                 Provider.entries.forEach { p ->
-                    AddChoice(if (p == Provider.Azure) "Azure" else p.label, { picked = p }) { Mark(p) }
+                    AddChoice(if (p == Provider.Azure) "Azure" else p.label, { signIn(p) }) { Mark(p) }
                 }
             }
+            Box(Modifier.padding(horizontal = 4.dp)) { OtherWays(null) }
             TextButton(onClick = { leaving = true }, Modifier.padding(horizontal = 4.dp, vertical = 12.dp)) {
                 Text("Log out of ${a.handle}", color = MaterialTheme.colorScheme.error)
             }
         }
     }
-    picked?.let { ConnectSheet(it) { picked = null } }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
         title = { Text("Log out of ${a.handle}?") },
@@ -191,16 +192,73 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
     )
 }
 
+/** Returns the action that signs in with a platform in the browser. Azure DevOps asks for the organization first. */
+@Composable
+private fun rememberBrowserSignIn(): (Provider) -> Unit {
+    val store = providers()
+    val uri = LocalUriHandler.current
+    var asking by remember { mutableStateOf(false) }
+    var organization by rememberSaveable { mutableStateOf("") }
+    val problem by store.error.collectAsState()
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Azure DevOps organization") },
+        text = { OutlinedTextField(organization, { organization = it.trim() }, singleLine = true, label = { Text("dev.azure.com/…") }) },
+        confirmButton = {
+            TextButton(enabled = organization.matches(Regex("[A-Za-z0-9][A-Za-z0-9-]*")), onClick = {
+                asking = false
+                uri.openUri(store.beginOAuth(Provider.Azure, organization))
+            }) { Text("Continue") }
+        },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+    )
+    problem?.let {
+        AlertDialog(
+            onDismissRequest = { store.error.value = null },
+            title = { Text("Couldn’t sign in") },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { store.error.value = null }) { Text("OK") } },
+        )
+    }
+    return { p -> if (p == Provider.Azure) asking = true else uri.openUri(store.beginOAuth(p)) }
+}
+
+/** Everything that isn't browser sign-in: GitHub's code flow and each platform's token. */
+@Composable
+fun OtherWays(onGitHubCode: (() -> Unit)?) {
+    var open by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Provider?>(null) }
+    TextButton(onClick = { open = true }) { Text("Other ways to sign in") }
+    if (open) ModalBottomSheet(onDismissRequest = { open = false }) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            if (onGitHubCode != null) ListItem(
+                leadingContent = { Icon(painterResource(Ic.GitHub), null, Modifier.size(24.dp)) },
+                headlineContent = { Text("GitHub with a code") },
+                supportingContent = { Text("Enter a short code on github.com") },
+                modifier = Modifier.clickable { open = false; onGitHubCode() },
+            )
+            Provider.entries.forEach { p ->
+                ListItem(
+                    leadingContent = { Logo(p, 24.dp) },
+                    headlineContent = { Text("${p.label} with a token") },
+                    modifier = Modifier.clickable { open = false; picked = p },
+                )
+            }
+        }
+    }
+    picked?.let { ConnectSheet(it) { picked = null } }
+}
+
 /** The other platforms on the sign-in screen: the same pill and size as GitHub's, one step quieter. */
 @Composable
 fun ProviderSignInButtons() {
-    var picked by remember { mutableStateOf<Provider?>(null) }
+    val signIn = rememberBrowserSignIn()
     val ink = MaterialTheme.colorScheme.onSurface
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Provider.entries.forEach { p ->
             Row(
                 Modifier.fillMaxWidth().height(50.dp).clip(CircleShape).background(ink.copy(alpha = 0.08f))
-                    .border(1.dp, ink.copy(alpha = 0.12f), CircleShape).clickable(role = Role.Button) { picked = p },
+                    .border(1.dp, ink.copy(alpha = 0.12f), CircleShape).clickable(role = Role.Button) { signIn(p) },
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -209,5 +267,4 @@ fun ProviderSignInButtons() {
             }
         }
     }
-    picked?.let { ConnectSheet(it) { picked = null } }
 }

@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.1.0-alpha.2 — 2026-12-15
+- Sign-in backend: added browser sign-in and renewal for GitLab, Bitbucket and Azure DevOps.
+
 ## v1.1.0-alpha.1 — 2026-12-15
 - Home page: introduces GitLab, Bitbucket and Azure DevOps support in the app.
 

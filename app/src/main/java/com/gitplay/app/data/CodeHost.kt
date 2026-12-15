@@ -2,7 +2,6 @@ package com.gitplay.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Credentials
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -35,7 +34,7 @@ interface CodeHost {
     suspend fun comment(repo: HostRepo, changes: Boolean, number: String, text: String)
 }
 
-class GitLabHost(private val token: String, private val http: OkHttpClient) : CodeHost {
+class GitLabHost(private val auth: suspend () -> String, private val http: OkHttpClient) : CodeHost {
     override val changeName = "Merge requests"
     override val issuesName = "Issues"
 
@@ -47,7 +46,7 @@ class GitLabHost(private val token: String, private val http: OkHttpClient) : Co
     }
 
     private suspend fun call(url: HttpUrl, post: FormBody? = null): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("PRIVATE-TOKEN", token)
+        val request = Request.Builder().url(url).header("Authorization", auth())
         if (post != null) request.post(post)
         http.newCall(request.build()).execute().use {
             require(it.isSuccessful) {
@@ -99,7 +98,7 @@ class GitLabHost(private val token: String, private val http: OkHttpClient) : Co
 }
 
 /** Bitbucket Cloud. Repositories are listed one workspace at a time, and there is no issue tracker. */
-class BitbucketHost(private val email: String, private val token: String, private val http: OkHttpClient) : CodeHost {
+class BitbucketHost(private val auth: suspend () -> String, private val http: OkHttpClient) : CodeHost {
     override val changeName = "Pull requests"
     override val issuesName: String? = null
 
@@ -114,7 +113,7 @@ class BitbucketHost(private val email: String, private val token: String, privat
         url("repositories", repo.id.substringBefore('/'), repo.id.substringAfter('/'), *parts, query = query)
 
     private suspend fun call(url: HttpUrl, post: RequestBody? = null): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("Authorization", Credentials.basic(email, token))
+        val request = Request.Builder().url(url).header("Authorization", auth())
         if (post != null) request.post(post)
         http.newCall(request.build()).execute().use {
             require(it.isSuccessful) {
@@ -185,7 +184,7 @@ class BitbucketHost(private val email: String, private val token: String, privat
 }
 
 /** Azure DevOps, one organization per token. A repository id is "project/repositoryId". */
-class AzureHost(private val org: String, private val token: String, private val http: OkHttpClient) : CodeHost {
+class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : CodeHost {
     override val changeName = "Pull requests"
     override val issuesName = "Work items"
 
@@ -202,7 +201,7 @@ class AzureHost(private val org: String, private val token: String, private val 
     private fun at(ref: String) = listOf("versionDescriptor.version" to ref, "versionDescriptor.versionType" to "branch")
 
     private suspend fun call(url: HttpUrl, post: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("Authorization", Credentials.basic("", token)).header("Accept", "application/json")
+        val request = Request.Builder().url(url).header("Authorization", auth()).header("Accept", "application/json")
         if (post != null) request.post(post.toString().toRequestBody("application/json".toMediaType()))
         http.newCall(request.build()).execute().use {
             require(it.code == 200 || it.code == 201) {

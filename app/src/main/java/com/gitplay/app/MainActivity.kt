@@ -174,6 +174,10 @@ class MainActivity : FragmentActivity() {
             data.scheme == "gitplay" && data.host == "installed" -> {
                 intent.data = null // back from GitHub's repository-access page; the app reloads when it resumes
             }
+            data.scheme == "gitplay" && data.host == "oauth" -> {
+                intent.data = null
+                (application as GitPlayApp).container.providers.finishOAuth(data.getQueryParameter("d"))
+            }
             data.scheme == "gitplay" && data.host == "auth" -> {
                 intent.data = null // consume it so a rotation doesn't process it twice
                 (application as GitPlayApp).container.auth.finishWebLogin(data.getQueryParameter("d"))

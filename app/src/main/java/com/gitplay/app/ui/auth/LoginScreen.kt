@@ -205,7 +205,7 @@ fun LoginScreen(
                     PrimaryButton("Sign in with GitHub", Ic.GitHub, 50.dp) { vm.startBrowserLogin()?.let(uriHandler::openUri) }
                     Spacer(Modifier.height(10.dp))
                     ProviderSignInButtons()
-                    TextButton(onClick = vm::signIn) { Text("Use a GitHub code instead") }
+                    OtherWays(vm::signIn)
                 }
             }
 

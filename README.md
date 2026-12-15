@@ -82,3 +82,7 @@ See `PERMISSIONS.md` for what the GitHub App must allow. Write actions are hidde
 ## Limits
 
 Notifications aren't available to GitHub App user tokens. Code search is limited by GitHub to 10 requests a minute and only indexes default branches.
+
+## Other platforms
+
+Browser sign-in for GitLab, Bitbucket and Azure DevOps is set up in [OAUTH.md](OAUTH.md).
