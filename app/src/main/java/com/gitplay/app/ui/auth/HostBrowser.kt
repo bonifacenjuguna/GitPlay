@@ -3,26 +3,58 @@
 package com.gitplay.app.ui.auth
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gitplay.app.BuildConfig
+import com.gitplay.app.GitPlayApp
+import com.gitplay.app.R
 import com.gitplay.app.data.*
-import com.gitplay.app.ui.components.ErrorState
-import com.gitplay.app.ui.components.Ic
-import com.gitplay.app.ui.components.LoadingState
-import com.gitplay.app.ui.components.MarkdownText
+import com.gitplay.app.ui.code.CodeBlock
+import com.gitplay.app.ui.components.*
+import com.gitplay.app.ui.home.DrawerItem
+import com.gitplay.app.ui.home.DrawerLabel
+import com.gitplay.app.ui.home.SwitchPill
+import com.gitplay.app.ui.repo.PillTabs
+import com.gitplay.app.ui.theme.StatusColors
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private sealed interface Page
@@ -41,9 +73,7 @@ private class DiffPage(val repo: HostRepo, val number: String) : Page
 
 private enum class Section { Repos, Starred, Groups, Todo, Issues, Merges, Review }
 
-private val gitLabSections = listOf(Section.Repos, Section.Starred, Section.Groups, Section.Todo, Section.Issues, Section.Merges)
-private val bitbucketSections = listOf(Section.Repos, Section.Groups, Section.Merges, Section.Review)
-
+/** The label of a section in the menu, and in the pill strip above its list. */
 private fun Section.title(gitLab: Boolean) = when (this) {
     Section.Repos -> if (gitLab) "Projects" else "Repositories"
     Section.Starred -> "Starred"
@@ -54,41 +84,256 @@ private fun Section.title(gitLab: Boolean) = when (this) {
     Section.Review -> "To review"
 }
 
+private fun Section.pill(gitLab: Boolean) = when (this) {
+    Section.Repos -> "All"
+    Section.Issues -> "Issues"
+    Section.Merges -> if (gitLab) "Merge requests" else "Pull requests"
+    else -> title(gitLab)
+}
+
 private typealias Run = (suspend () -> String) -> Unit
 
+/**
+ * Loads something and shows it the way the GitHub screens do: skeleton rows while waiting, the same error card with
+ * retry, and pull to refresh that keeps what is on screen until the new result arrives.
+ */
 @Composable
-private fun <T> Load(key: Any, load: suspend () -> T, content: @Composable (T) -> Unit) {
+private fun <T> Load(
+    key: Any,
+    load: suspend () -> T,
+    modifier: Modifier = Modifier.fillMaxSize(),
+    refreshable: Boolean = true,
+    content: @Composable (T) -> Unit,
+) {
     var tries by remember { mutableIntStateOf(0) }
-    var result by remember(key, tries) { mutableStateOf<Result<T>?>(null) }
+    var result by remember(key) { mutableStateOf<Result<T>?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(key, tries) {
-        result = try { Result.success(load()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        refreshing = true
+        val r = try { Result.success(load()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        result = r
+        refreshing = false
     }
     val r = result
-    when {
-        r == null -> LoadingState(Modifier.fillMaxSize())
-        r.isFailure -> ErrorState(r.exceptionOrNull()?.message ?: "Couldn't load this.", { tries++ }, Modifier.fillMaxSize())
-        else -> content(r.getOrThrow())
+    val body: @Composable BoxScope.() -> Unit = {
+        when {
+            r == null -> SkeletonList()
+            r.isFailure -> ErrorState(r.exceptionOrNull()?.message ?: "Couldn't load this.", { tries++ }, Modifier.align(Alignment.Center))
+            else -> content(r.getOrThrow())
+        }
+    }
+    if (refreshable) GitPullToRefresh(refreshing && r != null, { tries++ }, modifier, body) else Box(modifier, content = body)
+}
+
+private fun threadStatus(state: String, changes: Boolean): ThreadStatus {
+    val s = state.lowercase()
+    return when {
+        "merge" in s || s == "completed" -> ThreadStatus("Merged", StatusColors.Merged, Ic.Pull)
+        s in OpenStates -> ThreadStatus("Open", StatusColors.Open, if (changes) Ic.Pull else Ic.Issue)
+        else -> ThreadStatus(
+            if ("declin" in s) "Declined" else if (s.isBlank()) "Closed" else s.replaceFirstChar { it.uppercase() },
+            StatusColors.Closed, if (changes) Ic.Pull else Ic.IssueClosed,
+        )
+    }
+}
+
+private val OpenStates = setOf("opened", "open", "active", "new", "proposed", "committed", "to do", "doing", "approved")
+
+private fun runStatus(p: HostRun): ThreadStatus {
+    val s = p.status.lowercase()
+    val label = p.status.replaceFirstChar { it.uppercase() }
+    return when {
+        p.running -> ThreadStatus(label, StatusColors.Pending, Ic.Play)
+        "success" in s || "passed" in s -> ThreadStatus(label, StatusColors.Open, Ic.CheckCircle)
+        "fail" in s || "error" in s -> ThreadStatus(label, StatusColors.Closed, Ic.ErrorCircle)
+        else -> ThreadStatus(label, StatusColors.Draft, Ic.Commit)
+    }
+}
+
+// ---------- Rows: the same ruled rows as the GitHub lists ----------
+
+@Composable
+private fun HostRepoRow(repo: HostRepo, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().rowRule().clickable(onClick = onClick).padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(scheme.primary.copy(alpha = 0.12f)), Alignment.Center) {
+                Icon(painterResource(Ic.Book), null, Modifier.size(14.dp), tint = scheme.primary)
+            }
+            Text(repo.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (repo.about.isNotBlank()) Text(repo.about, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Mono(repo.path)
     }
 }
 
 @Composable
-private fun Line(title: String, sub: String = "", onClick: (() -> Unit)? = null) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = if (sub.isBlank()) null else ({ Text(sub, maxLines = 2) }),
-        modifier = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick),
+private fun RepoList(repos: List<HostRepo>, bottom: androidx.compose.ui.unit.Dp, open: (HostRepo) -> Unit) {
+    if (repos.isEmpty()) {
+        MessageState(painterResource(Ic.Book), "Nothing here yet", "There are no repositories to show.", Modifier.padding(top = 48.dp))
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = bottom)) {
+        items(repos) { r -> HostRepoRow(r) { open(r) } }
+    }
+}
+
+@Composable
+private fun FileRow(name: String, isDir: Boolean, onClick: () -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = ScreenPadding, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            FileTypeIcon(name, isDir)
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        RowDivider()
+    }
+}
+
+@Composable
+private fun ThreadRow(t: HostThread, changes: Boolean, showRepo: Boolean, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+    val s = threadStatus(t.state, changes)
+    Row(Modifier.fillMaxWidth().rowRule().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusPill(s.label, s.color, s.icon)
+                Mono("#${t.number}")
+            }
+            Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val meta = listOfNotNull(if (showRepo) t.repo?.path else null, t.author.ifBlank { null }).joinToString(" · ")
+            if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun CommitRow(c: HostCommit) {
+    Row(Modifier.fillMaxWidth().rowRule().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(Ic.Commit), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("${c.author} · ${c.date}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun Empty(icon: Int, title: String, message: String) =
+    MessageState(painterResource(icon), title, message, Modifier.padding(top = 48.dp))
+
+// ---------- Pieces shared by the pages ----------
+
+/** The branch pill: the same soft capsule as the account switch in the menu. */
+@Composable
+private fun BranchPill(ref: String, dir: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.07f)).clickable(onClick = onClick).padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(Ic.Branch), null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            Text(ref, Modifier.widthIn(max = 200.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+        }
+        if (dir.isNotEmpty()) Mono("/$dir", Modifier.weight(1f, fill = false))
+    }
+}
+
+/** The comment pill: glass like the search field, with Send inside it. */
+@Composable
+private fun Composer(value: String, onChange: (String) -> Unit, sending: Boolean, onSend: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 6.dp).heightIn(min = 48.dp)
+            .liquidGlass(RoundedCornerShape(26.dp), 40.dp, rememberAmbient()).padding(start = 18.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text("Write a comment", style = MaterialTheme.typography.bodyLarge, color = muted)
+            BasicTextField(
+                value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), maxLines = 4,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            )
+        }
+        IconButton(enabled = !sending && value.isNotBlank(), onClick = onSend) { Icon(painterResource(Ic.Send), "Send") }
+    }
+}
+
+@Composable
+private fun Confirm(title: String, text: String, action: String, dismiss: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = { dismiss(); confirm() }) { Text(action, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
     )
 }
 
 @Composable
-private fun RepoList(repos: List<HostRepo>, open: (HostRepo) -> Unit) {
-    if (repos.isEmpty()) Line("Nothing here yet")
-    LazyColumn { items(repos) { r -> Line(r.name, r.about.ifBlank { r.path }) { open(r) } } }
+private fun BranchSheet(host: CodeHost, repo: HostRepo, current: String, dismiss: () -> Unit, pick: (String) -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss) {
+        Box(Modifier.height(360.dp)) {
+            Load(repo.id, { host.branches(repo) }, refreshable = false) { names ->
+                LazyColumn {
+                    items(names) { n ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { pick(n); dismiss() }.padding(horizontal = ScreenPadding, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Icon(painterResource(Ic.Branch), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(n, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (n == current) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-/** Repository screens shared by every non-GitHub platform. GitLab and Bitbucket add a side menu and write actions. */
 @Composable
-fun HostBrowser(host: CodeHost, onAccount: () -> Unit) {
+private fun ProviderDrawerHeader(account: ProviderAccount, onAccounts: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 26.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
+            Box(
+                Modifier.size(82.dp).clip(CircleShape)
+                    .border(2.dp, Brush.sweepGradient(listOf(scheme.primary, scheme.primary.copy(alpha = 0.25f), scheme.primary)), CircleShape)
+                    .padding(5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (account.avatarUrl.isNotBlank()) Avatar(account.avatarUrl, 72.dp, openable = false)
+                else Box(Modifier.size(72.dp).clip(CircleShape).background(Color(account.provider.color)), Alignment.Center) {
+                    Text(account.provider.mark, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                }
+            }
+            SwitchPill(emptyList(), onAccounts)
+        }
+        Column {
+            Text(account.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("@${account.handle} · ${account.provider.label}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * Repository screens shared by every non-GitHub platform. They are built from the same pieces as the GitHub client:
+ * the glass side menu behind the hamburger, the floating bottom bar, the pill tab strip, the search pill, ruled rows
+ * and status pills. GitLab and Bitbucket add write actions and a Work tab; Azure DevOps is read and comment.
+ */
+@Composable
+fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit, onSettings: () -> Unit) {
     val gl = host as? GitLabHost
     val bb = host as? BitbucketHost
     val tools = host as? WriteHost
@@ -108,160 +353,291 @@ fun HostBrowser(host: CodeHost, onAccount: () -> Unit) {
             snack.showSnackbar(message)
         }
     }
-    BackHandler(enabled = page != null) { back() }
-
-    val screen: @Composable () -> Unit = {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snack) },
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(when (page) {
-                            null -> if (tools == null) "Repositories" else section.title(gl != null)
-                            is RepoPage -> page.repo.name
-                            is FilePage -> page.path.substringAfterLast('/')
-                            is EditPage -> "Edit ${page.path.substringAfterLast('/')}"
-                            is ThreadPage -> "#${page.thread.number}"
-                            is GroupPage -> page.group.name
-                            is NewIssuePage -> "New issue"
-                            is NewPullPage -> "New pull request"
-                            is DiffPage -> "Changes in #${page.number}"
-                        }, maxLines = 1)
-                    },
-                    navigationIcon = {
-                        if (page != null) TextButton(onClick = { back() }) { Text("Back") }
-                        else if (tools != null) TextButton(onClick = { scope.launch { drawer.open() } }) { Text("☰") }
-                    },
-                    actions = {
-                        if (tools != null && page is RepoPage) RepoMenu(tools, page, run)
-                        if (tools != null && page is FilePage) TextButton(onClick = { stack.add(EditPage(page.repo, page.ref, page.path)) }) { Text("Edit") }
-                    },
-                )
-            },
-            bottomBar = {
-                if (tools == null) NavigationBar {
-                    NavigationBarItem(selected = true, onClick = { stack.clear() }, icon = { Icon(painterResource(Ic.Book), null, Modifier.size(22.dp)) }, label = { Text("Repositories") })
-                    NavigationBarItem(selected = false, onClick = onAccount, icon = { Icon(painterResource(Ic.SwitchAccount), null, Modifier.size(22.dp)) }, label = { Text("Accounts") })
-                }
-            },
-        ) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize()) {
-                when (page) {
-                    null -> when (if (tools == null) Section.Repos else section) {
-                        Section.Repos -> Column {
-                            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Search repositories") }, singleLine = true)
-                            Load(search, { kotlinx.coroutines.delay(300); host.repos(search.trim()) }) { RepoList(it) { r -> stack.add(RepoPage(r)) } }
-                        }
-                        Section.Starred -> Load(section, { gl!!.starred() }) { RepoList(it) { r -> stack.add(RepoPage(r)) } }
-                        Section.Groups -> Load(section, { gl?.groups() ?: bb!!.projects() }) { RepoList(it) { g -> stack.add(GroupPage(g)) } }
-                        Section.Todo -> TodoList(gl!!, run) { stack.add(it) }
-                        Section.Issues, Section.Merges, Section.Review -> Load(section, { if (section == Section.Review) bb!!.toReview() else tools!!.mine(section == Section.Merges) }) { list ->
-                            if (list.isEmpty()) Line(when {
-                                gl != null -> "Nothing assigned to you"
-                                section == Section.Review -> "No reviews waiting in the 20 latest repositories of each workspace"
-                                else -> "You have no open pull requests"
-                            })
-                            LazyColumn { items(list) { t -> Line(t.title, "${t.repo?.path} · #${t.number}") { stack.add(ThreadPage(t.repo!!, t.changes, t)) } } }
-                        }
-                    }
-                    is RepoPage -> RepoScreen(host, page, run) { stack.add(it) }
-                    is GroupPage -> Load(page, { gl?.groupProjects(page.group) ?: bb!!.projectRepos(page.group) }) { RepoList(it) { r -> stack.add(RepoPage(r)) } }
-                    is FilePage -> Load(page, { host.file(page.repo, page.ref, page.path) }) { text ->
-                        if (page.path.endsWith(".md", true)) LazyColumn { item { MarkdownText(text, Modifier.padding(16.dp)) } }
-                        else LazyColumn(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)) {
-                            items(text.lines()) { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, softWrap = false) }
-                        }
-                    }
-                    is EditPage -> Load(page, { host.file(page.repo, page.ref, page.path) }) { text ->
-                        if ('\u0000' in text || '\uFFFD' in text) { Line("This isn't a text file, so it can't be edited here"); return@Load }
-                        var draft by remember(text) { mutableStateOf(text) }
-                        var message by remember { mutableStateOf("Update ${page.path.substringAfterLast('/')}") }
-                        Column(Modifier.imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(draft, { draft = it }, Modifier.weight(1f).fillMaxWidth(), textStyle = TextStyle(fontFamily = FontFamily.Monospace))
-                            OutlinedTextField(message, { message = it }, Modifier.fillMaxWidth(), label = { Text("Commit message") }, singleLine = true)
-                            TextButton(enabled = message.isNotBlank() && draft != text, onClick = {
-                                run {
-                                    require(host.file(page.repo, page.ref, page.path) == text) { "This file changed since you opened it. Copy your edit, then open it again." }
-                                    tools!!.editFile(page.repo, page.ref, page.path, draft, message.trim()); pop(2); "Committed to ${page.ref}" }
-                            }) { Text("Commit to ${page.ref}") }
-                        }
-                    }
-                    is NewIssuePage -> Column(Modifier.imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        var title by remember { mutableStateOf("") }
-                        var text by remember { mutableStateOf("") }
-                        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
-                        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 4)
-                        TextButton(enabled = title.isNotBlank(), onClick = { run { gl!!.createIssue(page.repo, title.trim(), text); pop(); "Issue created" } }) { Text("Create issue") }
-                    }
-                    is ThreadPage -> ThreadView(host, page, run) { stack.add(it) }
-                    is NewPullPage -> NewPull(bb!!, page.repo, run) { pop() }
-                    is DiffPage -> Load(page, { bb!!.diff(page.repo, page.number) }) { diff ->
-                        LazyColumn(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)) {
-                            items(diff.lines()) {
-                                val color = if (it.startsWith("+")) MaterialTheme.colorScheme.primary else if (it.startsWith("-")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                                Text(it, color = color, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, softWrap = false)
-                            }
-                        }
-                    }
-                }
-            }
+    val reposSections = when {
+        gl != null -> listOf(Section.Repos, Section.Starred, Section.Groups)
+        bb != null -> listOf(Section.Repos, Section.Groups)
+        else -> listOf(Section.Repos)
+    }
+    val workSections = when {
+        gl != null -> listOf(Section.Issues, Section.Merges, Section.Todo)
+        bb != null -> listOf(Section.Merges, Section.Review)
+        else -> emptyList()
+    }
+    val inWork = section in workSections
+    val rail = useSideRail()
+    val ambient = rememberAmbient()
+    val backdrop = rememberGraphicsLayer()
+    val openMenu: () -> Unit = { scope.launch { drawer.open() } }
+    val go: (Section) -> Unit = { s -> section = s; stack.clear(); scope.launch { drawer.close() } }
+    val navItems = remember(tools != null) {
+        buildList {
+            add(NavBarItem("Repos") { painterResource(Ic.Book) })
+            if (tools != null) add(NavBarItem("Work") { painterResource(Ic.Work) })
+            add(NavBarItem("Accounts") { painterResource(Ic.SwitchAccount) })
         }
     }
+    val selectedTab = if (inWork) 1 else 0
+    val onTab: (Int) -> Unit = { i ->
+        when {
+            i == navItems.lastIndex -> onAccount()
+            i == 0 -> section = Section.Repos
+            else -> if (!inWork) section = workSections.first()
+        }
+    }
+    val repoTitle = if (gl != null) "Projects" else "Repositories"
 
-    if (tools == null) screen() else ModalNavigationDrawer(
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    BackHandler(enabled = !drawer.isOpen && page != null) { back() }
+    BackHandler(enabled = !drawer.isOpen && page == null && section != Section.Repos) { section = Section.Repos }
+
+    ModalNavigationDrawer(
         drawerState = drawer,
+        gesturesEnabled = page == null || drawer.isOpen,
         drawerContent = {
-            ModalDrawerSheet {
-                Text(if (gl != null) "GitLab" else "Bitbucket", Modifier.padding(horizontal = 28.dp, vertical = 20.dp), style = MaterialTheme.typography.titleLarge)
-                (if (gl != null) gitLabSections else bitbucketSections).forEach { s ->
-                    NavigationDrawerItem(
-                        label = { Text(s.title(gl != null)) }, selected = s == section && page == null,
-                        onClick = { section = s; stack.clear(); scope.launch { drawer.close() } },
-                        modifier = Modifier.padding(horizontal = 12.dp),
+            ModalDrawerSheet(
+                modifier = Modifier.width(minOf(LocalConfiguration.current.screenWidthDp.dp * 0.8f, 300.dp)).liquidGlass(
+                    RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), 28.dp, ambient,
+                    blur = 14.dp, tint = 0.88f,
+                ),
+                drawerContainerColor = Color.Transparent,
+            ) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    ProviderDrawerHeader(account) { scope.launch { drawer.close() }; onAccount() }
+                    DrawerLabel("Library")
+                    DrawerItem(repoTitle, painterResource(Ic.Book)) { go(Section.Repos) }
+                    if (gl != null) DrawerItem("Starred", painterResource(R.drawable.ic_menu_star)) { go(Section.Starred) }
+                    if (tools != null) DrawerItem(Section.Groups.title(gl != null), painterResource(Ic.Org)) { go(Section.Groups) }
+                    if (workSections.isNotEmpty()) {
+                        DrawerLabel("Activity")
+                        if (gl != null) DrawerItem(Section.Todo.title(true), painterResource(Ic.CheckCircle)) { go(Section.Todo) }
+                        if (gl != null) DrawerItem(Section.Issues.title(true), painterResource(R.drawable.ic_menu_assigned)) { go(Section.Issues) }
+                        DrawerItem(Section.Merges.title(gl != null), painterResource(Ic.Pull)) { go(Section.Merges) }
+                        if (bb != null) DrawerItem(Section.Review.title(false), painterResource(R.drawable.ic_menu_review)) { go(Section.Review) }
+                    }
+                    DrawerLabel("App")
+                    DrawerItem("Settings", painterResource(R.drawable.ic_menu_settings)) { scope.launch { drawer.close() }; onSettings() }
+                    DrawerItem("Accounts", painterResource(Ic.SwitchAccount)) { scope.launch { drawer.close() }; onAccount() }
+                    Text(
+                        "GitPlay v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 10.dp, bottom = 22.dp),
                     )
                 }
-                HorizontalDivider(Modifier.padding(16.dp))
-                NavigationDrawerItem(label = { Text("Accounts") }, selected = false, onClick = onAccount, modifier = Modifier.padding(horizontal = 12.dp))
             }
         },
-    ) { screen() }
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+            snackbarHost = { SnackbarHost(snack) },
+        ) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad).drawBehind { ambient(Offset.Zero) }) {
+                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(background = Color.Transparent, surface = Color.Transparent)) {
+                    Box(
+                        Modifier.fillMaxSize().padding(start = if (rail && page == null) 80.dp else 0.dp)
+                            .wrapContentWidth().widthIn(max = ReadableWidth).fillMaxSize()
+                            .drawWithContent {
+                                backdrop.record { this@drawWithContent.drawContent() }
+                                drawLayer(backdrop)
+                            },
+                    ) {
+                        if (page == null) RootScreen(
+                            host = host, section = section,
+                            sections = if (inWork) workSections else reposSections,
+                            title = if (inWork) "Work" else repoTitle,
+                            onSection = { section = it },
+                            search = search, onSearch = { search = it },
+                            onMenu = openMenu, run = run, open = { stack.add(it) },
+                        ) else Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                            PageScreen(host, page, run, { back() }, { n -> pop(n) }, { stack.add(it) })
+                        }
+                    }
+                }
+                if (page == null) {
+                    if (rail) NavigationRail(
+                        Modifier.align(Alignment.CenterStart),
+                        containerColor = Color.Transparent,
+                        windowInsets = WindowInsets(0),
+                    ) {
+                        Spacer(Modifier.weight(1f))
+                        navItems.forEachIndexed { i, item ->
+                            NavigationRailItem(selected = i == selectedTab, onClick = { onTab(i) }, icon = { Icon(item.icon(), null) }, label = { Text(item.label) })
+                        }
+                        Spacer(Modifier.weight(1f))
+                    } else FloatingNavBar(
+                        items = navItems, backdrop = backdrop, selectedIndex = selectedTab, onSelect = onTab,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+    }
 }
 
+/** A main tab: the title bar with the hamburger, the pill strip for its lists, then the list. */
 @Composable
-private fun TodoList(gl: GitLabHost, run: Run, open: (Page) -> Unit) {
-    var version by remember { mutableIntStateOf(0) }
-    Load(version, { gl.todos() }) { list ->
-        if (list.isEmpty()) Line("All caught up")
-        LazyColumn {
-            items(list) { t ->
-                ListItem(
-                    headlineContent = { Text(t.title, maxLines = 2) },
-                    supportingContent = { Text("${t.author} · ${t.state}", maxLines = 1) },
-                    trailingContent = { TextButton(onClick = { run { gl.done(t.todo); version++; "Marked done" } }) { Text("Done") } },
-                    modifier = Modifier.clickable { open(ThreadPage(t.repo!!, t.changes, t)) },
-                )
+private fun RootScreen(
+    host: CodeHost,
+    section: Section,
+    sections: List<Section>,
+    title: String,
+    onSection: (Section) -> Unit,
+    search: String,
+    onSearch: (String) -> Unit,
+    onMenu: () -> Unit,
+    run: Run,
+    open: (Page) -> Unit,
+) {
+    val gl = host as? GitLabHost
+    val bb = host as? BitbucketHost
+    val tools = host as? WriteHost
+    val clear = navBarClearance()
+    Column(Modifier.fillMaxSize()) {
+        MenuTopBar(title = title, onMenu = onMenu)
+        if (sections.size > 1) PillTabs(sections.map { it.pill(gl != null) }, sections.indexOf(section).coerceAtLeast(0)) { onSection(sections[it]) }
+        Box(Modifier.weight(1f)) {
+            when (section) {
+                Section.Repos -> Column(Modifier.fillMaxSize()) {
+                    SearchField(search, onSearch, "Search repositories")
+                    Load(search, { delay(300); host.repos(search.trim()) }, Modifier.weight(1f)) { RepoList(it, clear) { r -> open(RepoPage(r)) } }
+                }
+                Section.Starred -> Load(section, { gl!!.starred() }) { RepoList(it, clear) { r -> open(RepoPage(r)) } }
+                Section.Groups -> Load(section, { gl?.groups() ?: bb!!.projects() }) { RepoList(it, clear) { g -> open(GroupPage(g)) } }
+                Section.Todo -> TodoList(gl!!, run, clear) { open(it) }
+                Section.Issues, Section.Merges, Section.Review -> Load(section, { if (section == Section.Review) bb!!.toReview() else tools!!.mine(section == Section.Merges) }) { list ->
+                    if (list.isEmpty()) Empty(
+                        Ic.CheckCircle, "All clear",
+                        when {
+                            gl != null -> "Nothing is assigned to you."
+                            section == Section.Review -> "No reviews waiting in the 20 latest repositories of each workspace."
+                            else -> "You have no open pull requests."
+                        },
+                    ) else LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = clear)) {
+                        items(list) { t -> ThreadRow(t, t.changes, true, { open(ThreadPage(t.repo!!, t.changes, t)) }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A pushed page: back arrow and title in the same capsule bar every GitHub screen uses. */
+@Composable
+private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, pop: (Int) -> Unit, open: (Page) -> Unit) {
+    val gl = host as? GitLabHost
+    val bb = host as? BitbucketHost
+    val tools = host as? WriteHost
+    when (page) {
+        is RepoPage -> {
+            BackTopBar(page.repo.name, back, subtitle = page.repo.path, actions = {
+                if (tools != null) RepoMenu(tools, page, run)
+            })
+            RepoScreen(host, page, run, open)
+        }
+        is GroupPage -> {
+            BackTopBar(page.group.name, back)
+            Load(page, { gl?.groupProjects(page.group) ?: bb!!.projectRepos(page.group) }) { RepoList(it, 12.dp) { r -> open(RepoPage(r)) } }
+        }
+        is FilePage -> {
+            val name = page.path.substringAfterLast('/')
+            BackTopBar(name, back, subtitle = page.path.substringBeforeLast('/', "").ifEmpty { null }, actions = {
+                if (tools != null) IconButton(onClick = { open(EditPage(page.repo, page.ref, page.path)) }) { Icon(Icons.Default.Edit, "Edit") }
+            })
+            FileBody(host, page)
+        }
+        is EditPage -> {
+            BackTopBar("Edit ${page.path.substringAfterLast('/')}", back)
+            Load(page, { host.file(page.repo, page.ref, page.path) }, refreshable = false) { text ->
+                if ('\u0000' in text || '\uFFFD' in text) {
+                    Empty(Ic.File, "Can't edit this file", "This isn't a text file, so it can't be edited here.")
+                    return@Load
+                }
+                var draft by remember(text) { mutableStateOf(text) }
+                var message by remember { mutableStateOf("Update ${page.path.substringAfterLast('/')}") }
+                Column(Modifier.fillMaxSize().imePadding().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        draft, { draft = it }, Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = MaterialTheme.typography.bodySmall.fontSize),
+                    )
+                    OutlinedTextField(message, { message = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Commit message") }, singleLine = true)
+                    Button(
+                        enabled = message.isNotBlank() && draft != text, modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            run {
+                                require(host.file(page.repo, page.ref, page.path) == text) { "This file changed since you opened it. Copy your edit, then open it again." }
+                                tools!!.editFile(page.repo, page.ref, page.path, draft, message.trim()); pop(2); "Committed to ${page.ref}"
+                            }
+                        },
+                    ) { Text("Commit to ${page.ref}") }
+                }
+            }
+        }
+        is NewIssuePage -> {
+            BackTopBar("New issue", back)
+            Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var title by remember { mutableStateOf("") }
+                var text by remember { mutableStateOf("") }
+                OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Title") }, singleLine = true)
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Description") }, minLines = 4)
+                Button(enabled = title.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = { run { gl!!.createIssue(page.repo, title.trim(), text); pop(1); "Issue created" } }) { Text("Create issue") }
+            }
+        }
+        is NewPullPage -> {
+            BackTopBar("New pull request", back)
+            NewPull(bb!!, page.repo, run) { pop(1) }
+        }
+        is ThreadPage -> {
+            BackTopBar("#${page.thread.number}", back, subtitle = page.repo.path)
+            ThreadView(host, page, run, open)
+        }
+        is DiffPage -> {
+            BackTopBar("Changes in #${page.number}", back, subtitle = page.repo.path)
+            Load(page, { bb!!.diff(page.repo, page.number) }) { diff ->
+                if (diff.isBlank()) Empty(Ic.Code, "No changes", "This pull request has no file changes to show.")
+                else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    // File headers become separators; the rest is the unified diff the GitHub diff view already draws.
+                    val cleaned = remember(diff) {
+                        diff.lineSequence().mapNotNull { l ->
+                            when {
+                                l.startsWith("diff --git") -> "@@ " + l.substringAfter(" b/", l.removePrefix("diff --git "))
+                                l.startsWith("index ") || l.startsWith("--- ") || l.startsWith("+++ ") || l.startsWith("new file") || l.startsWith("deleted file") || l.startsWith("similarity") -> null
+                                else -> l
+                            }
+                        }.joinToString("\n")
+                    }
+                    DiffBody(cleaned, "")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Confirm(title: String, text: String, action: String, dismiss: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(title) },
-        text = { Text(text) },
-        confirmButton = { TextButton(onClick = { dismiss(); confirm() }) { Text(action) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
+private fun FileBody(host: CodeHost, page: FilePage) {
+    val prefs = (LocalContext.current.applicationContext as GitPlayApp).container.prefs
+    val lineNumbers by prefs.lineNumbers.collectAsStateWithLifecycle()
+    val fontSize by prefs.codeFontSize.collectAsStateWithLifecycle()
+    val renderMd by prefs.renderMarkdown.collectAsStateWithLifecycle()
+    Load(page, { host.file(page.repo, page.ref, page.path) }) { text ->
+        val name = page.path.substringAfterLast('/')
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            if (renderMd && name.endsWith(".md", true)) MarkdownText(text, Modifier.padding(ScreenPadding))
+            else CodeBlock(code = text, fileName = name, showHeader = false, lineNumbers = lineNumbers, fontSize = fontSize, collapseAfter = 0)
+        }
+    }
 }
 
 @Composable
-private fun BranchSheet(host: CodeHost, repo: HostRepo, dismiss: () -> Unit, pick: (String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = dismiss) {
-        Box(Modifier.height(360.dp)) {
-            Load(repo.id, { host.branches(repo) }) { names ->
-                LazyColumn { items(names) { n -> Line(n) { pick(n); dismiss() } } }
+private fun TodoList(gl: GitLabHost, run: Run, bottom: androidx.compose.ui.unit.Dp, open: (Page) -> Unit) {
+    var version by remember { mutableIntStateOf(0) }
+    Load(version, { gl.todos() }) { list ->
+        if (list.isEmpty()) Empty(Ic.CheckCircle, "All caught up", "Your to-do list is empty.")
+        else LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = bottom)) {
+            items(list) { t ->
+                ThreadRow(t, t.changes, true, { open(ThreadPage(t.repo!!, t.changes, t)) }, trailing = {
+                    TextButton(onClick = { run { gl.done(t.todo); version++; "Marked done" } }) { Text("Done") }
+                })
             }
         }
     }
@@ -275,12 +651,14 @@ private fun NewPull(bb: BitbucketHost, repo: HostRepo, run: Run, done: () -> Uni
     var target by remember { mutableStateOf(repo.branch) }
     var picking by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
-    Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { picking = 1 }) { Text("From: ${source.ifEmpty { "choose a branch" }}") }
-        TextButton(onClick = { picking = 2 }) { Text("Into: $target") }
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 4)
-        TextButton(enabled = !sending && title.isNotBlank() && source.isNotEmpty() && source != target, onClick = {
+    Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(false, { picking = 1 }, { Text("From: ${source.ifEmpty { "choose a branch" }}", maxLines = 1) }, leadingIcon = { Icon(painterResource(Ic.Branch), null, Modifier.size(16.dp)) })
+            FilterChip(false, { picking = 2 }, { Text("Into: $target", maxLines = 1) }, leadingIcon = { Icon(painterResource(Ic.Branch), null, Modifier.size(16.dp)) })
+        }
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Title") }, singleLine = true)
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Description") }, minLines = 4)
+        Button(enabled = !sending && title.isNotBlank() && source.isNotEmpty() && source != target, modifier = Modifier.fillMaxWidth(), onClick = {
             sending = true
             run {
                 try { bb.createPull(repo, title.trim(), text, source, target) } finally { sending = false }
@@ -288,7 +666,7 @@ private fun NewPull(bb: BitbucketHost, repo: HostRepo, run: Run, done: () -> Uni
             }
         }) { Text("Create pull request") }
     }
-    if (picking != 0) BranchSheet(bb, repo, { picking = 0 }) { if (picking == 1) source = it else target = it }
+    if (picking != 0) BranchSheet(bb, repo, if (picking == 1) source else target, { picking = 0 }) { if (picking == 1) source = it else target = it }
 }
 
 @Composable
@@ -302,11 +680,13 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run) {
     var deleting by remember { mutableStateOf(false) }
     var starred by remember(repo.id) { mutableStateOf(false) }
     LaunchedEffect(repo.id) { starred = gl != null && runCatching { repo.id in gl.starredIds() }.getOrDefault(false) }
-    TextButton(onClick = { menu = true }) { Text("⋮") }
-    DropdownMenu(menu, { menu = false }) {
-        if (gl != null) DropdownMenuItem({ Text(if (starred) "Unstar" else "Star") }, { menu = false; run { gl.star(repo, !starred); starred = !starred; if (starred) "Starred" else "Unstarred" } })
-        DropdownMenuItem({ Text("New branch from $ref") }, { menu = false; naming = true })
-        if (bb != null && ref != repo.branch) DropdownMenuItem({ Text("Delete branch $ref") }, { menu = false; deleting = true })
+    Box {
+        IconButton(onClick = { menu = true }) { Icon(painterResource(Ic.MoreHoriz), "More") }
+        DropdownMenu(menu, { menu = false }) {
+            if (gl != null) DropdownMenuItem({ Text(if (starred) "Unstar" else "Star") }, { menu = false; run { gl.star(repo, !starred); starred = !starred; if (starred) "Starred" else "Unstarred" } })
+            DropdownMenuItem({ Text("New branch from $ref") }, { menu = false; naming = true })
+            if (bb != null && ref != repo.branch) DropdownMenuItem({ Text("Delete branch $ref") }, { menu = false; deleting = true })
+        }
     }
     if (deleting && bb != null) Confirm("Delete branch?", "$ref will be deleted on Bitbucket.", "Delete", { deleting = false }) {
         run { bb.deleteBranch(repo, ref); page.ref = repo.branch; page.dir = ""; "Branch $ref deleted" }
@@ -316,7 +696,7 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run) {
         AlertDialog(
             onDismissRequest = { naming = false },
             title = { Text("New branch") },
-            text = { OutlinedTextField(name, { name = it.trim() }, singleLine = true, label = { Text("Branch name") }) },
+            text = { OutlinedTextField(name, { name = it.trim() }, singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Branch name") }) },
             confirmButton = { TextButton(enabled = name.isNotEmpty(), onClick = { naming = false; run { tools.createBranch(repo, name, ref); "Branch $name created" } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
         )
@@ -330,59 +710,87 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
     val tools = host as? WriteHost
     val repo = page.repo
     var picking by remember { mutableStateOf(false) }
-    Column {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOfNotNull(0 to "Code", 1 to "Commits", host.issuesName?.let { 2 to it }, 3 to host.changeName, if (tools != null) 4 to "Pipelines" else null).forEach { (i, label) ->
-                FilterChip(page.tab == i, { page.tab = i }, { Text(label) })
-            }
-        }
-        if (page.tab < 2 || page.tab == 4) TextButton(onClick = { picking = true }) { Text("Branch: ${page.ref}") }
-        when (page.tab) {
-            0 -> Load(page.ref to page.dir, { host.tree(repo, page.ref, page.dir) }) { entries ->
-                val readme = entries.firstOrNull { !it.dir && it.name.equals("README.md", true) }
-                LazyColumn {
-                    items(entries) { e ->
-                        Line(if (e.dir) "${e.name}/" else e.name) { if (e.dir) page.dir = e.path else open(FilePage(repo, page.ref, e.path)) }
-                    }
-                    if (readme != null) item { Line("Read ${readme.name}", "Open the formatted README") { open(FilePage(repo, page.ref, readme.path)) } }
-                }
-            }
-            1 -> Load(page.ref, { host.commits(repo, page.ref) }) { list ->
-                LazyColumn { items(list) { Line(it.title, "${it.author} · ${it.date}") } }
-            }
-            4 -> {
-                var version by remember { mutableIntStateOf(0) }
-                if (bb != null) TextButton(onClick = { run { bb.runPipeline(repo, page.ref); version++; "Pipeline started" } }) { Text("Run pipeline on ${page.ref}") }
-                Load(page.ref to version, { tools!!.pipelines(repo, page.ref) }) { list ->
-                    if (list.isEmpty()) Line("No pipelines on this branch")
-                    LazyColumn {
-                        items(list) { p ->
-                            ListItem(
-                                headlineContent = { Text("${p.status} · #${p.label}") },
-                                supportingContent = { Text("${p.ref} · ${p.date}") },
-                                trailingContent = {
-                                    Row {
-                                        if (p.running) TextButton(onClick = { run { if (gl != null) gl.pipelineAction(repo, p.id, false) else bb!!.stopPipeline(repo, p.id); version++; "Stopping" } }) { Text("Stop") }
-                                        if (gl != null) TextButton(onClick = { run { gl.pipelineAction(repo, p.id, true); version++; "Retrying" } }) { Text("Retry") }
-                                    }
-                                },
-                            )
+    val tabs = listOfNotNull(0 to "Code", 1 to "Commits", host.issuesName?.let { 2 to it }, 3 to host.changeName, if (tools != null) 4 to "Pipelines" else null)
+    Column(Modifier.fillMaxSize()) {
+        PillTabs(tabs.map { it.second }, tabs.indexOfFirst { it.first == page.tab }.coerceAtLeast(0)) { page.tab = tabs[it].first }
+        if (page.tab < 2 || page.tab == 4) BranchPill(page.ref, if (page.tab == 0) page.dir else "") { picking = true }
+        Box(Modifier.weight(1f)) {
+            when (page.tab) {
+                0 -> Load(page.ref to page.dir, { host.tree(repo, page.ref, page.dir) }) { entries ->
+                    val sorted = entries.sortedWith(compareByDescending<HostEntry> { it.dir }.thenBy { it.name.lowercase() })
+                    val readme = entries.firstOrNull { !it.dir && it.name.equals("README.md", true) }
+                    if (entries.isEmpty()) Empty(Ic.Folder, "Empty folder", "There are no files here.")
+                    else LazyColumn {
+                        items(sorted) { e -> FileRow(e.name, e.dir) { if (e.dir) page.dir = e.path else open(FilePage(repo, page.ref, e.path)) } }
+                        if (readme != null) item {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { open(FilePage(repo, page.ref, readme.path)) }.padding(horizontal = ScreenPadding, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Icon(painterResource(Ic.Book), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text("Read ${readme.name}", style = MaterialTheme.typography.titleSmall)
+                                    Text("Open the formatted README", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
-            }
-            else -> {
-                val changes = page.tab == 3
-                if (gl != null && !changes) TextButton(onClick = { open(NewIssuePage(repo)) }) { Text("New issue") }
-                if (bb != null && changes) TextButton(onClick = { open(NewPullPage(repo)) }) { Text("New pull request") }
-                Load(page.tab, { host.threads(repo, changes) }) { list ->
-                    if (list.isEmpty()) Line("Nothing here yet")
-                    LazyColumn { items(list) { t -> Line(t.title, "#${t.number} · ${t.state} · ${t.author}") { open(ThreadPage(repo, changes, t)) } } }
+                1 -> Load(page.ref, { host.commits(repo, page.ref) }) { list ->
+                    if (list.isEmpty()) Empty(Ic.Commit, "No commits", "There are no commits on this branch.")
+                    else LazyColumn(contentPadding = PaddingValues(horizontal = ScreenPadding)) { items(list) { CommitRow(it) } }
+                }
+                4 -> {
+                    var version by remember { mutableIntStateOf(0) }
+                    Column(Modifier.fillMaxSize()) {
+                        if (bb != null) FilledTonalButton(
+                            onClick = { run { bb.runPipeline(repo, page.ref); version++; "Pipeline started" } },
+                            modifier = Modifier.padding(horizontal = ScreenPadding),
+                        ) {
+                            Icon(painterResource(Ic.Play), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Run pipeline on ${page.ref}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Load(page.ref to version, { tools!!.pipelines(repo, page.ref) }, Modifier.weight(1f)) { list ->
+                            if (list.isEmpty()) Empty(Ic.Play, "No pipelines", "There are no pipelines on this branch.")
+                            else LazyColumn(contentPadding = PaddingValues(horizontal = ScreenPadding)) {
+                                items(list) { p ->
+                                    val s = runStatus(p)
+                                    Row(Modifier.fillMaxWidth().rowRule().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                StatusPill(s.label, s.color, s.icon)
+                                                Mono("#${p.label}")
+                                            }
+                                            Text("${p.ref} · ${p.date}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        if (p.running) TextButton(onClick = { run { if (gl != null) gl.pipelineAction(repo, p.id, false) else bb!!.stopPipeline(repo, p.id); version++; "Stopping" } }) { Text("Stop") }
+                                        if (gl != null) TextButton(onClick = { run { gl.pipelineAction(repo, p.id, true); version++; "Retrying" } }) { Text("Retry") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val changes = page.tab == 3
+                    Load(page.tab, { host.threads(repo, changes) }) { list ->
+                        if (list.isEmpty()) Empty(if (changes) Ic.Pull else Ic.Issue, "Nothing here yet", if (changes) "There are no ${host.changeName.lowercase()} yet." else "There are no issues yet.")
+                        else LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 88.dp)) {
+                            items(list) { t -> ThreadRow(t, changes, false, { open(ThreadPage(repo, changes, t)) }) }
+                        }
+                    }
+                    // New issue / new pull request: the same floating button GitHub uses for "New repository".
+                    if ((gl != null && !changes) || (bb != null && changes)) FloatingActionButton(
+                        onClick = { open(if (changes) NewPullPage(repo) else NewIssuePage(repo)) },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(ScreenPadding),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                    ) { Icon(Icons.Default.Add, if (changes) "New pull request" else "New issue") }
                 }
             }
         }
     }
-    if (picking) BranchSheet(host, repo, { picking = false }) { page.ref = it; page.dir = "" }
+    if (picking) BranchSheet(host, repo, page.ref, { picking = false }) { page.ref = it; page.dir = "" }
 }
 
 @Composable
@@ -396,32 +804,47 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
     var sending by remember { mutableStateOf(false) }
     val t = page.thread
     var state by remember { mutableStateOf(t.state) }
-    Column(Modifier.imePadding()) {
+    val status = threadStatus(state, page.changes)
+    Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.weight(1f)) {
             Load(version, { host.notes(page.repo, page.changes, t.number) }) { notes ->
-                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyColumn(contentPadding = PaddingValues(ScreenPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { Text(t.title, style = MaterialTheme.typography.titleLarge) }
-                    item { Text(state, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusPill(status.label, status.color, status.icon)
+                            if (t.author.isNotBlank()) Text(t.author, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     item { MarkdownText(t.body.ifBlank { "No description." }) }
-                    items(notes) { n -> Column { Text(n.author, style = MaterialTheme.typography.titleSmall); MarkdownText(n.body) } }
+                    if (notes.isNotEmpty()) item { Text("Comments", style = MaterialTheme.typography.titleMedium) }
+                    items(notes) { n ->
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(n.author, style = MaterialTheme.typography.titleSmall)
+                                MarkdownText(n.body)
+                            }
+                        }
+                    }
                 }
             }
         }
         var asking by remember { mutableStateOf("") }
         var review by remember { mutableStateOf("") }
         if (bb != null) LaunchedEffect(t.number) { review = runCatching { bb.myReview(page.repo, t.number) }.getOrDefault("") }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-            if (gl != null && state == "opened") TextButton(onClick = { run { gl.setOpen(page.repo, page.changes, t.number, false); state = "closed"; "Closed" } }) { Text("Close") }
-            if (gl != null && state == "closed") TextButton(onClick = { run { gl.setOpen(page.repo, page.changes, t.number, true); state = "opened"; "Reopened" } }) { Text("Reopen") }
-            if (bb != null) TextButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text("View changes") }
+        val canAct = (gl != null) || bb != null
+        if (canAct) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (bb != null) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text("View changes") }
             if (bb != null && state == "open") {
                 val approved = review == "approved"
                 val requested = review == "changes_requested"
-                TextButton(onClick = { run { bb.review(page.repo, t.number, "approve", !approved); review = if (approved) "" else "approved"; if (approved) "Approval removed" else "Approved" } }) { Text(if (approved) "Unapprove" else "Approve") }
-                TextButton(onClick = { run { bb.review(page.repo, t.number, "request-changes", !requested); review = if (requested) "" else "changes_requested"; if (requested) "Request withdrawn" else "Changes requested" } }) { Text(if (requested) "Withdraw request" else "Request changes") }
+                FilledTonalButton(onClick = { run { bb.review(page.repo, t.number, "approve", !approved); review = if (approved) "" else "approved"; if (approved) "Approval removed" else "Approved" } }) { Text(if (approved) "Unapprove" else "Approve") }
+                OutlinedButton(onClick = { run { bb.review(page.repo, t.number, "request-changes", !requested); review = if (requested) "" else "changes_requested"; if (requested) "Request withdrawn" else "Changes requested" } }) { Text(if (requested) "Withdraw request" else "Request changes") }
             }
-            if (page.changes && (state == "opened" || state == "open")) TextButton(onClick = { asking = "Merge" }) { Text("Merge") }
-            if (bb != null && state == "open") TextButton(onClick = { asking = "Decline" }) { Text("Decline") }
+            if (gl != null && state == "opened") OutlinedButton(onClick = { run { gl.setOpen(page.repo, page.changes, t.number, false); state = "closed"; "Closed" } }) { Text("Close") }
+            if (gl != null && state == "closed") FilledTonalButton(onClick = { run { gl.setOpen(page.repo, page.changes, t.number, true); state = "opened"; "Reopened" } }) { Text("Reopen") }
+            if (host is WriteHost && page.changes && (state == "opened" || state == "open")) Button(onClick = { asking = "Merge" }) { Text("Merge") }
+            if (bb != null && state == "open") OutlinedButton(onClick = { asking = "Decline" }) { Text("Decline", color = MaterialTheme.colorScheme.error) }
         }
         if (asking.isNotEmpty()) {
             val merging = asking == "Merge"
@@ -433,9 +856,8 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
                 }
             }
         }
-        error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
-        OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Comment") }, maxLines = 4)
-        TextButton(enabled = !sending && draft.isNotBlank(), onClick = {
+        error?.let { Text(it, Modifier.padding(horizontal = ScreenPadding), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Composer(draft, { draft = it }, sending) {
             sending = true
             error = null
             scope.launch {
@@ -446,6 +868,6 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Couldn't send." }
                 sending = false
             }
-        }) { Text(if (sending) "Sending…" else "Send") }
+        }
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +35,7 @@ import com.gitplay.app.R
 import com.gitplay.app.data.Provider
 import com.gitplay.app.data.ProviderAccount
 import com.gitplay.app.ui.components.Avatar
+import com.gitplay.app.ui.components.BackTopBar
 import com.gitplay.app.ui.components.Ic
 import kotlinx.coroutines.launch
 
@@ -125,7 +128,7 @@ private fun SwitchRow(name: String, sub: String, face: @Composable () -> Unit, c
     leadingContent = face,
     headlineContent = { Text(name, maxLines = 1) },
     supportingContent = { Text(sub, maxLines = 1) },
-    trailingContent = if (current) ({ Text("✓", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge) }) else null,
+    trailingContent = if (current) ({ Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary) }) else null,
     modifier = Modifier.clickable(onClick = onClick),
 )
 
@@ -146,14 +149,20 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
     var account by remember(a.id) { mutableStateOf(false) }
     val signIn = rememberBrowserSignIn()
     var leaving by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
     val host = remember(a.id, a.name) { store.host(a) }
+    if (settings) {
+        BackHandler { settings = false }
+        ProviderSettingsScreen { settings = false }
+        return
+    }
     if (host != null && !account) {
-        key(a.id) { HostBrowser(host) { account = true } }
+        key(a.id) { HostBrowser(a, host, { account = true }, { settings = true }) }
         return
     }
     BackHandler(enabled = account) { account = false }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Accounts") }, navigationIcon = { if (host != null) TextButton(onClick = { account = false }) { Text("Back") } })
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+        BackTopBar("Accounts", onBack = { account = false })
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
             // The account in use comes first.
@@ -169,6 +178,8 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
                 }
             }
             if (host == null) Text("This saved sign-in can’t be read. Log out and connect again.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider(Modifier.padding(16.dp))
+            SwitchRow("Settings", "Theme, file icons and code", { Icon(painterResource(R.drawable.ic_menu_settings), null, Modifier.size(24.dp)) }, false) { settings = true }
             HorizontalDivider(Modifier.padding(16.dp))
             Text("Add account", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleSmall)
             Row(Modifier.fillMaxWidth().padding(8.dp)) {

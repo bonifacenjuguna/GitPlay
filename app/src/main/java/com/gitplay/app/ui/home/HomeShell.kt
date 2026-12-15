@@ -654,7 +654,7 @@ private fun DrawerHeader(user: GhUser?, others: List<Account>, onProfile: () -> 
 
 /** "Switch" pill: the other accounts' pictures overlap, then a chevron. Always opens the account sheet. */
 @Composable
-private fun SwitchPill(others: List<Account>, onClick: () -> Unit) {
+internal fun SwitchPill(others: List<Account>, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.07f)).clickable(onClick = onClick)
@@ -679,7 +679,7 @@ private fun SwitchPill(others: List<Account>, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DrawerLabel(text: String) {
+internal fun DrawerLabel(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
@@ -689,7 +689,7 @@ private fun DrawerLabel(text: String) {
 }
 
 @Composable
-private fun DrawerItem(
+internal fun DrawerItem(
     label: String,
     icon: Painter,
     badge: String? = null,

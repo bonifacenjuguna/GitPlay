@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.11 — 2026-12-15
+- GitLab, Bitbucket and Azure DevOps look like GitHub: the same glass side menu, floating bottom bar, title bars, search pill, pill tabs, ruled rows and status pills
+- Work tab: GitLab and Bitbucket keep issues, merge or pull requests, to-do and reviews in one place with a pill strip
+- Settings: the same theme, file icon and code settings as GitHub, opened from the side menu or Accounts
+- Files and changes: files open in the GitHub code viewer, and pull request changes use the GitHub diff colours
+- Accounts: a matching title bar, a tick for the account in use, and a Settings row
+
 ## v3.0.0-alpha.10 — 2026-12-15
 - Bitbucket menu: a side menu with Repositories, Projects, My pull requests and To review
 - Bitbucket pull requests: create, view changes, approve, request changes, merge and decline
