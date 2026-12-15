@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.auth
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,11 +20,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.gitplay.app.GitPlayApp
+import com.gitplay.app.R
 import com.gitplay.app.data.Provider
 import com.gitplay.app.data.ProviderAccount
 import com.gitplay.app.ui.components.Avatar
@@ -32,9 +36,16 @@ import kotlinx.coroutines.launch
 @Composable
 private fun providers() = (LocalContext.current.applicationContext as GitPlayApp).container.providers
 
+/** The platform's own logo, from the files in drawable-nodpi. */
 @Composable
-private fun Mark(p: Provider) = Box(Modifier.size(40.dp).clip(CircleShape).background(Color(p.color)), Alignment.Center) {
-    Text(p.mark, color = Color.White, style = MaterialTheme.typography.labelLarge)
+private fun Logo(p: Provider, size: Dp) = Image(
+    painterResource(when (p) { Provider.GitLab -> R.drawable.logo_gitlab; Provider.Bitbucket -> R.drawable.logo_bitbucket; Provider.Azure -> R.drawable.logo_azure }),
+    null, Modifier.size(size),
+)
+
+@Composable
+private fun Mark(p: Provider) = Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)), Alignment.Center) {
+    Logo(p, 24.dp)
 }
 
 @Composable
@@ -110,6 +121,13 @@ private fun ConnectSheet(p: Provider, onDismiss: () -> Unit) {
 @Composable
 fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Account>, onGitHub: (String) -> Unit) {
     val store = providers()
+    var account by remember(a.id) { mutableStateOf(false) }
+    val host = remember(a.id, a.name) { store.host(a) }
+    if (host != null && !account) {
+        key(a.id) { HostBrowser(host) { account = true } }
+        return
+    }
+    androidx.activity.compose.BackHandler(enabled = account) { account = false }
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(20.dp),
@@ -118,7 +136,8 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
             if (a.avatarUrl.isBlank()) Mark(a.provider) else Avatar(a.avatarUrl, 80.dp, openable = false)
             Text(a.name, style = MaterialTheme.typography.headlineSmall)
             Text("${a.provider.label} · ${a.handle}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Connected. Repositories arrive in an upcoming update.", style = MaterialTheme.typography.bodyMedium)
+            if (host != null) TextButton(onClick = { account = false }) { Text("Back to repositories") }
+            else Text("Connected. Repositories arrive in an upcoming update.", style = MaterialTheme.typography.bodyMedium)
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Switch account", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
             github.forEach { g ->
@@ -149,9 +168,7 @@ fun ProviderSignInButtons() {
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(Color(p.color)), Alignment.Center) {
-                    Text(p.mark, color = Color.White, style = MaterialTheme.typography.labelSmall)
-                }
+                Logo(p, 24.dp)
                 Text("Sign in with ${p.label}", style = MaterialTheme.typography.titleMedium)
             }
         }

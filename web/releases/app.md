@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.4 — 2026-12-15
+- Platform logos: GitLab, Bitbucket and Azure DevOps show their own logos on the sign-in screen and in account lists
+- GitLab repositories: search your projects, browse files and branches, read READMEs and commit history, and read and comment on issues and merge requests
+
 ## v3.0.0-alpha.3 — 2026-12-15
 - Sign-in screen: GitHub, GitLab, Bitbucket and Azure DevOps each have their own button, with a slimmer logo and feature card. It scrolls on short screens instead of cutting anything off
 

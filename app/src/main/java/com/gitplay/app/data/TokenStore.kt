@@ -180,7 +180,7 @@ class TokenStore(context: Context) {
         return encode(cipher.iv) to encode(data)
     }
 
-    private fun decrypt(iv: String, data: String): String? = try {
+    internal fun decrypt(iv: String, data: String): String? = try {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, decode(iv)))
         }
