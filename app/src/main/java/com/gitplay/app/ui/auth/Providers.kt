@@ -167,7 +167,7 @@ fun ProviderHomeScreen(a: ProviderAccount, github: List<com.gitplay.app.data.Acc
                     onGitHub(g.login)
                 }
             }
-            if (host == null) Text("Repositories for ${a.provider.label} arrive in an upcoming update.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+            if (host == null) Text("This saved sign-in can’t be read. Log out and connect again.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
             HorizontalDivider(Modifier.padding(16.dp))
             Text("Add account", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleSmall)
             Row(Modifier.fillMaxWidth().padding(8.dp)) {

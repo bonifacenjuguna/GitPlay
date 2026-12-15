@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.6 — 2026-12-15
+- Azure DevOps: browse your organization's repositories, files, branches and commits, and read and comment on pull requests and work items
+
 ## v3.0.0-alpha.5 — 2026-12-15
 - Bitbucket repositories: browse repositories, files, branches and commits, and read and comment on pull requests
 - Accounts page: a cleaner list with a platform mark on each account, and one row for adding more
