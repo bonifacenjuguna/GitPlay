@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -60,6 +62,7 @@ import com.gitplay.app.ui.home.DrawerItem
 import com.gitplay.app.ui.home.DrawerLabel
 import com.gitplay.app.ui.home.SwitchPill
 import com.gitplay.app.ui.repo.PillTabs
+import com.gitplay.app.ui.repo.ReleaseTags
 import com.gitplay.app.ui.theme.StatusColors
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -107,7 +110,12 @@ private class EditPage(val repo: HostRepo, val ref: String, val path: String) : 
 private class ThreadPage(val repo: HostRepo, val changes: Boolean, val thread: HostThread) : Page
 private class GroupPage(val group: HostRepo) : Page
 private class NewIssuePage(val repo: HostRepo) : Page
-private class NewPullPage(val repo: HostRepo) : Page
+/** [source] and [target] fill the form in when it is opened from Compare. */
+private class NewPullPage(val repo: HostRepo, val source: String = "", val target: String = repo.branch) : Page
+private class ComparePage(val repo: HostRepo, from: String, to: String) : Page {
+    var from by mutableStateOf(from)
+    var to by mutableStateOf(to)
+}
 private class DiffPage(val repo: HostRepo, val number: String) : Page
 private class CommitPage(val repo: HostRepo, val commit: HostCommit) : Page
 private class SearchPage(val repo: HostRepo, val ref: String) : Page
@@ -607,7 +615,10 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
     when (page) {
         is RepoPage -> {
             BackTopBar(page.repo.name, back, subtitle = page.repo.path, actions = {
-                if (tools != null) RepoMenu(tools, page, run, open)
+                if (tools != null) {
+                    IconButton(onClick = { open(SearchPage(page.repo, page.ref)) }) { Icon(Icons.Default.Search, "Search") }
+                    RepoMenu(tools, page, run, open)
+                }
             })
             RepoScreen(host, page, run, open)
         }
@@ -705,7 +716,7 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
         }
         is NewPullPage -> {
             BackTopBar(if (gl != null) "New merge request" else "New pull request", back)
-            NewPull(host, page.repo, run, { t, d, s, b -> if (gl != null) gl.createMerge(page.repo, t, d, s, b) else bb?.createPull(page.repo, t, d, s, b) ?: az!!.createPull(page.repo, t, d, s, b) }, if (gl != null) "Merge request" else "Pull request") { pop(1) }
+            NewPull(host, page.repo, run, { t, d, s, b -> if (gl != null) gl.createMerge(page.repo, t, d, s, b) else bb?.createPull(page.repo, t, d, s, b) ?: az!!.createPull(page.repo, t, d, s, b) }, if (gl != null) "Merge request" else "Pull request", page.source, page.target) { pop(1) }
         }
         is ThreadPage -> {
             BackTopBar("#${page.thread.number}", back, subtitle = page.repo.path)
@@ -719,28 +730,13 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
             BackTopBar(page.commit.title, back, subtitle = "${page.commit.author} · ${page.commit.date}")
             DiffLoader(page, { gl?.commitDiff(page.repo, page.commit.id) ?: bb?.commitDiff(page.repo, page.commit.id) ?: az!!.commitDiff(page.repo, page.commit.id) })
         }
+        is ComparePage -> {
+            BackTopBar("Compare branches", back, subtitle = page.repo.path)
+            CompareScreen(tools!!, page, open)
+        }
         is SearchPage -> {
-            BackTopBar("Search code", back, subtitle = "${page.repo.path} · ${page.ref}")
-            var query by remember { mutableStateOf("") }
-            Column(Modifier.fillMaxSize()) {
-                SearchField(query, { query = it }, "Search this project's code")
-                if (query.trim().length < 3) Empty(Ic.Code, "Search the code", "Type at least 3 characters to search ${page.ref}.")
-                else Load(query.trim(), { delay(400); gl!!.searchCode(page.repo, query.trim(), page.ref) }, Modifier.weight(1f)) { hits ->
-                    if (hits.isEmpty()) Empty(Ic.Code, "No matches", "Nothing in ${page.ref} matches that.")
-                    else LazyColumn(contentPadding = PaddingValues(horizontal = ScreenPadding)) {
-                        items(hits) { h ->
-                            Column(Modifier.fillMaxWidth().rowRule().clickable { open(FilePage(page.repo, page.ref, h.path)) }.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    FileTypeIcon(h.path.substringAfterLast('/'), false)
-                                    Text(h.path, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Mono("line ${h.line}")
-                                if (h.snippet.isNotBlank()) Text(h.snippet, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
+            BackTopBar("Search", back, subtitle = "${page.repo.path} · ${page.ref}")
+            SearchScreen(tools!!, page, open)
         }
         is JobsPage -> {
             BackTopBar("Pipeline #${page.pipeline.label}", back, subtitle = "${page.pipeline.ref} · ${page.repo.path}")
@@ -788,7 +784,13 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
 /** Loads a unified diff and draws it with the colours the GitHub diff view uses. */
 @Composable
 private fun DiffLoader(key: Any, load: suspend () -> String) {
-    Load(key, load) { diff ->
+    Load(key, load) { diff -> DiffText(diff) }
+}
+
+/** A unified diff, drawn with the colours the GitHub diff view uses. */
+@Composable
+private fun DiffText(diff: String) {
+    Box(Modifier.fillMaxSize()) {
         if (diff.isBlank()) Empty(Ic.Code, "No changes", "There are no file changes to show.")
         else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // File headers become separators; the rest is the unified diff the GitHub diff view already draws.
@@ -840,11 +842,11 @@ private fun TodoList(gl: GitLabHost, run: Run, bottom: androidx.compose.ui.unit.
 }
 
 @Composable
-private fun NewPull(host: CodeHost, repo: HostRepo, run: Run, create: suspend (String, String, String, String) -> Unit, noun: String, done: () -> Unit) {
+private fun NewPull(host: CodeHost, repo: HostRepo, run: Run, create: suspend (String, String, String, String) -> Unit, noun: String, initialSource: String = "", initialTarget: String = repo.branch, done: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf(repo.branch) }
+    var source by remember { mutableStateOf(initialSource) }
+    var target by remember { mutableStateOf(initialTarget) }
     var picking by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
     Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -972,7 +974,8 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) ->
             }
             DropdownMenuItem({ Text("New file") }, { menu = false; open(NewFilePage(repo, ref, page.dir)) })
             DropdownMenuItem({ Text("Upload files") }, { menu = false; pick.launch(arrayOf("*/*")) })
-            if (gl != null) DropdownMenuItem({ Text("Search code") }, { menu = false; open(SearchPage(repo, ref)) })
+            DropdownMenuItem({ Text("Search") }, { menu = false; open(SearchPage(repo, ref)) })
+            DropdownMenuItem({ Text("Compare branches") }, { menu = false; open(ComparePage(repo, repo.branch, ref)) })
             DropdownMenuItem({ Text("New branch from $ref") }, { menu = false; naming = true })
             if ((bb != null || gl != null) && ref != repo.branch) DropdownMenuItem({ Text("Delete branch $ref") }, { menu = false; deleting = true })
         }
@@ -1040,10 +1043,10 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
     val tools = host as? WriteHost
     val repo = page.repo
     var picking by remember { mutableStateOf(false) }
-    val tabs = listOfNotNull(0 to "Code", 1 to "Commits", host.issuesName?.let { 2 to it }, 3 to host.changeName, if (tools != null) 4 to "Pipelines" else null)
+    val tabs = listOfNotNull(0 to "Code", 1 to "Commits", host.issuesName?.let { 2 to it }, 3 to host.changeName, if (tools != null) 4 to "Pipelines" else null, if (tools != null) 5 to (if (tools.hasReleases) "Releases" else "Tags") else null)
     Column(Modifier.fillMaxSize()) {
         PillTabs(tabs.map { it.second }, tabs.indexOfFirst { it.first == page.tab }.coerceAtLeast(0)) { page.tab = tabs[it].first }
-        if (page.tab < 2 || page.tab == 4) BranchPill(page.ref, if (page.tab == 0) page.dir else "") { picking = true }
+        if (page.tab < 2 || page.tab >= 4) BranchPill(page.ref, if (page.tab == 0) page.dir else "") { picking = true }
         Box(Modifier.weight(1f)) {
             when (page.tab) {
                 0 -> Load(Triple(page.ref, page.dir, treeStamp), { host.tree(repo, page.ref, page.dir) }) { entries ->
@@ -1104,6 +1107,7 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
                         }
                     }
                 }
+                5 -> ReleasesTab(tools!!, page, run)
                 else -> {
                     val changes = page.tab == 3
                     Load(page.tab, { host.threads(repo, changes) }) { list ->
@@ -1372,6 +1376,242 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
                     version++
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.hostMessage("Couldn't send.") }
                 sending = false
+            }
+        }
+    }
+}
+
+
+// ---------- Releases and tags ----------
+
+/**
+ * GitLab shows releases with a Tags switch; Bitbucket and Azure DevOps show tags. The button makes a tag from the latest
+ * commit of the branch in the pill above.
+ */
+@Composable
+private fun ReleasesTab(tools: WriteHost, page: RepoPage, run: Run) {
+    val repo = page.repo
+    var version by remember { mutableIntStateOf(0) }
+    var showTags by remember { mutableStateOf(!tools.hasReleases) }
+    var naming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<HostTag?>(null) }
+    var releasing by remember { mutableStateOf<HostTag?>(null) }
+    val context = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (tools.hasReleases) Row(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!showTags, { showTags = false }, { Text("Releases") })
+                FilterChip(showTags, { showTags = true }, { Text("Tags") })
+            }
+            if (!showTags) Load(version, { tools.releases(repo) }, Modifier.weight(1f)) { list ->
+                if (list.isEmpty()) Empty(Ic.Tag, "No releases yet", "Make a tag, then create a release from it.")
+                else LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 88.dp)) {
+                    itemsIndexed(list) { i, r -> HostReleaseCard(r, latest = i == 0 && !r.upcoming) }
+                }
+            } else Load(version, { tools.tags(repo) }, Modifier.weight(1f)) { list ->
+                if (list.isEmpty()) Empty(Ic.Tag, "No tags yet", "Tap + to tag the latest commit of ${page.ref}.")
+                else LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 88.dp)) {
+                    items(list) { t ->
+                        var menu by remember { mutableStateOf(false) }
+                        Row(Modifier.fillMaxWidth().rowRule().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(painterResource(Ic.Tag), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(t.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (t.released) Tag("RELEASE", accent = StatusColors.Open)
+                                }
+                                if (t.message.isNotBlank()) Text(t.message, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                val line = listOfNotNull(t.sha.take(8).ifBlank { null }, relativeTime(t.date).ifBlank { null }, t.author.ifBlank { null }).joinToString(" · ")
+                                if (line.isNotEmpty()) Mono(line)
+                            }
+                            Box {
+                                IconButton(onClick = { menu = true }) { Icon(painterResource(Ic.MoreHoriz), "Tag options") }
+                                DropdownMenu(menu, { menu = false }) {
+                                    DropdownMenuItem({ Text("Copy tag name") }, { menu = false; copyText(context, "Tag", t.name) })
+                                    if (tools.hasReleases && !t.released) DropdownMenuItem({ Text("Create release") }, { menu = false; releasing = t })
+                                    DropdownMenuItem({ Text("Delete tag", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = t })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        FloatingActionButton(
+            onClick = { naming = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(ScreenPadding),
+            containerColor = MaterialTheme.colorScheme.primary,
+        ) { Icon(Icons.Default.Add, "New tag") }
+    }
+    deleting?.let { t ->
+        Confirm("Delete tag?", "${t.name} will be deleted from ${repo.name}. Commits stay; only the tag goes.", "Delete", { deleting = null }) {
+            run { tools.deleteTag(repo, t.name); version++; "Tag ${t.name} deleted" }
+        }
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        var message by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("New tag") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("On the latest commit of ${page.ref}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(name, { name = it.trim() }, singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Tag name") }, placeholder = { Text("v1.0.0") })
+                    OutlinedTextField(message, { message = it }, shape = RoundedCornerShape(16.dp), label = { Text("Message (optional)") }, supportingText = { Text("A message makes an annotated tag") }, minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotEmpty(), onClick = {
+                    naming = false
+                    run { tools.createTag(repo, name, page.ref, message.trim()); version++; showTags = true; "Tag $name created" }
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
+    }
+    releasing?.let { t ->
+        var title by remember(t) { mutableStateOf(t.name) }
+        var notes by remember(t) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { releasing = null },
+            title = { Text("Release ${t.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(title, { title = it }, singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Title") })
+                    OutlinedTextField(notes, { notes = it }, shape = RoundedCornerShape(16.dp), label = { Text("Release notes") }, minLines = 4)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    releasing = null
+                    run { tools.createRelease(repo, t.name, title.trim(), notes); version++; showTags = false; "Released ${t.name}" }
+                }) { Text("Publish") }
+            },
+            dismissButton = { TextButton(onClick = { releasing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** A release in the same card the GitHub Releases tab uses: title, badges, tag and time, notes and downloads. */
+@Composable
+private fun HostReleaseCard(release: HostRelease, latest: Boolean) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var expanded by remember { mutableStateOf(false) }
+    val body = release.body.trim()
+    val long = body.length > 500
+    val title = release.title.ifBlank { release.tag }
+    Column(Modifier.fillMaxWidth().rowRule().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(Ic.Tag), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        ReleaseTags(release.tag, release.title, draft = false, prerelease = release.upcoming, latest = latest)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Mono(release.tag)
+            Text(listOfNotNull(relativeTime(release.date).ifBlank { null }, release.author.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        if (body.isNotEmpty()) {
+            MarkdownText(if (long && !expanded) body.take(500).trimEnd() + "…" else body)
+            if (long) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show more") }
+        }
+        if (release.assets.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            release.assets.forEach { a ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { uri.openUri(a.url) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(painterResource(Ic.Download), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+// ---------- Compare ----------
+
+/** Two branches, what the second has that the first lacks, and a one-tap way to open a merge or pull request for it. */
+@Composable
+private fun CompareScreen(tools: WriteHost, page: ComparePage, open: (Page) -> Unit) {
+    val repo = page.repo
+    var picking by remember { mutableIntStateOf(0) }
+    var showDiff by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(false, { picking = 1 }, { Text("Base: ${page.from}", maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f, fill = false), leadingIcon = { Icon(painterResource(Ic.Branch), null, Modifier.size(16.dp)) })
+            FilterChip(false, { picking = 2 }, { Text("Compare: ${page.to}", maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f, fill = false), leadingIcon = { Icon(painterResource(Ic.Branch), null, Modifier.size(16.dp)) })
+            TextButton(onClick = { val t = page.from; page.from = page.to; page.to = t }) { Text("Swap") }
+        }
+        if (page.from == page.to) Empty(Ic.Branch, "Pick two branches", "Choose a different branch to compare with ${page.from}.")
+        else Load(page.from to page.to, { tools.compare(repo, page.from, page.to) }, Modifier.weight(1f)) { c ->
+            Column(Modifier.fillMaxSize()) {
+                if (c.commits.isEmpty() && c.diff.isBlank()) Empty(Ic.Commit, "Nothing to compare", "${page.to} has nothing that ${page.from} lacks.")
+                else {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${c.commits.size} commit${if (c.commits.size == 1) "" else "s"} ahead of ${page.from}", Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Button(onClick = { open(NewPullPage(repo, page.to, page.from)) }) { Text("Open ${tools.changeName.removeSuffix("s").lowercase()}") }
+                    }
+                    PillTabs(listOf("Commits", "Changes"), if (showDiff) 1 else 0) { showDiff = it == 1 }
+                    Box(Modifier.weight(1f)) {
+                        if (showDiff) DiffText(c.diff)
+                        else LazyColumn(contentPadding = PaddingValues(horizontal = ScreenPadding)) {
+                            items(c.commits) { x -> CommitRow(x, if (x.id.isNotBlank()) ({ open(CommitPage(repo, x)) }) else null) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (picking != 0) BranchSheet(tools, repo, if (picking == 1) page.from else page.to, { picking = 0 }) { if (picking == 1) page.from = it else page.to = it }
+}
+
+// ---------- Search ----------
+
+/** One search pill for the repository: code, issues (or work items) and merge or pull requests, on every platform. */
+@Composable
+private fun SearchScreen(tools: WriteHost, page: SearchPage, open: (Page) -> Unit) {
+    val repo = page.repo
+    val scopes = listOfNotNull(0 to "Code", tools.issuesName?.let { 1 to it }, 2 to tools.changeName)
+    var picked by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val kind = scopes[picked].first
+    // Bitbucket indexes the main branch only, so its files are opened there.
+    val fileRef = if (tools is BitbucketHost) repo.branch else page.ref
+    Column(Modifier.fillMaxSize()) {
+        SearchField(query, { query = it }, "Search ${scopes[picked].second.lowercase()} in ${repo.name}")
+        if (scopes.size > 1) PillTabs(scopes.map { it.second }, picked) { picked = it }
+        when {
+            kind == 0 && q.length < 3 -> Empty(Ic.Code, "Search the code", "Type at least 3 characters to search ${fileRef}.")
+            kind == 0 -> Load(q to fileRef, { delay(400); tools.searchCode(repo, q, page.ref) }, Modifier.weight(1f)) { hits ->
+                if (hits.isEmpty()) Empty(Ic.Code, "No matches", "Nothing in $fileRef matches that.")
+                else LazyColumn(contentPadding = PaddingValues(horizontal = ScreenPadding)) {
+                    items(hits) { h ->
+                        Column(Modifier.fillMaxWidth().rowRule().clickable { open(FilePage(repo, fileRef, h.path)) }.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                FileTypeIcon(h.path.substringAfterLast('/'), false)
+                                Text(h.path, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (h.line > 0) Mono("line ${h.line}")
+                            if (h.snippet.isNotBlank()) Text(h.snippet, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            q.isEmpty() -> Empty(if (kind == 2) Ic.Pull else Ic.Issue, "Search ${scopes[picked].second.lowercase()}", "Type a word from the title.")
+            else -> {
+                val changes = kind == 2
+                Load(Triple(q, changes, repo.id), { delay(400); tools.searchThreads(repo, changes, q) }, Modifier.weight(1f)) { list ->
+                    if (list.isEmpty()) Empty(if (changes) Ic.Pull else Ic.Issue, "No matches", "Nothing here has that in its title.")
+                    else LazyColumn(contentPadding = PaddingValues(horizontal = ScreenPadding)) {
+                        items(list) { t -> ThreadRow(t, changes, false, { open(ThreadPage(repo, changes, t)) }) }
+                    }
+                }
             }
         }
     }

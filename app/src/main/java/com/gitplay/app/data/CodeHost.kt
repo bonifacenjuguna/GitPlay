@@ -40,6 +40,18 @@ data class HostHit(val path: String, val line: Int, val snippet: String)
 /** Merge request approvals: how many, whether you approved, and whether you are allowed to. */
 data class HostApproval(val count: Int, val mine: Boolean, val canApprove: Boolean)
 
+/** A tag on a repository. Bitbucket and GitLab know its message and date; Azure DevOps lists only the name, commit and creator. */
+data class HostTag(val name: String, val sha: String = "", val message: String = "", val date: String = "", val author: String = "", val released: Boolean = false)
+
+/** A file or link attached to a release. [url] opens in the browser. */
+data class HostAsset(val name: String, val url: String)
+
+/** A published release (GitLab). Bitbucket and Azure DevOps have tags only. */
+data class HostRelease(val tag: String, val title: String, val body: String, val date: String, val author: String, val upcoming: Boolean = false, val assets: List<HostAsset> = emptyList())
+
+/** What [to] has that [from] does not: its commits, and all of the file changes as one unified diff. */
+data class HostCompare(val commits: List<HostCommit>, val diff: String)
+
 /** A label (GitLab, Azure pull requests) or tag (Azure work items). [color] is a hex string like "428BCA", or empty when the platform has none. */
 data class HostLabel(val name: String, val color: String = "")
 
@@ -93,6 +105,21 @@ interface WriteHost : CodeHost {
     suspend fun merge(repo: HostRepo, number: String)
     suspend fun mine(changes: Boolean): List<HostThread>
     suspend fun pipelines(repo: HostRepo, ref: String): List<HostRun>
+
+    // ----- Tags, releases, compare and search: the same on every platform -----
+    /** True where releases exist beyond tags (GitLab), so the tab is called Releases and has a Tags switch. */
+    val hasReleases: Boolean get() = false
+    suspend fun releases(repo: HostRepo): List<HostRelease> = emptyList()
+    suspend fun createRelease(repo: HostRepo, tag: String, title: String, notes: String): Unit =
+        throw UnsupportedOperationException("This platform has tags only.")
+    suspend fun tags(repo: HostRepo): List<HostTag>
+    /** Tags the latest commit of [ref]. A blank [message] makes a plain tag, otherwise an annotated one. */
+    suspend fun createTag(repo: HostRepo, name: String, ref: String, message: String)
+    suspend fun deleteTag(repo: HostRepo, name: String)
+    suspend fun compare(repo: HostRepo, from: String, to: String): HostCompare
+    suspend fun searchCode(repo: HostRepo, query: String, ref: String): List<HostHit>
+    /** Issues or change requests whose title matches [query]. */
+    suspend fun searchThreads(repo: HostRepo, changes: Boolean, query: String): List<HostThread>
 }
 
 /** A CI log made readable: terminal colour codes and progress overwrites removed, and only the last 100,000 characters kept. */
@@ -164,6 +191,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     private fun JSONObject.text(key: String) = if (isNull(key)) "" else optString(key)
     private fun JSONObject.author() = optJSONObject("author")?.text("name").orEmpty()
     private fun kind(changes: Boolean) = if (changes) "merge_requests" else "issues"
+    private fun threadOf(it: JSONObject) = HostThread(it.getString("iid"), it.text("title"), it.author(), it.text("state"), it.text("description"))
 
     override suspend fun repos(search: String) = list(
         url("projects", query = mapOf("membership" to "true", "order_by" to "last_activity_at", "per_page" to "50", "search" to search))
@@ -185,7 +213,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
 
     override suspend fun threads(repo: HostRepo, changes: Boolean) = list(
         url("projects", repo.id, kind(changes), query = mapOf("per_page" to "50"))
-    ) { HostThread(it.getString("iid"), it.text("title"), it.author(), it.text("state"), it.text("description")) }
+    ) { threadOf(it) }
 
     override suspend fun notes(repo: HostRepo, changes: Boolean, number: String) = list(
         url("projects", repo.id, kind(changes), number, "notes", query = mapOf("sort" to "asc", "per_page" to "100"))
@@ -287,7 +315,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     suspend fun deleteBranch(repo: HostRepo, name: String) { call(url("projects", repo.id, "repository", "branches", name), "DELETE") }
 
     /** Searches the code of one project on one branch. */
-    suspend fun searchCode(repo: HostRepo, query: String, ref: String) = list(
+    override suspend fun searchCode(repo: HostRepo, query: String, ref: String) = list(
         url("projects", repo.id, "search", query = mapOf("scope" to "blobs", "search" to query, "ref" to ref, "per_page" to "30"))
     ) { HostHit(it.text("path").ifBlank { it.text("filename") }, it.optInt("startline"), it.text("data").trim().lines().take(3).joinToString("\n") { l -> l.trim() }) }
 
@@ -299,6 +327,47 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     }
 
     suspend fun addTodo(repo: HostRepo, changes: Boolean, number: String) { call(url("projects", repo.id, kind(changes), number, "todo"), "POST") }
+
+    // ---------- Releases, tags, compare and search ----------
+
+    override val hasReleases: Boolean get() = true
+
+    override suspend fun releases(repo: HostRepo) = list(url("projects", repo.id, "releases", query = mapOf("per_page" to "30"))) { r ->
+        val assets = r.optJSONObject("assets")
+        val links = assets?.optJSONArray("links")?.let { a -> (0 until a.length()).map { HostAsset(a.getJSONObject(it).text("name"), a.getJSONObject(it).text("url")) } }.orEmpty()
+        val zip = assets?.optJSONArray("sources")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.text("format") == "zip" } }
+        HostRelease(
+            r.text("tag_name"), r.text("name"), r.text("description"), r.text("released_at"), r.author(), r.optBoolean("upcoming_release"),
+            links + listOfNotNull(zip?.let { HostAsset("Source code (zip)", it.text("url")) }),
+        )
+    }
+
+    override suspend fun createRelease(repo: HostRepo, tag: String, title: String, notes: String) {
+        call(url("projects", repo.id, "releases"), "POST", form("tag_name" to tag, "name" to title.ifBlank { tag }, "description" to notes))
+    }
+
+    override suspend fun tags(repo: HostRepo) = list(url("projects", repo.id, "repository", "tags", query = mapOf("per_page" to "50"))) {
+        val c = it.optJSONObject("commit")
+        HostTag(it.text("name"), c?.text("id") ?: it.text("target"), it.text("message").ifBlank { c?.text("title").orEmpty() }, c?.text("committed_date").orEmpty(), c?.text("author_name").orEmpty(), it.optJSONObject("release") != null)
+    }
+
+    override suspend fun createTag(repo: HostRepo, name: String, ref: String, message: String) {
+        val fields = mutableListOf("tag_name" to name, "ref" to ref)
+        if (message.isNotBlank()) fields += "message" to message
+        call(url("projects", repo.id, "repository", "tags"), "POST", form(*fields.toTypedArray()))
+    }
+
+    override suspend fun deleteTag(repo: HostRepo, name: String) { call(url("projects", repo.id, "repository", "tags", name), "DELETE") }
+
+    override suspend fun compare(repo: HostRepo, from: String, to: String): HostCompare {
+        val o = JSONObject(call(url("projects", repo.id, "repository", "compare", query = mapOf("from" to from, "to" to to)), max = 8_000_000L))
+        val all = o.optJSONArray("commits") ?: JSONArray()
+        val commits = (0 until all.length()).map { all.getJSONObject(it) }.map { HostCommit(it.text("title"), it.text("author_name"), it.text("committed_date").take(10), it.text("id")) }
+        return HostCompare(commits, unified(o.optJSONArray("diffs") ?: JSONArray()))
+    }
+
+    override suspend fun searchThreads(repo: HostRepo, changes: Boolean, query: String) =
+        list(url("projects", repo.id, kind(changes), query = mapOf("search" to query, "scope" to "all", "per_page" to "30"))) { threadOf(it) }
 
     // ---------- Labels and assignees ----------
 
@@ -439,15 +508,20 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     override suspend fun branches(repo: HostRepo) =
         values(repoUrl(repo, "refs", "branches", query = listOf("pagelen" to "100"))).map { it.text("name") }
 
+    private fun commitOf(it: JSONObject): HostCommit {
+        val author = it.child("author")
+        return HostCommit(it.text("message").substringBefore('\n'), author.child("user").text("display_name").ifBlank { author.text("raw") }, it.text("date").take(10), it.text("hash"))
+    }
+
+    private fun simplePull(it: JSONObject) =
+        HostThread(it.getString("id"), it.text("title"), it.child("author").text("display_name"), it.text("state").lowercase(), it.child("summary").text("raw"))
+
     override suspend fun commits(repo: HostRepo, ref: String) =
-        values(repoUrl(repo, "commits", query = listOf("include" to ref, "pagelen" to "50"))).map {
-            val author = it.child("author")
-            HostCommit(it.text("message").substringBefore('\n'), author.child("user").text("display_name").ifBlank { author.text("raw") }, it.text("date").take(10), it.text("hash"))
-        }
+        values(repoUrl(repo, "commits", query = listOf("include" to ref, "pagelen" to "50"))).map(::commitOf)
 
     override suspend fun threads(repo: HostRepo, changes: Boolean) = values(
         repoUrl(repo, "pullrequests", query = listOf("state" to "OPEN", "state" to "MERGED", "state" to "DECLINED", "pagelen" to "50"))
-    ).map { HostThread(it.getString("id"), it.text("title"), it.child("author").text("display_name"), it.text("state").lowercase(), it.child("summary").text("raw")) }
+    ).map(::simplePull)
 
     override suspend fun notes(repo: HostRepo, changes: Boolean, number: String) =
         values(repoUrl(repo, "pullrequests", number, "comments", query = listOf("pagelen" to "100")))
@@ -543,6 +617,51 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     suspend fun review(repo: HostRepo, number: String, action: String, on: Boolean) {
         call(repoUrl(repo, "pullrequests", number, action), method = if (on) "POST" else "DELETE")
     }
+
+    // ---------- Tags, compare and search ----------
+
+    override suspend fun tags(repo: HostRepo) = values(repoUrl(repo, "refs", "tags", query = listOf("sort" to "-target.date", "pagelen" to "50"))).map {
+        val target = it.child("target")
+        val author = target.child("author")
+        HostTag(
+            it.text("name"), target.text("hash"), it.text("message").ifBlank { target.text("message").substringBefore('\n') }, target.text("date"),
+            author.child("user").text("display_name").ifBlank { author.text("raw").substringBefore(" <") },
+        )
+    }
+
+    override suspend fun createTag(repo: HostRepo, name: String, ref: String, message: String) {
+        val body = JSONObject().put("name", name).put("target", JSONObject().put("hash", head(repo, ref)))
+        if (message.isNotBlank()) body.put("message", message)
+        call(repoUrl(repo, "refs", "tags"), json(body))
+    }
+
+    override suspend fun deleteTag(repo: HostRepo, name: String) { call(repoUrl(repo, "refs", "tags", name), method = "DELETE") }
+
+    /** Commits on [to] that are not on [from], and the diff of [to] against where it left [from]. */
+    override suspend fun compare(repo: HostRepo, from: String, to: String): HostCompare {
+        val base = head(repo, from)
+        val tip = head(repo, to)
+        val commits = values(repoUrl(repo, "commits", query = listOf("include" to tip, "exclude" to base, "pagelen" to "50"))).map(::commitOf)
+        // Bitbucket reads "a..b" as what a adds on top of b, the same order its pull request diffs use.
+        val diff = if (commits.isEmpty()) "" else call(repoUrl(repo, "diff", "$tip..$base"), max = MAX_FILE)
+        return HostCompare(commits, diff)
+    }
+
+    /** Bitbucket indexes the main branch only, so [ref] is not used. The search is workspace-wide and narrowed to this repository. */
+    override suspend fun searchCode(repo: HostRepo, query: String, ref: String): List<HostHit> =
+        values(url("workspaces", repo.id.substringBefore('/'), "search", "code", query = listOf("search_query" to "$query repo:${repo.id.substringAfter('/')}", "pagelen" to "30"))).map { r ->
+            val first = r.optJSONArray("content_matches")?.optJSONObject(0)?.optJSONArray("lines")
+            val lines = first?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+            val snippet = lines.take(3).joinToString("\n") { l ->
+                val parts = l.optJSONArray("segments")
+                (if (parts == null) "" else (0 until parts.length()).joinToString("") { parts.getJSONObject(it).text("text") }).trim()
+            }
+            HostHit(r.child("file").text("path"), lines.firstOrNull()?.optInt("line") ?: 0, snippet)
+        }
+
+    override suspend fun searchThreads(repo: HostRepo, changes: Boolean, query: String) = values(
+        repoUrl(repo, "pullrequests", query = listOf("q" to "title ~ \"${query.replace("\"", "")}\"", "state" to "OPEN", "state" to "MERGED", "state" to "DECLINED", "pagelen" to "30"))
+    ).map(::simplePull)
 
     // ---------- Reviewers (Bitbucket has no labels) ----------
 
@@ -691,10 +810,12 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         call(git(repo, "refs", query = listOf("filter" to "heads/"))).items().map { it.text("name").removePrefix("refs/heads/") }
 
     override suspend fun commits(repo: HostRepo, ref: String) =
-        call(git(repo, "commits", query = listOf("searchCriteria.itemVersion.version" to ref, "searchCriteria.\$top" to "50"))).items().map {
-            val author = it.optJSONObject("author") ?: JSONObject()
-            HostCommit(it.text("comment").substringBefore('\n'), author.text("name"), author.text("date").take(10), it.text("commitId"))
-        }
+        call(git(repo, "commits", query = listOf("searchCriteria.itemVersion.version" to ref, "searchCriteria.\$top" to "50"))).items().map(::commitOf)
+
+    private fun commitOf(it: JSONObject): HostCommit {
+        val author = it.optJSONObject("author") ?: JSONObject()
+        return HostCommit(it.text("comment").substringBefore('\n'), author.text("name"), author.text("date").take(10), it.text("commitId"))
+    }
 
     // ----- Work items -----
 
@@ -1004,6 +1125,61 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         val name = call(url("_apis", "connectionData", version = "7.1-preview.1")).getJSONObject("authenticatedUser").text("providerDisplayName")
         require(name.isNotBlank()) { "Couldn't find your name on Azure DevOps." }
         patchItem(url(project(repo), "_apis", "wit", "workitems", number), JSONArray().put(patchOp("/fields/System.AssignedTo", name)), "PATCH")
+    }
+
+    // ---------- Tags, compare and search ----------
+
+    private val noObject = "0".repeat(40)
+
+    override suspend fun tags(repo: HostRepo) = call(git(repo, "refs", query = listOf("filter" to "tags/", "peelTags" to "true"))).items().map {
+        HostTag(it.text("name").removePrefix("refs/tags/"), it.text("peeledObjectId").ifBlank { it.text("objectId") }, author = it.optJSONObject("creator")?.text("displayName").orEmpty())
+    }.sortedByDescending { it.name }
+
+    private suspend fun moveRef(repo: HostRepo, ref: String, old: String, new: String, failure: String) {
+        val update = JSONObject().put("name", ref).put("oldObjectId", old).put("newObjectId", new)
+        require(call(git(repo, "refs"), JSONArray().put(update)).items().all { it.optBoolean("success") }) { failure }
+    }
+
+    /** A message makes an annotated tag: its tag object is created first, then the tag points at it. */
+    override suspend fun createTag(repo: HostRepo, name: String, ref: String, message: String) {
+        val tip = head(repo, ref)
+        val target = if (message.isBlank()) tip else call(git(repo, "annotatedtags"), JSONObject().put("name", name).put("message", message).put("taggedObject", JSONObject().put("objectId", tip))).getString("objectId")
+        moveRef(repo, "refs/tags/$name", noObject, target, "Couldn't create that tag. It may already exist.")
+    }
+
+    override suspend fun deleteTag(repo: HostRepo, name: String) {
+        val old = call(git(repo, "refs", query = listOf("filter" to "tags/$name"))).items().firstOrNull { it.text("name") == "refs/tags/$name" }?.text("objectId")
+            ?: throw IllegalArgumentException("That tag no longer exists.")
+        moveRef(repo, "refs/tags/$name", old, noObject, "Couldn't delete that tag.")
+    }
+
+    override suspend fun compare(repo: HostRepo, from: String, to: String): HostCompare {
+        val d = call(git(repo, "diffs", "commits", query = listOf("baseVersion" to from, "baseVersionType" to "branch", "targetVersion" to to, "targetVersionType" to "branch", "\$top" to "100")))
+        val changed = d.items("changes").filter { it.optJSONObject("item")?.text("gitObjectType") != "tree" }
+        val commits = call(git(repo, "commits", query = listOf(
+            "searchCriteria.itemVersion.version" to to, "searchCriteria.itemVersion.versionType" to "branch",
+            "searchCriteria.compareVersion.version" to from, "searchCriteria.compareVersion.versionType" to "branch", "searchCriteria.\$top" to "50",
+        ))).items().map(::commitOf)
+        return HostCompare(commits, if (changed.isEmpty()) "" else changesDiff(repo, d.text("commonCommit"), head(repo, to), changed))
+    }
+
+    /** Needs the Code Search extension on the organization. Azure DevOps does not say which line matched, so the line is 0. */
+    override suspend fun searchCode(repo: HostRepo, query: String, ref: String): List<HostHit> {
+        val filters = JSONObject().put("Project", JSONArray().put(project(repo))).put("Repository", JSONArray().put(repo.path.substringAfter('/'))).put("Branch", JSONArray().put(ref))
+        val body = JSONObject().put("searchText", query).put("\$top", 30).put("filters", filters)
+        val address = "https://almsearch.dev.azure.com".toHttpUrl().newBuilder().addPathSegment(org).addPathSegment(project(repo))
+            .addPathSegments("_apis/search/codesearchresults").addQueryParameter("api-version", "7.1").build()
+        return call(address, body).items("results").map { HostHit(it.text("path").removePrefix("/"), 0, "") }
+    }
+
+    override suspend fun searchThreads(repo: HostRepo, changes: Boolean, query: String): List<HostThread> {
+        if (changes) {
+            val wanted = query.trim().removePrefix("#")
+            return call(git(repo, "pullrequests", query = listOf("searchCriteria.status" to "all", "\$top" to "100"))).items().map(::pull)
+                .filter { it.title.contains(query.trim(), ignoreCase = true) || it.number == wanted }.take(30)
+        }
+        val text = query.trim().replace("'", "''")
+        return wiql("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${project(repo).replace("'", "''")}' AND [System.Title] CONTAINS '$text' ORDER BY [System.ChangedDate] DESC", 30)
     }
 
     // ---------- Tags, labels, assignee and reviewers ----------

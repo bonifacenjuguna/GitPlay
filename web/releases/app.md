@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.19 — 2026-12-15
+- Releases and tags: a new tab on every GitLab, Bitbucket and Azure DevOps repository; GitLab shows releases in the same card as GitHub, with a Tags switch, and Bitbucket and Azure DevOps list their tags
+- New and delete tag: tap + to tag the latest commit of the branch in the pill, with an optional message that makes it an annotated tag, and delete a tag from its menu after a confirmation
+- Release from a tag: on GitLab, turn a tag into a release with a title and notes
+- Compare branches: pick two branches from the repository menu to see the commits and every file change, swap them, and open a merge or pull request for them in one tap
+- Search: one search pill on every repository, from the new search button or the menu, with Code, Issues (or Work items) and Merge or Pull requests; code search now works on Bitbucket (main branch) and Azure DevOps (needs the Code Search extension)
+
 ## v3.0.0-alpha.18 — 2026-12-15
 - New file: create a file from the repository menu on GitLab, Bitbucket and Azure DevOps, with folders made by typing a / in the name, and commit it in one step
 - Upload files: pick one or many files from your phone into the folder you are viewing, add a commit message, and see how many replaced existing files; files over 25 MB are refused

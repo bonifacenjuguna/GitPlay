@@ -115,4 +115,14 @@ New file, upload, rename or move, delete and download use the same repository pe
 
 Files over 25 MB are refused on the phone. A protected branch refuses the commit on every platform, and the server's own message is shown.
 
+### Releases, tags, compare and search on GitLab, Bitbucket and Azure DevOps
+
+Reading these uses the same read access as browsing code. Making or deleting a tag, and making a release, are writes.
+
+| Platform | What it calls | Needs |
+|---|---|---|
+| GitLab | `GET/POST /projects/{id}/releases`; `GET/POST/DELETE /projects/{id}/repository/tags`; `GET /projects/{id}/repository/compare`; `GET /projects/{id}/search?scope=blobs`; issue and merge request search is `?search=` | `api` (`read_api` can read, not tag or release) |
+| Bitbucket | `GET/POST/DELETE /repositories/{workspace}/{repo}/refs/tags`; `GET .../commits?include&exclude` and `GET .../diff/{a}..{b}`; `GET /workspaces/{workspace}/search/code`; pull request search is a `title ~` query. Bitbucket has no releases and indexes the main branch only for code search | Repositories: read and write; Pull requests: read |
+| Azure DevOps | `GET /git/repositories/{repo}/refs?filter=tags/`, `POST .../refs` and `POST .../annotatedtags`; `GET .../diffs/commits` and `GET .../commits` with a compare version; code search is `POST almsearch.dev.azure.com/{org}/{project}/_apis/search/codesearchresults`; work item search is a WIQL `CONTAINS` query. Azure DevOps has no releases in the repository | Code: read and write (`vso.code_write`); Code Search needs the extension on the organization and `vso.search`, which browser sign-in does not ask for yet, so code search may say it was refused until a token with that scope is used |
+
 Setup is in [OAUTH.md](OAUTH.md).
