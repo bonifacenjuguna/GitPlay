@@ -14,6 +14,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.IntOffset
 import com.gitplay.app.ui.components.AutoRefresh
+import com.gitplay.app.ui.components.belowOfflineBanner
 import com.gitplay.app.ui.components.liquidGlass
 import com.gitplay.app.ui.components.rememberAmbient
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -396,8 +397,6 @@ fun HomeShell(
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             topBar = { com.gitplay.app.ui.components.OfflineBanner() },
         ) { padding ->
-            // The offline bar already covers the status bar, so the pages below must not add that space a second time.
-            val offline = !com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle().value
             val pill: @Composable () -> Unit = {
                 SpacePill(
                     space = space,
@@ -409,7 +408,7 @@ fun HomeShell(
                 )
             }
             Box(Modifier.fillMaxSize().padding(padding)
-                .then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
+                .belowOfflineBanner()
                 .spaceWash(space, accent)
                 .drawBehind { ambient(androidx.compose.ui.geometry.Offset.Zero) }) {
                 CompositionLocalProvider(LocalSpacePill provides pill) {

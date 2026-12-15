@@ -134,7 +134,7 @@ fun DashboardScreen(
     val needsYou = (counts.reviews ?: 0) + (counts.assigned ?: 0) > 0
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(
-            title = "GitPlay",
+            title = "",
             onMenu = onMenu,
             actions = {
                 // Only while something is downloading: a quiet arrow, no words or numbers. Tap opens Downloads.

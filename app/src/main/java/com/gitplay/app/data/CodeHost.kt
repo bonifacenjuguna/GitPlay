@@ -23,7 +23,7 @@ import com.gitplay.app.data.upload.LineDiff
 data class HostRepo(val id: String, val name: String, val path: String, val about: String, val branch: String)
 data class HostEntry(val name: String, val path: String, val dir: Boolean)
 data class HostNote(val author: String, val body: String)
-data class HostCommit(val title: String, val author: String, val date: String)
+data class HostCommit(val title: String, val author: String, val date: String, val id: String = "")
 data class HostThread(
     val number: String, val title: String, val author: String, val state: String, val body: String,
     val repo: HostRepo? = null, val changes: Boolean = false, val todo: String = "",
@@ -31,6 +31,12 @@ data class HostThread(
 data class HostRun(val id: String, val status: String, val ref: String, val date: String, val label: String = id) {
     val running get() = status == "running" || status == "pending" || status == "in progress"
 }
+
+/** One code search match: the file, its first matching line number and a few lines around it. */
+data class HostHit(val path: String, val line: Int, val snippet: String)
+
+/** Merge request approvals: how many, whether you approved, and whether you are allowed to. */
+data class HostApproval(val count: Int, val mine: Boolean, val canApprove: Boolean)
 
 /** What the shared repository screens need from a platform. GitLab, Bitbucket and Azure DevOps implement it. */
 interface CodeHost {
@@ -55,6 +61,10 @@ interface WriteHost : CodeHost {
     suspend fun mine(changes: Boolean): List<HostThread>
     suspend fun pipelines(repo: HostRepo, ref: String): List<HostRun>
 }
+
+/** A CI log made readable: terminal colour codes and progress overwrites removed, and only the last 100,000 characters kept. */
+private fun cleanLog(raw: String) = raw.replace(Regex("\u001B\\[[0-9;?]*[A-Za-z]"), "").replace("\r\n", "\n")
+    .replace(Regex("[^\n]*\\r(?!\n)"), "").takeLast(100_000)
 
 private const val MAX_FILE = 1_000_000L
 private const val MAX_JSON = 4_000_000L
@@ -114,7 +124,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
 
     override suspend fun commits(repo: HostRepo, ref: String) = list(
         url("projects", repo.id, "repository", "commits", query = mapOf("ref_name" to ref, "per_page" to "50"))
-    ) { HostCommit(it.text("title"), it.text("author_name"), it.text("committed_date").take(10)) }
+    ) { HostCommit(it.text("title"), it.text("author_name"), it.text("committed_date").take(10), it.text("id")) }
 
     override suspend fun threads(repo: HostRepo, changes: Boolean) = list(
         url("projects", repo.id, kind(changes), query = mapOf("per_page" to "50"))
@@ -168,6 +178,70 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
         HostRun(it.getString("id"), it.text("status"), it.text("ref"), it.text("created_at").take(10))
     }
     suspend fun pipelineAction(repo: HostRepo, id: String, retry: Boolean) { call(url("projects", repo.id, "pipelines", id, if (retry) "retry" else "cancel"), "POST") }
+
+    // ---------- GitLab extras: CI jobs, diffs, approvals, merge options ----------
+
+    /** The jobs of a pipeline, shown with the same status pills as pipelines. The stage rides in [HostRun.ref]. */
+    suspend fun jobs(repo: HostRepo, pipeline: String) = list(url("projects", repo.id, "pipelines", pipeline, "jobs", query = mapOf("per_page" to "100"))) {
+        val seconds = it.optDouble("duration", 0.0).toInt()
+        val took = if (seconds <= 0) "" else if (seconds >= 60) "${seconds / 60}m ${seconds % 60}s" else "${seconds}s"
+        HostRun(it.getString("id"), it.text("status").replace('_', ' '), it.text("stage"), took, it.text("name"))
+    }
+
+    /** The end of a job log with the terminal colour codes removed. Long logs keep only their last 100,000 characters. */
+    suspend fun jobLog(repo: HostRepo, job: String): String {
+        val raw = call(url("projects", repo.id, "jobs", job, "trace"), max = 8_000_000L)
+        return cleanLog(raw)
+    }
+
+    suspend fun jobAction(repo: HostRepo, job: String, action: String) { call(url("projects", repo.id, "jobs", job, action), "POST") }
+
+    private fun unified(changes: JSONArray) = (0 until changes.length()).joinToString("\n") {
+        val c = changes.getJSONObject(it)
+        "diff --git a/${c.text("old_path")} b/${c.text("new_path")}\n${c.text("diff")}"
+    }
+
+    /** A merge request's file changes as one unified diff, ready for the shared diff view. */
+    suspend fun mergeChanges(repo: HostRepo, number: String) =
+        unified(JSONObject(call(url("projects", repo.id, "merge_requests", number, "changes"))).getJSONArray("changes"))
+
+    suspend fun commitDiff(repo: HostRepo, sha: String) =
+        unified(JSONArray(call(url("projects", repo.id, "repository", "commits", sha, "diff"))))
+
+    suspend fun approvals(repo: HostRepo, number: String): HostApproval {
+        val o = JSONObject(call(url("projects", repo.id, "merge_requests", number, "approvals")))
+        return HostApproval(o.optJSONArray("approved_by")?.length() ?: 0, o.optBoolean("user_has_approved"), o.optBoolean("user_can_approve"))
+    }
+
+    suspend fun approve(repo: HostRepo, number: String, on: Boolean) {
+        call(url("projects", repo.id, "merge_requests", number, if (on) "approve" else "unapprove"), "POST")
+    }
+
+    suspend fun mergeWith(repo: HostRepo, number: String, squash: Boolean, removeBranch: Boolean) {
+        call(url("projects", repo.id, "merge_requests", number, "merge"), "PUT",
+            form("squash" to squash.toString(), "should_remove_source_branch" to removeBranch.toString()))
+    }
+
+    suspend fun createMerge(repo: HostRepo, title: String, text: String, source: String, target: String) {
+        call(url("projects", repo.id, "merge_requests"), "POST",
+            form("title" to title, "description" to text, "source_branch" to source, "target_branch" to target))
+    }
+
+    suspend fun deleteBranch(repo: HostRepo, name: String) { call(url("projects", repo.id, "repository", "branches", name), "DELETE") }
+
+    /** Searches the code of one project on one branch. */
+    suspend fun searchCode(repo: HostRepo, query: String, ref: String) = list(
+        url("projects", repo.id, "search", query = mapOf("scope" to "blobs", "search" to query, "ref" to ref, "per_page" to "30"))
+    ) { HostHit(it.text("path").ifBlank { it.text("filename") }, it.optInt("startline"), it.text("data").trim().lines().take(3).joinToString("\n") { l -> l.trim() }) }
+
+    suspend fun markAllDone() { call(url("todos", "mark_as_done"), "POST") }
+
+    suspend fun assignToMe(repo: HostRepo, changes: Boolean, number: String) {
+        val me = JSONObject(call(url("user"))).getString("id")
+        call(url("projects", repo.id, kind(changes), number), "PUT", form("assignee_ids" to me))
+    }
+
+    suspend fun addTodo(repo: HostRepo, changes: Boolean, number: String) { call(url("projects", repo.id, kind(changes), number, "todo"), "POST") }
 
     override suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
         val action = JSONObject().put("action", "update").put("file_path", path).put("content", content)
@@ -251,7 +325,7 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     override suspend fun commits(repo: HostRepo, ref: String) =
         values(repoUrl(repo, "commits", query = listOf("include" to ref, "pagelen" to "50"))).map {
             val author = it.child("author")
-            HostCommit(it.text("message").substringBefore('\n'), author.child("user").text("display_name").ifBlank { author.text("raw") }, it.text("date").take(10))
+            HostCommit(it.text("message").substringBefore('\n'), author.child("user").text("display_name").ifBlank { author.text("raw") }, it.text("date").take(10), it.text("hash"))
         }
 
     override suspend fun threads(repo: HostRepo, changes: Boolean) = values(
@@ -348,6 +422,36 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     }
 
     suspend fun stopPipeline(repo: HostRepo, id: String) { call(repoUrl(repo, "pipelines", id, "stopPipeline"), method = "POST") }
+
+    // ---------- Bitbucket extras: pipeline steps and logs, commit diffs, merge options, approval count ----------
+
+    /** The steps of a pipeline, shown with the same status pills as pipelines. Their position rides in [HostRun.ref]. */
+    suspend fun steps(repo: HostRepo, pipeline: String) = values(repoUrl(repo, "pipelines", pipeline, "steps", "")).mapIndexed { i, it ->
+        val state = it.child("state")
+        val status = state.child("result").text("name").ifBlank { state.text("name") }.lowercase().replace('_', ' ')
+        val seconds = it.optInt("duration_in_seconds", 0)
+        val took = if (seconds <= 0) "" else if (seconds >= 60) "${seconds / 60}m ${seconds % 60}s" else "${seconds}s"
+        HostRun(it.getString("uuid"), status, "Step ${i + 1}", took, it.text("name").ifBlank { "Step ${i + 1}" })
+    }
+
+    /** The end of a step log with terminal colour codes removed. Long logs keep only their last 100,000 characters. */
+    suspend fun stepLog(repo: HostRepo, pipeline: String, step: String): String {
+        val raw = call(repoUrl(repo, "pipelines", pipeline, "steps", step, "log"), max = 8_000_000L)
+        return cleanLog(raw)
+    }
+
+    suspend fun commitDiff(repo: HostRepo, hash: String) = call(repoUrl(repo, "diff", hash), max = MAX_FILE)
+
+    /** How many reviewers have approved a pull request. */
+    suspend fun approvedCount(repo: HostRepo, number: String): Int {
+        val all = JSONObject(call(repoUrl(repo, "pullrequests", number))).optJSONArray("participants") ?: return 0
+        return (0 until all.length()).count { all.getJSONObject(it).optBoolean("approved") }
+    }
+
+    suspend fun mergeWith(repo: HostRepo, number: String, squash: Boolean, closeBranch: Boolean) {
+        val body = JSONObject().put("merge_strategy", if (squash) "squash" else "merge_commit").put("close_source_branch", closeBranch)
+        call(repoUrl(repo, "pullrequests", number, "merge"), json(body))
+    }
 }
 
 
@@ -421,7 +525,7 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
     override suspend fun commits(repo: HostRepo, ref: String) =
         call(git(repo, "commits", query = listOf("searchCriteria.itemVersion.version" to ref, "searchCriteria.\$top" to "50"))).items().map {
             val author = it.optJSONObject("author") ?: JSONObject()
-            HostCommit(it.text("comment").substringBefore('\n'), author.text("name"), author.text("date").take(10))
+            HostCommit(it.text("comment").substringBefore('\n'), author.text("name"), author.text("date").take(10), it.text("commitId"))
         }
 
     // ----- Work items -----
@@ -554,11 +658,13 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
     }
 
     /** Completing a pull request merges it; branch policies on the server still apply. */
-    override suspend fun merge(repo: HostRepo, number: String) {
+    override suspend fun merge(repo: HostRepo, number: String) = mergeWith(repo, number, false, false)
+
+    suspend fun mergeWith(repo: HostRepo, number: String, squash: Boolean, deleteBranch: Boolean) {
         val pr = call(pullUrl(repo, number))
         require(pr.text("mergeStatus") != "conflicts") { "This pull request has merge conflicts. Resolve them on Azure DevOps first." }
         val tip = JSONObject().put("commitId", pr.getJSONObject("lastMergeSourceCommit").getString("commitId"))
-        val options = JSONObject().put("mergeStrategy", "noFastForward").put("deleteSourceBranch", false)
+        val options = JSONObject().put("mergeStrategy", if (squash) "squash" else "noFastForward").put("deleteSourceBranch", deleteBranch)
         call(pullUrl(repo, number), JSONObject().put("status", "completed").put("lastMergeSourceCommit", tip).put("completionOptions", options), "PATCH")
     }
 
@@ -580,8 +686,20 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         val iteration = call(git(repo, "pullRequests", number, "iterations")).items().lastOrNull() ?: return ""
         val base = iteration.optJSONObject("commonRefCommit")?.text("commitId").orEmpty()
         val tip = iteration.optJSONObject("sourceRefCommit")?.text("commitId").orEmpty()
-        val all = call(git(repo, "pullRequests", number, "iterations", iteration.getString("id"), "changes", query = listOf("\$top" to "100")))
-            .items("changeEntries").filter { it.optJSONObject("item")?.optBoolean("isFolder") != true && it.optJSONObject("item")?.has("path") == true }
+        val changed = call(git(repo, "pullRequests", number, "iterations", iteration.getString("id"), "changes", query = listOf("\$top" to "100"))).items("changeEntries")
+        return changesDiff(repo, base, tip, changed)
+    }
+
+    /** What one commit changed, as a unified diff against its first parent. */
+    suspend fun commitDiff(repo: HostRepo, sha: String): String {
+        val parent = call(git(repo, "commits", sha)).optJSONArray("parents")?.optString(0).orEmpty()
+        val changed = call(git(repo, "commits", sha, "changes", query = listOf("\$top" to "100"))).items("changes")
+        return changesDiff(repo, parent, sha, changed)
+    }
+
+    /** Compares the two versions of each changed file, for at most 25 files. */
+    private suspend fun changesDiff(repo: HostRepo, base: String, tip: String, changed: List<JSONObject>): String {
+        val all = changed.filter { it.optJSONObject("item")?.optBoolean("isFolder") != true && it.optJSONObject("item")?.has("path") == true }
         val shown = all.take(25)
         val parts = coroutineScope {
             shown.map { c ->
@@ -648,6 +766,56 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         val body = JSONObject().put("definition", JSONObject().put("id", definition.toInt())).put("sourceBranch", "refs/heads/$ref")
         call(url(project(repo), "_apis", "build", "builds"), body)
     }
+
+    // ---------- Azure DevOps extras: build tasks and logs, retry, approvals, assigning, links ----------
+
+    private suspend fun plainText(url: HttpUrl, max: Long): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url).header("Authorization", auth()).header("Accept", "text/plain").build()
+        http.newCall(request).execute().use {
+            require(it.code == 200) {
+                if (it.code == 203 || it.code == 401 || it.code == 403) "Azure DevOps refused this. Check the token's scopes (Code, Work Items and Build, with write access) and expiry."
+                else "Azure DevOps answered ${it.code}."
+            }
+            it.whole(max)
+        }
+    }
+
+    /** The tasks of a build that wrote a log, shown with the same status pills as pipelines. The log id is the run id. */
+    suspend fun steps(repo: HostRepo, build: String): List<HostRun> =
+        call(url(project(repo), "_apis", "build", "builds", build, "timeline")).items("records")
+            .filter { it.optJSONObject("log") != null }
+            .sortedBy { it.optInt("order") }
+            .map {
+                val state = it.text("state")
+                val status = when (state) {
+                    "inProgress" -> "running"
+                    "pending" -> "pending"
+                    else -> it.text("result").ifBlank { state }.replace(Regex("([a-z])([A-Z])"), "\$1 \$2").lowercase()
+                }
+                HostRun(it.getJSONObject("log").getString("id"), status, it.text("type"), "", it.text("name"))
+            }
+
+    suspend fun stepLog(repo: HostRepo, build: String, log: String) =
+        cleanLog(plainText(url(project(repo), "_apis", "build", "builds", build, "logs", log), 8_000_000L))
+
+    /** Queues the same pipeline again on the same branch. */
+    suspend fun rerunBuild(repo: HostRepo, id: String) {
+        val build = call(url(project(repo), "_apis", "build", "builds", id))
+        val body = JSONObject().put("definition", JSONObject().put("id", build.getJSONObject("definition").getInt("id"))).put("sourceBranch", build.text("sourceBranch"))
+        call(url(project(repo), "_apis", "build", "builds"), body)
+    }
+
+    /** How many reviewers approved, with or without suggestions. */
+    suspend fun approvedCount(repo: HostRepo, number: String) = call(pullUrl(repo, number)).items("reviewers").count { it.optInt("vote") >= 5 }
+
+    suspend fun assignToMe(repo: HostRepo, number: String) {
+        val name = call(url("_apis", "connectionData", version = "7.1-preview.1")).getJSONObject("authenticatedUser").text("providerDisplayName")
+        require(name.isNotBlank()) { "Couldn't find your name on Azure DevOps." }
+        patchItem(url(project(repo), "_apis", "wit", "workitems", number), JSONArray().put(patchOp("/fields/System.AssignedTo", name)), "PATCH")
+    }
+
+    /** The web address of a repository, which is also its clone address. */
+    fun webUrl(repo: HostRepo) = "https://dev.azure.com/$org/${repo.path.substringBefore('/')}/_git/${repo.path.substringAfter('/')}".replace(" ", "%20")
 
     suspend fun stopBuild(repo: HostRepo, id: String) { call(url(project(repo), "_apis", "build", "builds", id), JSONObject().put("status", "cancelling"), "PATCH") }
 }

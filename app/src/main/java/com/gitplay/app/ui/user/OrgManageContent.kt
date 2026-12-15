@@ -261,13 +261,13 @@ fun OrgManageContent(
                     }) { Icon(Icons.Default.Delete, "Remove") }
                 }
             } else if (embedded) {
-                val pill = com.gitplay.app.ui.space.LocalSpacePill.current
                 androidx.compose.material3.TopAppBar(
                     expandedHeight = 52.dp,
                     title = {
-                        if (pill != null) pill() else Text(
-                            d?.name?.takeIf { it.isNotBlank() } ?: vm.org,
-                            style = MaterialTheme.typography.titleLarge,
+                        Text(
+                            "People",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )

@@ -5,6 +5,32 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.16 — 2026-12-15
+- Azure DevOps pipelines: open a run to see its tasks, read a task's log in the code viewer, and retry a finished run
+- Azure DevOps commits: tap a commit to see exactly what it changed
+- Azure DevOps completing: choose to squash commits and delete the source branch when you complete a pull request
+- Azure DevOps pull requests: the number of approvals shows beside the status
+- Azure DevOps work items: assign a work item to yourself
+- Azure DevOps pipelines: successful runs now show green instead of grey
+- Repository menu: copy the link or share it on Azure DevOps too
+- Offline: GitLab, Bitbucket and Azure DevOps show the same red "You’re offline" bar as GitHub, say so plainly when a request fails, and reload by themselves when the connection returns
+
+## v3.0.0-alpha.15 — 2026-12-15
+- Top bar: the account switch is gone from Home, Repos, Work, Explore and People, because the side menu already switches accounts; Repos, Work, Explore and People show their own name and Home shows none
+- GitLab code search: search a project's code from the repository menu and open any match in the code viewer
+- GitLab to-do: mark every to-do done at once
+- GitLab assigning: assign an open issue or merge request to yourself
+- GitLab pipelines: open a pipeline to see its jobs, read a job's log in the code viewer, and retry, run or cancel a job
+- GitLab merge requests: view changes in the GitHub diff colours, approve or unapprove, see the approval count, and add to your to-do list
+- GitLab merging: choose to squash commits and delete the source branch when you merge
+- GitLab commits: tap a commit to see exactly what it changed
+- GitLab create and clean up: open a new merge request from the plus button, and delete a branch from the repository menu
+- Bitbucket pipelines: open a pipeline to see its steps and read a step's log in the code viewer
+- Bitbucket commits: tap a commit to see exactly what it changed
+- Bitbucket merging: choose to squash commits and close the source branch when you merge
+- Bitbucket pull requests: the number of approvals shows beside the status
+- Repository menu: copy the clone URL or share the link on GitLab and Bitbucket
+
 ## v3.0.0-alpha.14 — 2026-12-15
 - Add another account: works again from GitLab, Bitbucket and Azure DevOps, and opens the sign-in screen
 - Bottom bar: the Accounts tab is replaced by Starred (GitLab) or Projects (Bitbucket and Azure DevOps); accounts open from the top of the side menu

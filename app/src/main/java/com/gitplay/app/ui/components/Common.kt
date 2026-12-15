@@ -57,6 +57,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -143,12 +146,11 @@ fun MenuTopBar(
     modifier: Modifier = Modifier,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
-    // Inside the Home shell the Space pill replaces the title (it shows which Space the tab belongs to).
-    val pill = com.gitplay.app.ui.space.LocalSpacePill.current
+    // No account or Space switch up here: the side menu does that. Tabs write their own name; Home passes an empty title.
     TopAppBar(
         expandedHeight = 52.dp,
         modifier = modifier,
-        title = { if (pill != null) pill() else Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         // Only the start screen carries the hamburger; the other tabs pass null.
         navigationIcon = {
             if (onMenu != null) GlassCapsule { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open menu") } }
@@ -331,6 +333,16 @@ fun OfflineBanner(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * For the content under the offline bar. The bar already covers the status bar, so the pages below it must not add
+ * that space a second time. Shared by the GitHub shell and the GitLab, Bitbucket and Azure DevOps screens.
+ */
+@Composable
+fun Modifier.belowOfflineBanner(): Modifier {
+    val online by com.gitplay.app.data.NetworkMonitor.online.collectAsStateWithLifecycle()
+    return if (online) this else this.consumeWindowInsets(WindowInsets.statusBars)
 }
 
 @Composable
