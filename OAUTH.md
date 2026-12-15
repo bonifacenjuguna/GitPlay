@@ -14,7 +14,8 @@ Callback URLs below use the production site, `https://gitplay-mobile.vercel.app`
 1. In your workspace: Settings, OAuth consumers, Add consumer.
 2. Callback URL: `https://gitplay-mobile.vercel.app/api/oauth/bitbucket/callback`
 3. Leave "This is a private consumer" ticked.
-4. Permissions: Account read, Workspace membership read, Repositories read, Pull requests read and write.
+4. Permissions: Account read, Workspace membership read, Projects read, Repositories read and write, Pull requests read and write, Pipelines read and write.
+   Accounts connected before a permission change must be removed and connected again.
 5. Set `BITBUCKET_CLIENT_ID` (Key) and `BITBUCKET_CLIENT_SECRET` (Secret).
 
 ## Azure DevOps (Microsoft Entra ID)

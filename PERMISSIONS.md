@@ -87,7 +87,7 @@ and uploading release assets are not implemented.
 | Platform | Browser sign-in | Token |
 | --- | --- | --- |
 | GitLab | `api read_user` | `api`, or `read_api` to only read |
-| Bitbucket | account and workspace read, repositories read, pull requests write | the matching read scopes, plus pull request write to comment |
+| Bitbucket | account, workspace and project read; repositories, pull requests and pipelines write | `read:user`, `read:workspace`, `read:project`, and read and write for `repository`, `pullrequest` and `pipeline` |
 | Azure DevOps | `vso.code_write vso.work_write vso.profile` | Code and Work Items, read (write to comment) |
 
 Setup is in [OAUTH.md](OAUTH.md).

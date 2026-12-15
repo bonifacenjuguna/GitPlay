@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.10 — 2026-12-15
+- Bitbucket menu: a side menu with Repositories, Projects, My pull requests and To review
+- Bitbucket pull requests: create, view changes, approve, request changes, merge and decline
+- Bitbucket tools: create and delete branches, edit files and commit, and run or stop pipelines
+- Reconnect Bitbucket: remove and add the account again to grant the new write permissions
+- Safer actions: merging asks first, and large or changed files are not overwritten
+
 ## v3.0.0-alpha.9 — 2026-12-15
 - GitLab menu: a side menu with Projects, Starred, Groups, To-Do, My issues and My merge requests
 - GitLab actions: star projects, create branches and issues, close, reopen and merge, edit files and commit, and retry or cancel pipelines

@@ -1,6 +1,9 @@
 package com.gitplay.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,6 +13,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,7 +25,9 @@ data class HostThread(
     val number: String, val title: String, val author: String, val state: String, val body: String,
     val repo: HostRepo? = null, val changes: Boolean = false, val todo: String = "",
 )
-data class HostRun(val id: String, val status: String, val ref: String, val date: String)
+data class HostRun(val id: String, val status: String, val ref: String, val date: String, val label: String = id) {
+    val running get() = status == "running" || status == "pending" || status == "in progress"
+}
 
 /** What the shared repository screens need from a platform. Bitbucket and Azure DevOps implement this next. */
 interface CodeHost {
@@ -38,7 +44,26 @@ interface CodeHost {
     suspend fun comment(repo: HostRepo, changes: Boolean, number: String, text: String)
 }
 
-class GitLabHost(private val auth: suspend () -> String, private val http: OkHttpClient) : CodeHost {
+/** Platforms that can also change things: branches, files, merges and pipelines. */
+interface WriteHost : CodeHost {
+    suspend fun createBranch(repo: HostRepo, name: String, from: String)
+    suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String)
+    suspend fun merge(repo: HostRepo, number: String)
+    suspend fun mine(changes: Boolean): List<HostThread>
+    suspend fun pipelines(repo: HostRepo, ref: String): List<HostRun>
+}
+
+private const val MAX_FILE = 1_000_000L
+private const val MAX_JSON = 4_000_000L
+
+/** A cut-off body must never be shown or committed back, so anything over the limit is refused. */
+private fun Response.whole(max: Long): String {
+    val body = peekBody(max + 1)
+    require(body.contentLength() <= max) { "This is too large to open on the phone." }
+    return body.string()
+}
+
+class GitLabHost(private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost {
     override val changeName = "Merge requests"
     override val issuesName = "Issues"
 
@@ -49,7 +74,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
         return b.build()
     }
 
-    private suspend fun call(url: HttpUrl, method: String = "GET", body: RequestBody? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun call(url: HttpUrl, method: String = "GET", body: RequestBody? = null, max: Long = MAX_JSON): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("Authorization", auth())
         if (method != "GET") request.method(method, body ?: ByteArray(0).toRequestBody(null))
         http.newCall(request.build()).execute().use {
@@ -57,7 +82,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
                 if (it.code == 403 && method != "GET") "That needs a token with the api scope. Reconnect with one."
                 else "GitLab answered ${it.code}."
             }
-            it.peekBody(1_000_000).string()
+            it.whole(max)
         }
     }
 
@@ -79,7 +104,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     ) { HostEntry(it.text("name"), it.text("path"), it.text("type") == "tree") }.sortedBy { !it.dir }
 
     override suspend fun file(repo: HostRepo, ref: String, path: String) =
-        call(url("projects", repo.id, "repository", "files", path, "raw", query = mapOf("ref" to ref)))
+        call(url("projects", repo.id, "repository", "files", path, "raw", query = mapOf("ref" to ref)), max = MAX_FILE)
 
     override suspend fun branches(repo: HostRepo) =
         list(url("projects", repo.id, "repository", "branches", query = mapOf("per_page" to "100"))) { it.text("name") }
@@ -110,7 +135,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     suspend fun groups() = list(url("groups", query = mapOf("per_page" to "50", "top_level_only" to "true")), ::repoOf)
     suspend fun groupProjects(g: HostRepo) = list(url("groups", g.id, "projects", query = mapOf("include_subgroups" to "true", "per_page" to "50", "order_by" to "last_activity_at")), ::repoOf)
 
-    suspend fun mine(changes: Boolean) = list(url(kind(changes), query = mapOf("scope" to "assigned_to_me", "state" to "opened", "per_page" to "50"))) {
+    override suspend fun mine(changes: Boolean) = list(url(kind(changes), query = mapOf("scope" to "assigned_to_me", "state" to "opened", "per_page" to "50"))) {
         val full = it.optJSONObject("references")?.text("full").orEmpty().split('#', '!').first()
         HostThread(it.getString("iid"), it.text("title"), it.author(), it.text("state"), it.text("description"), HostRepo(it.getString("project_id"), full, full, "", ""), changes)
     }
@@ -131,17 +156,17 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     suspend fun setOpen(repo: HostRepo, changes: Boolean, number: String, open: Boolean) {
         call(url("projects", repo.id, kind(changes), number), "PUT", form("state_event" to if (open) "reopen" else "close"))
     }
-    suspend fun merge(repo: HostRepo, number: String) { call(url("projects", repo.id, "merge_requests", number, "merge"), "PUT") }
-    suspend fun createBranch(repo: HostRepo, name: String, from: String) {
+    override suspend fun merge(repo: HostRepo, number: String) { call(url("projects", repo.id, "merge_requests", number, "merge"), "PUT") }
+    override suspend fun createBranch(repo: HostRepo, name: String, from: String) {
         call(url("projects", repo.id, "repository", "branches", query = mapOf("branch" to name, "ref" to from)), "POST")
     }
 
-    suspend fun pipelines(repo: HostRepo, ref: String) = list(url("projects", repo.id, "pipelines", query = mapOf("ref" to ref, "per_page" to "30"))) {
+    override suspend fun pipelines(repo: HostRepo, ref: String) = list(url("projects", repo.id, "pipelines", query = mapOf("ref" to ref, "per_page" to "30"))) {
         HostRun(it.getString("id"), it.text("status"), it.text("ref"), it.text("created_at").take(10))
     }
     suspend fun pipelineAction(repo: HostRepo, id: String, retry: Boolean) { call(url("projects", repo.id, "pipelines", id, if (retry) "retry" else "cancel"), "POST") }
 
-    suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
+    override suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
         val action = JSONObject().put("action", "update").put("file_path", path).put("content", content)
         val body = JSONObject().put("branch", branch).put("commit_message", message).put("actions", JSONArray().put(action))
         call(url("projects", repo.id, "repository", "commits"), "POST", body.toString().toRequestBody("application/json".toMediaType()))
@@ -149,7 +174,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
 }
 
 /** Bitbucket Cloud. Repositories are listed one workspace at a time, and there is no issue tracker. */
-class BitbucketHost(private val auth: suspend () -> String, private val http: OkHttpClient) : CodeHost {
+class BitbucketHost(private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost {
     override val changeName = "Pull requests"
     override val issuesName: String? = null
 
@@ -163,17 +188,19 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     private fun repoUrl(repo: HostRepo, vararg parts: String, query: List<Pair<String, String>> = emptyList()) =
         url("repositories", repo.id.substringBefore('/'), repo.id.substringAfter('/'), *parts, query = query)
 
-    private suspend fun call(url: HttpUrl, post: RequestBody? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun call(url: HttpUrl, post: RequestBody? = null, method: String = if (post == null) "GET" else "POST", max: Long = MAX_JSON): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("Authorization", auth())
-        if (post != null) request.post(post)
+        if (method != "GET") request.method(method, if (method == "DELETE") post else post ?: ByteArray(0).toRequestBody(null))
         http.newCall(request.build()).execute().use {
             require(it.isSuccessful) {
-                if (it.code == 401 || it.code == 403) "Bitbucket refused this. Check the token's scopes."
-                else "Bitbucket answered ${it.code}."
+                if (it.code == 401 || it.code == 403) "Bitbucket refused this. Reconnect with the write permissions, and check your access to this repository."
+                else runCatching { JSONObject(it.peekBody(20_000).string()).getJSONObject("error").getString("message") }.getOrDefault("Bitbucket answered ${it.code}.")
             }
-            it.peekBody(1_000_000).string()
+            it.whole(max)
         }
     }
+
+    private fun json(o: JSONObject) = o.toString().toRequestBody("application/json".toMediaType())
 
     private suspend fun values(url: HttpUrl): List<JSONObject> {
         val a = JSONObject(call(url)).getJSONArray("values")
@@ -184,13 +211,18 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     private fun JSONObject.child(key: String) = optJSONObject(key) ?: JSONObject()
 
     override suspend fun repos(search: String): List<HostRepo> {
-        val query = mutableListOf("pagelen" to "50", "sort" to "-updated_on")
-        if (search.isNotBlank()) query += "q" to "name~\"${search.replace("\"", "")}\""
-        return values(url("user", "workspaces", query = listOf("pagelen" to "20"))).flatMap { entry ->
-            val slug = entry.optJSONObject("workspace")?.text("slug") ?: entry.text("slug")
-            values(url("repositories", slug, query = query)).map {
-                HostRepo(it.getString("full_name"), it.text("name"), it.text("full_name"), it.text("description"), it.child("mainbranch").text("name"))
-            }
+        val filter = if (search.isBlank()) "" else "name~\"${search.replace("\"", "")}\""
+        return workspaces().flatMap { reposIn(it, filter) }
+    }
+
+    private suspend fun workspaces() = values(url("user", "workspaces", query = listOf("pagelen" to "20")))
+        .map { it.optJSONObject("workspace")?.text("slug") ?: it.text("slug") }
+
+    private suspend fun reposIn(workspace: String, filter: String = "", count: Int = 50): List<HostRepo> {
+        val query = mutableListOf("pagelen" to "$count", "sort" to "-updated_on")
+        if (filter.isNotEmpty()) query += "q" to filter
+        return values(url("repositories", workspace, query = query)).map {
+            HostRepo(it.getString("full_name"), it.text("name"), it.text("full_name"), it.text("description"), it.child("mainbranch").text("name"))
         }
     }
 
@@ -208,7 +240,7 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
     }
 
     override suspend fun file(repo: HostRepo, ref: String, path: String) =
-        call(repoUrl(repo, "src", head(repo, ref), *path.split('/').toTypedArray()))
+        call(repoUrl(repo, "src", head(repo, ref), *path.split('/').toTypedArray()), max = MAX_FILE)
 
     override suspend fun branches(repo: HostRepo) =
         values(repoUrl(repo, "refs", "branches", query = listOf("pagelen" to "100"))).map { it.text("name") }
@@ -232,7 +264,89 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
         val body = JSONObject().put("content", JSONObject().put("raw", text)).toString()
         call(repoUrl(repo, "pullrequests", number, "comments"), body.toRequestBody("application/json".toMediaType()))
     }
+
+    // Bitbucket-only tools: the menu sections and the write actions.
+    private var uuid = ""
+    private suspend fun me() = uuid.ifEmpty { JSONObject(call(url("user"))).getString("uuid").also { uuid = it } }
+
+    private fun pull(it: JSONObject): HostThread {
+        val full = it.child("destination").child("repository").text("full_name")
+        return HostThread(it.getString("id"), it.text("title"), it.child("author").text("display_name"), it.text("state").lowercase(),
+            it.child("summary").text("raw"), HostRepo(full, full.substringAfter('/'), full, "", ""), true)
+    }
+
+    override suspend fun mine(changes: Boolean): List<HostThread> {
+        val user = me()
+        return workspaces().flatMap { values(url("workspaces", it, "pullrequests", user, query = listOf("state" to "OPEN", "pagelen" to "50"))) }.map(::pull)
+    }
+
+    /** Bitbucket has no single "to review" list, so the most recently updated repositories are asked one by one. */
+    suspend fun toReview(): List<HostThread> {
+        val filter = "reviewers.uuid=\"${me()}\" AND state=\"OPEN\""
+        val repos = workspaces().flatMap { reposIn(it, count = 20) }
+        return repos.chunked(5).flatMap { group ->
+            coroutineScope { group.map { async { values(repoUrl(it, "pullrequests", query = listOf("q" to filter))).map(::pull) } }.awaitAll() }.flatten()
+        }
+    }
+
+    suspend fun projects() = workspaces().flatMap { ws ->
+        values(url("workspaces", ws, "projects", query = listOf("pagelen" to "50"))).map {
+            HostRepo("$ws/${it.text("key")}", it.text("name"), "$ws/${it.text("key")}", it.text("description"), "")
+        }
+    }
+
+    suspend fun projectRepos(project: HostRepo) = reposIn(project.id.substringBefore('/'), "project.key=\"${project.id.substringAfter('/')}\"")
+
+    override suspend fun createBranch(repo: HostRepo, name: String, from: String) {
+        call(repoUrl(repo, "refs", "branches"), json(JSONObject().put("name", name).put("target", JSONObject().put("hash", head(repo, from)))))
+    }
+
+    suspend fun deleteBranch(repo: HostRepo, name: String) { call(repoUrl(repo, "refs", "branches", name), method = "DELETE") }
+
+    override suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
+        // The leading "/" keeps a file called "message" or "branch" from colliding with those fields.
+        call(repoUrl(repo, "src"), FormBody.Builder().add("message", message).add("branch", branch).add("/$path", content).build())
+    }
+
+    suspend fun createPull(repo: HostRepo, title: String, text: String, source: String, target: String) {
+        fun branch(name: String) = JSONObject().put("branch", JSONObject().put("name", name))
+        call(repoUrl(repo, "pullrequests"), json(JSONObject().put("title", title).put("description", text).put("source", branch(source)).put("destination", branch(target))))
+    }
+
+    /** "approved", "changes_requested" or "" for the signed-in person. */
+    suspend fun myReview(repo: HostRepo, number: String): String {
+        val user = me()
+        val all = JSONObject(call(repoUrl(repo, "pullrequests", number))).optJSONArray("participants") ?: return ""
+        val mine = (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.child("user").text("uuid") == user } ?: return ""
+        return if (mine.optBoolean("approved")) "approved" else mine.text("state")
+    }
+
+    /** [action] is "approve" or "request-changes"; [on] false withdraws it. */
+    suspend fun review(repo: HostRepo, number: String, action: String, on: Boolean) {
+        call(repoUrl(repo, "pullrequests", number, action), method = if (on) "POST" else "DELETE")
+    }
+
+    override suspend fun merge(repo: HostRepo, number: String) { call(repoUrl(repo, "pullrequests", number, "merge"), method = "POST") }
+    suspend fun decline(repo: HostRepo, number: String) { call(repoUrl(repo, "pullrequests", number, "decline"), method = "POST") }
+    suspend fun diff(repo: HostRepo, number: String) = call(repoUrl(repo, "pullrequests", number, "diff"), max = MAX_FILE)
+
+    override suspend fun pipelines(repo: HostRepo, ref: String) =
+        values(repoUrl(repo, "pipelines", "", query = listOf("sort" to "-created_on", "pagelen" to "50", "target.branch" to ref)))
+            .filter { it.child("target").text("ref_name") == ref }
+            .map {
+                val state = it.child("state")
+                val status = state.child("result").text("name").ifBlank { state.text("name") }.lowercase().replace('_', ' ')
+                HostRun(it.getString("uuid"), status, ref, it.text("created_on").take(10), it.text("build_number"))
+            }
+
+    suspend fun runPipeline(repo: HostRepo, ref: String) {
+        val target = JSONObject().put("type", "pipeline_ref_target").put("ref_type", "branch").put("ref_name", ref)
+        call(repoUrl(repo, "pipelines", ""), json(JSONObject().put("target", target)))
+    }
+
+    suspend fun stopPipeline(repo: HostRepo, id: String) { call(repoUrl(repo, "pipelines", id, "stopPipeline"), method = "POST") }
 }
+
 
 /** Azure DevOps, one organization per token. A repository id is "project/repositoryId". */
 class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : CodeHost {
