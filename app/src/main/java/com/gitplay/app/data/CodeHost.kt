@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -16,6 +17,8 @@ import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import com.gitplay.app.data.upload.DiffKind
+import com.gitplay.app.data.upload.LineDiff
 
 data class HostRepo(val id: String, val name: String, val path: String, val about: String, val branch: String)
 data class HostEntry(val name: String, val path: String, val dir: Boolean)
@@ -29,7 +32,7 @@ data class HostRun(val id: String, val status: String, val ref: String, val date
     val running get() = status == "running" || status == "pending" || status == "in progress"
 }
 
-/** What the shared repository screens need from a platform. Bitbucket and Azure DevOps implement this next. */
+/** What the shared repository screens need from a platform. GitLab, Bitbucket and Azure DevOps implement it. */
 interface CodeHost {
     val changeName: String
     /** The issue tracker's name, or null where the platform has none. */
@@ -349,7 +352,7 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
 
 
 /** Azure DevOps, one organization per token. A repository id is "project/repositoryId". */
-class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : CodeHost {
+class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost {
     override val changeName = "Pull requests"
     override val issuesName = "Work items"
 
@@ -360,22 +363,25 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         return b.addQueryParameter("api-version", version).build()
     }
 
+    private fun project(repo: HostRepo) = repo.id.substringBefore('/')
     private fun git(repo: HostRepo, vararg parts: String, query: List<Pair<String, String>> = emptyList()) =
-        url(repo.id.substringBefore('/'), "_apis", "git", "repositories", repo.id.substringAfter('/'), *parts, query = query)
+        url(project(repo), "_apis", "git", "repositories", repo.id.substringAfter('/'), *parts, query = query)
 
-    private fun at(ref: String) = listOf("versionDescriptor.version" to ref, "versionDescriptor.versionType" to "branch")
+    private fun at(ref: String, type: String = "branch") = listOf("versionDescriptor.version" to ref, "versionDescriptor.versionType" to type)
 
-    private suspend fun call(url: HttpUrl, post: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun send(url: HttpUrl, body: String? = null, method: String = if (body == null) "GET" else "POST", type: String = "application/json"): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("Authorization", auth()).header("Accept", "application/json")
-        if (post != null) request.post(post.toString().toRequestBody("application/json".toMediaType()))
+        if (method != "GET") request.method(method, (body ?: "").toRequestBody(type.toMediaType()))
         http.newCall(request.build()).execute().use {
             require(it.code == 200 || it.code == 201) {
-                if (it.code == 203 || it.code == 401 || it.code == 403) "Azure DevOps refused this. Check the token's scopes and expiry."
-                else "Azure DevOps answered ${it.code}."
+                if (it.code == 203 || it.code == 401 || it.code == 403) "Azure DevOps refused this. Check the token's scopes (Code, Work Items and Build, with write access) and expiry."
+                else runCatching { JSONObject(it.peekBody(20_000).string()).getString("message") }.getOrDefault("Azure DevOps answered ${it.code}.")
             }
-            JSONObject(it.peekBody(4_000_000).string())
+            it.whole(MAX_JSON)
         }
     }
+
+    private suspend fun call(url: HttpUrl, post: Any? = null, method: String = if (post == null) "GET" else "POST") = JSONObject(send(url, post?.toString(), method))
 
     private fun JSONObject.items(key: String = "value"): List<JSONObject> {
         val a = optJSONArray(key) ?: return emptyList()
@@ -389,12 +395,14 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
     private fun plain(html: String) = html.replace(Regex("(?i)<br\\s*/?>|</(p|div|li)>"), "\n\n").replace(Regex("<[^>]+>"), "")
         .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&").trim()
 
+    private fun html(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+
+    private fun repoOf(project: String, it: JSONObject) =
+        HostRepo("$project/${it.getString("id")}", it.text("name"), "$project/${it.text("name")}", "", it.text("defaultBranch").removePrefix("refs/heads/"))
+
     override suspend fun repos(search: String) = call(url("_apis", "git", "repositories")).items()
         .filter { it.text("name").contains(search, ignoreCase = true) }
-        .map {
-            val project = it.getJSONObject("project").getString("name")
-            HostRepo("$project/${it.getString("id")}", it.text("name"), "$project/${it.text("name")}", "", it.text("defaultBranch").removePrefix("refs/heads/"))
-        }
+        .map { repoOf(it.getJSONObject("project").getString("name"), it) }
 
     override suspend fun tree(repo: HostRepo, ref: String, dir: String) =
         call(git(repo, "items", query = at(ref) + listOf("scopePath" to "/$dir", "recursionLevel" to "OneLevel"))).items()
@@ -405,6 +413,7 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
 
     override suspend fun file(repo: HostRepo, ref: String, path: String) =
         call(git(repo, "items", query = at(ref) + listOf("path" to "/$path", "includeContent" to "true"))).text("content")
+            .also { require(it.length <= MAX_FILE) { "This is too large to open on the phone." } }
 
     override suspend fun branches(repo: HostRepo) =
         call(git(repo, "refs", query = listOf("filter" to "heads/"))).items().map { it.text("name").removePrefix("refs/heads/") }
@@ -415,23 +424,33 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
             HostCommit(it.text("comment").substringBefore('\n'), author.text("name"), author.text("date").take(10))
         }
 
-    override suspend fun threads(repo: HostRepo, changes: Boolean): List<HostThread> {
-        if (changes) return call(git(repo, "pullrequests", query = listOf("searchCriteria.status" to "all", "\$top" to "50"))).items()
-            .map { HostThread(it.getString("pullRequestId"), it.text("title"), it.person("createdBy"), it.text("status"), it.text("description")) }
-        val project = repo.id.substringBefore('/')
-        val wiql = JSONObject().put("query", "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project ORDER BY [System.ChangedDate] DESC")
-        val ids = call(url(project, "_apis", "wit", "wiql", query = listOf("\$top" to "50")), wiql).items("workItems").map { it.getString("id") }
+    // ----- Work items -----
+
+    private suspend fun workItems(ids: List<String>): List<HostThread> {
         if (ids.isEmpty()) return emptyList()
-        val found = call(url("_apis", "wit", "workitems", query = listOf("ids" to ids.joinToString(",")))).items().associateBy { it.getString("id") }
+        val fields = "System.Id,System.Title,System.State,System.CreatedBy,System.Description,System.WorkItemType,System.TeamProject"
+        val found = call(url("_apis", "wit", "workitems", query = listOf("ids" to ids.joinToString(","), "fields" to fields))).items().associateBy { it.getString("id") }
         return ids.mapNotNull { id ->
             found[id]?.getJSONObject("fields")?.let {
-                HostThread(id, it.text("System.Title"), it.person("System.CreatedBy"), it.text("System.State"), plain(it.text("System.Description")))
+                val project = it.text("System.TeamProject")
+                HostThread(
+                    id, it.text("System.Title"), it.person("System.CreatedBy"), it.text("System.State"), plain(it.text("System.Description")),
+                    HostRepo("$project/work", project, project, "", ""), false, it.text("System.WorkItemType"),
+                )
             }
         }
     }
 
+    private suspend fun wiql(query: String, top: Int = 50) =
+        workItems(call(url("_apis", "wit", "wiql", query = listOf("\$top" to "$top")), JSONObject().put("query", query)).items("workItems").map { it.getString("id") })
+
+    override suspend fun threads(repo: HostRepo, changes: Boolean): List<HostThread> {
+        if (changes) return call(git(repo, "pullrequests", query = listOf("searchCriteria.status" to "all", "\$top" to "50"))).items().map(::pull)
+        return wiql("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${project(repo).replace("'", "''")}' ORDER BY [System.ChangedDate] DESC")
+    }
+
     private fun itemComments(repo: HostRepo, number: String) =
-        url(repo.id.substringBefore('/'), "_apis", "wit", "workItems", number, "comments", version = "7.1-preview.4")
+        url(project(repo), "_apis", "wit", "workItems", number, "comments", version = "7.1-preview.4")
 
     override suspend fun notes(repo: HostRepo, changes: Boolean, number: String): List<HostNote> =
         if (changes) call(git(repo, "pullRequests", number, "threads")).items()
@@ -446,9 +465,189 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         if (changes) {
             val first = JSONObject().put("parentCommentId", 0).put("content", text).put("commentType", 1)
             call(git(repo, "pullRequests", number, "threads"), JSONObject().put("comments", JSONArray().put(first)).put("status", 1))
-        } else {
-            val html = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
-            call(itemComments(repo, number), JSONObject().put("text", html))
-        }
+        } else call(itemComments(repo, number), JSONObject().put("text", html(text)))
     }
+
+    private fun patchOp(path: String, value: String) = JSONObject().put("op", "add").put("path", path).put("value", value)
+    private suspend fun patchItem(url: HttpUrl, ops: JSONArray, method: String) { send(url, ops.toString(), method, "application/json-patch+json") }
+
+    suspend fun itemTypes(repo: HostRepo) = call(url(project(repo), "_apis", "wit", "workitemtypes")).items().map { it.text("name") }
+
+    suspend fun createItem(repo: HostRepo, type: String, title: String, text: String) {
+        val ops = JSONArray().put(patchOp("/fields/System.Title", title))
+        if (text.isNotBlank()) ops.put(patchOp("/fields/System.Description", html(text)))
+        patchItem(url(project(repo), "_apis", "wit", "workitems", "\$$type"), ops, "POST")
+    }
+
+    suspend fun itemStates(repo: HostRepo, type: String) =
+        call(url(project(repo), "_apis", "wit", "workitemtypes", type, "states", version = "7.1-preview.1")).items().map { it.text("name") }
+
+    suspend fun setItemState(repo: HostRepo, number: String, state: String) {
+        patchItem(url(project(repo), "_apis", "wit", "workitems", number), JSONArray().put(patchOp("/fields/System.State", state)), "PATCH")
+    }
+
+    // ----- Projects, and what is assigned to the signed-in person -----
+
+    private var me = ""
+    private suspend fun me() = me.ifEmpty {
+        call(url("_apis", "connectionData", version = "7.1-preview.1")).getJSONObject("authenticatedUser").getString("id").also { me = it }
+    }
+
+    private suspend fun projectNames() = call(url("_apis", "projects", query = listOf("\$top" to "100"))).items().map { it.text("name") }
+
+    suspend fun projects() = call(url("_apis", "projects", query = listOf("\$top" to "100"))).items()
+        .map { HostRepo(it.text("name"), it.text("name"), it.text("name"), it.text("description"), "") }
+
+    suspend fun projectRepos(project: HostRepo) = call(url(project.id, "_apis", "git", "repositories")).items().map { repoOf(project.id, it) }
+
+    private fun pull(it: JSONObject): HostThread {
+        val r = it.optJSONObject("repository") ?: JSONObject()
+        val project = r.optJSONObject("project")?.text("name").orEmpty()
+        val repo = HostRepo("$project/${r.text("id")}", r.text("name"), "$project/${r.text("name")}", "", "")
+        return HostThread(it.getString("pullRequestId"), it.text("title"), it.person("createdBy"), it.text("status"), it.text("description"), repo, true)
+    }
+
+    /** Pull requests are asked for one project at a time, as the platform has no single list across them. */
+    private suspend fun pullsWhere(vararg criteria: Pair<String, String>): List<HostThread> = coroutineScope {
+        projectNames().map { name ->
+            async {
+                runCatching {
+                    call(url(name, "_apis", "git", "pullrequests", query = listOf("searchCriteria.status" to "active", "\$top" to "50") + criteria)).items().map(::pull)
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+    }
+
+    override suspend fun mine(changes: Boolean): List<HostThread> =
+        if (changes) pullsWhere("searchCriteria.creatorId" to me())
+        else wiql("SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me AND [System.State] NOT IN ('Closed', 'Done', 'Removed', 'Completed') ORDER BY [System.ChangedDate] DESC")
+
+    suspend fun toReview(): List<HostThread> = pullsWhere("searchCriteria.reviewerId" to me())
+
+    // ----- Branches and files -----
+
+    private suspend fun head(repo: HostRepo, branch: String) =
+        call(git(repo, "refs", query = listOf("filter" to "heads/$branch"))).items().firstOrNull { it.text("name") == "refs/heads/$branch" }
+            ?.text("objectId") ?: throw IllegalArgumentException("This repository has no such branch yet.")
+
+    override suspend fun createBranch(repo: HostRepo, name: String, from: String) {
+        val update = JSONObject().put("name", "refs/heads/$name").put("oldObjectId", "0".repeat(40)).put("newObjectId", head(repo, from))
+        val result = call(git(repo, "refs"), JSONArray().put(update))
+        require(result.items().all { it.optBoolean("success") }) { "Couldn't create that branch. It may already exist." }
+    }
+
+    override suspend fun editFile(repo: HostRepo, branch: String, path: String, content: String, message: String) {
+        val change = JSONObject().put("changeType", "edit").put("item", JSONObject().put("path", "/$path"))
+            .put("newContent", JSONObject().put("content", content).put("contentType", "rawtext"))
+        val commit = JSONObject().put("comment", message).put("changes", JSONArray().put(change))
+        val update = JSONObject().put("name", "refs/heads/$branch").put("oldObjectId", head(repo, branch))
+        call(git(repo, "pushes"), JSONObject().put("refUpdates", JSONArray().put(update)).put("commits", JSONArray().put(commit)))
+    }
+
+    // ----- Pull requests -----
+
+    private fun pullUrl(repo: HostRepo, number: String) = git(repo, "pullRequests", number)
+
+    suspend fun createPull(repo: HostRepo, title: String, text: String, source: String, target: String) {
+        call(git(repo, "pullrequests"), JSONObject().put("title", title).put("description", text)
+            .put("sourceRefName", "refs/heads/$source").put("targetRefName", "refs/heads/$target"))
+    }
+
+    /** Completing a pull request merges it; branch policies on the server still apply. */
+    override suspend fun merge(repo: HostRepo, number: String) {
+        val pr = call(pullUrl(repo, number))
+        require(pr.text("mergeStatus") != "conflicts") { "This pull request has merge conflicts. Resolve them on Azure DevOps first." }
+        val tip = JSONObject().put("commitId", pr.getJSONObject("lastMergeSourceCommit").getString("commitId"))
+        val options = JSONObject().put("mergeStrategy", "noFastForward").put("deleteSourceBranch", false)
+        call(pullUrl(repo, number), JSONObject().put("status", "completed").put("lastMergeSourceCommit", tip).put("completionOptions", options), "PATCH")
+    }
+
+    suspend fun abandon(repo: HostRepo, number: String) { call(pullUrl(repo, number), JSONObject().put("status", "abandoned"), "PATCH") }
+    suspend fun reactivate(repo: HostRepo, number: String) { call(pullUrl(repo, number), JSONObject().put("status", "active"), "PATCH") }
+
+    /** 10 approved, 5 approved with suggestions, 0 none, -5 waiting for the author, -10 rejected. */
+    suspend fun myVote(repo: HostRepo, number: String): Int {
+        val id = me()
+        return call(pullUrl(repo, number)).items("reviewers").firstOrNull { it.text("id") == id }?.optInt("vote") ?: 0
+    }
+
+    suspend fun vote(repo: HostRepo, number: String, vote: Int) {
+        call(git(repo, "pullRequests", number, "reviewers", me()), JSONObject().put("vote", vote), "PUT")
+    }
+
+    /** Azure DevOps has no unified diff, so both versions of each changed file are fetched and compared here. */
+    suspend fun diff(repo: HostRepo, number: String): String {
+        val iteration = call(git(repo, "pullRequests", number, "iterations")).items().lastOrNull() ?: return ""
+        val base = iteration.optJSONObject("commonRefCommit")?.text("commitId").orEmpty()
+        val tip = iteration.optJSONObject("sourceRefCommit")?.text("commitId").orEmpty()
+        val all = call(git(repo, "pullRequests", number, "iterations", iteration.getString("id"), "changes", query = listOf("\$top" to "100")))
+            .items("changeEntries").filter { it.optJSONObject("item")?.optBoolean("isFolder") != true && it.optJSONObject("item")?.has("path") == true }
+        val shown = all.take(25)
+        val parts = coroutineScope {
+            shown.map { c ->
+                async {
+                    val type = c.text("changeType")
+                    val path = c.getJSONObject("item").text("path")
+                    val old = if ("add" in type) "" else blob(repo, base, c.text("originalPath").ifBlank { path })
+                    val new = if ("delete" in type) "" else blob(repo, tip, path)
+                    if (old == null || new == null) "@@ -0,0 +0,0 @@ ${path.removePrefix("/")} (binary or too large to show)"
+                    else patch(path.removePrefix("/"), old, new)
+                }
+            }.awaitAll()
+        }
+        val more = if (all.size > shown.size) "\n@@ -0,0 +0,0 @@ ${all.size - shown.size} more files are not shown" else ""
+        return parts.joinToString("\n") + more
+    }
+
+    private suspend fun blob(repo: HostRepo, commit: String, path: String): String? = try {
+        call(git(repo, "items", query = at(commit, "commit") + listOf("path" to path, "includeContent" to "true"))).text("content")
+            .takeIf { it.length <= 200_000 && '\u0000' !in it }
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
+    private fun patch(path: String, old: String, new: String): String {
+        val d = LineDiff.compute(old, new)
+        if (!d.changed) return "@@ -0,0 +0,0 @@ $path (no text changes)"
+        val out = StringBuilder()
+        val hunk = mutableListOf<com.gitplay.app.data.upload.DiffLine>()
+        fun flush() {
+            if (hunk.isEmpty()) return
+            val before = hunk.filter { it.kind != DiffKind.ADD }
+            val after = hunk.filter { it.kind != DiffKind.DEL }
+            out.append("@@ -${before.firstOrNull()?.oldNo ?: 0},${before.size} +${after.firstOrNull()?.newNo ?: 0},${after.size} @@ $path\n")
+            hunk.forEach { out.append(if (it.kind == DiffKind.ADD) '+' else if (it.kind == DiffKind.DEL) '-' else ' ').append(it.text).append('\n') }
+            hunk.clear()
+        }
+        d.lines.forEach { if (it.kind == DiffKind.GAP) flush() else hunk += it }
+        flush()
+        return out.toString().trimEnd('\n')
+    }
+
+    // ----- Pipelines (builds) -----
+
+    override suspend fun pipelines(repo: HostRepo, ref: String) = call(
+        url(project(repo), "_apis", "build", "builds", query = listOf(
+            "repositoryId" to repo.id.substringAfter('/'), "repositoryType" to "TfsGit", "branchName" to "refs/heads/$ref",
+            "queryOrder" to "queueTimeDescending", "\$top" to "30",
+        ))
+    ).items().map {
+        val state = it.text("status")
+        val status = when (state) {
+            "inProgress", "cancelling" -> "running"
+            "notStarted", "postponed" -> "pending"
+            else -> it.text("result").ifBlank { state }.replace(Regex("([a-z])([A-Z])"), "\$1 \$2").lowercase()
+        }
+        HostRun(it.getString("id"), status, ref, it.text("queueTime").take(10), it.text("buildNumber"))
+    }
+
+    /** The pipelines that build this repository, as id to name. */
+    suspend fun definitions(repo: HostRepo) = call(
+        url(project(repo), "_apis", "build", "definitions", query = listOf("repositoryId" to repo.id.substringAfter('/'), "repositoryType" to "TfsGit", "\$top" to "50"))
+    ).items().map { it.getString("id") to it.text("name") }
+
+    suspend fun runBuild(repo: HostRepo, ref: String, definition: String) {
+        val body = JSONObject().put("definition", JSONObject().put("id", definition.toInt())).put("sourceBranch", "refs/heads/$ref")
+        call(url(project(repo), "_apis", "build", "builds"), body)
+    }
+
+    suspend fun stopBuild(repo: HostRepo, id: String) { call(url(project(repo), "_apis", "build", "builds", id), JSONObject().put("status", "cancelling"), "PATCH") }
 }

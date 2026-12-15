@@ -1,8 +1,7 @@
-feat: block people on GitHub and sync blocks with the app
+feat: add Azure DevOps write tools and Work tab
 
-- Add block, unblock and list calls for the signed-in account
-- Block from the profile menu and report sheet on GitHub as well as on the device
-- Hide people already blocked on github.com when the app starts
-- Always request the user permission in the app and website sign-in
-- Offer Approve when the permission is missing and keep the local block
-- Add the block permission to PERMISSIONS.md
+- Add pull request create, view changes, approve, request changes, complete and abandon
+- Add work item create, state change and comments
+- Add branch create, file edit and commit, and pipeline run and stop
+- Add Projects, My work items and To review to the shared menu
+- Fill in the Azure DevOps roadmap

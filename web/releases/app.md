@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.12 — 2026-12-15
+- Azure DevOps menu: a side menu with Repositories, Projects, My work items, My pull requests and To review, like Bitbucket and GitLab
+- Azure DevOps pull requests: create, view changes, approve, request changes, complete, abandon and reopen
+- Azure DevOps work items: create with a type, change state and comment
+- Azure DevOps tools: create branches, edit files and commit, and run or stop pipelines
+- Reconnect Azure DevOps: use a token with Code, Work Items and Build write access to use the new actions
+
 ## v3.0.0-alpha.11 — 2026-12-15
 - GitLab, Bitbucket and Azure DevOps look like GitHub: the same glass side menu, floating bottom bar, title bars, search pill, pill tabs, ruled rows and status pills
 - Work tab: GitLab and Bitbucket keep issues, merge or pull requests, to-do and reviews in one place with a pill strip

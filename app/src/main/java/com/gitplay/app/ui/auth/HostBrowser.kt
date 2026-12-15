@@ -330,12 +330,13 @@ private fun ProviderDrawerHeader(account: ProviderAccount, onAccounts: () -> Uni
 /**
  * Repository screens shared by every non-GitHub platform. They are built from the same pieces as the GitHub client:
  * the glass side menu behind the hamburger, the floating bottom bar, the pill tab strip, the search pill, ruled rows
- * and status pills. GitLab and Bitbucket add write actions and a Work tab; Azure DevOps is read and comment.
+ * and status pills. GitLab, Bitbucket and Azure DevOps all add write actions and a Work tab.
  */
 @Composable
 fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit, onSettings: () -> Unit) {
     val gl = host as? GitLabHost
     val bb = host as? BitbucketHost
+    val az = host as? AzureHost
     val tools = host as? WriteHost
     val stack = remember { mutableStateListOf<Page>() }
     var section by remember { mutableStateOf(Section.Repos) }
@@ -355,12 +356,13 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
     }
     val reposSections = when {
         gl != null -> listOf(Section.Repos, Section.Starred, Section.Groups)
-        bb != null -> listOf(Section.Repos, Section.Groups)
+        bb != null || az != null -> listOf(Section.Repos, Section.Groups)
         else -> listOf(Section.Repos)
     }
     val workSections = when {
         gl != null -> listOf(Section.Issues, Section.Merges, Section.Todo)
         bb != null -> listOf(Section.Merges, Section.Review)
+        az != null -> listOf(Section.Issues, Section.Merges, Section.Review)
         else -> emptyList()
     }
     val inWork = section in workSections
@@ -410,9 +412,9 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
                     if (workSections.isNotEmpty()) {
                         DrawerLabel("Activity")
                         if (gl != null) DrawerItem(Section.Todo.title(true), painterResource(Ic.CheckCircle)) { go(Section.Todo) }
-                        if (gl != null) DrawerItem(Section.Issues.title(true), painterResource(R.drawable.ic_menu_assigned)) { go(Section.Issues) }
+                        if (gl != null || az != null) DrawerItem(if (az != null) "My work items" else Section.Issues.title(true), painterResource(R.drawable.ic_menu_assigned)) { go(Section.Issues) }
                         DrawerItem(Section.Merges.title(gl != null), painterResource(Ic.Pull)) { go(Section.Merges) }
-                        if (bb != null) DrawerItem(Section.Review.title(false), painterResource(R.drawable.ic_menu_review)) { go(Section.Review) }
+                        if (bb != null || az != null) DrawerItem(Section.Review.title(false), painterResource(R.drawable.ic_menu_review)) { go(Section.Review) }
                     }
                     DrawerLabel("App")
                     DrawerItem("Settings", painterResource(R.drawable.ic_menu_settings)) { scope.launch { drawer.close() }; onSettings() }
@@ -491,11 +493,12 @@ private fun RootScreen(
 ) {
     val gl = host as? GitLabHost
     val bb = host as? BitbucketHost
+    val az = host as? AzureHost
     val tools = host as? WriteHost
     val clear = navBarClearance()
     Column(Modifier.fillMaxSize()) {
         MenuTopBar(title = title, onMenu = onMenu)
-        if (sections.size > 1) PillTabs(sections.map { it.pill(gl != null) }, sections.indexOf(section).coerceAtLeast(0)) { onSection(sections[it]) }
+        if (sections.size > 1) PillTabs(sections.map { if (az != null && it == Section.Issues) "Work items" else it.pill(gl != null) }, sections.indexOf(section).coerceAtLeast(0)) { onSection(sections[it]) }
         Box(Modifier.weight(1f)) {
             when (section) {
                 Section.Repos -> Column(Modifier.fillMaxSize()) {
@@ -503,13 +506,15 @@ private fun RootScreen(
                     Load(search, { delay(300); host.repos(search.trim()) }, Modifier.weight(1f)) { RepoList(it, clear) { r -> open(RepoPage(r)) } }
                 }
                 Section.Starred -> Load(section, { gl!!.starred() }) { RepoList(it, clear) { r -> open(RepoPage(r)) } }
-                Section.Groups -> Load(section, { gl?.groups() ?: bb!!.projects() }) { RepoList(it, clear) { g -> open(GroupPage(g)) } }
+                Section.Groups -> Load(section, { gl?.groups() ?: bb?.projects() ?: az!!.projects() }) { RepoList(it, clear) { g -> open(GroupPage(g)) } }
                 Section.Todo -> TodoList(gl!!, run, clear) { open(it) }
-                Section.Issues, Section.Merges, Section.Review -> Load(section, { if (section == Section.Review) bb!!.toReview() else tools!!.mine(section == Section.Merges) }) { list ->
+                Section.Issues, Section.Merges, Section.Review -> Load(section, { if (section == Section.Review) (bb?.toReview() ?: az!!.toReview()) else tools!!.mine(section == Section.Merges) }) { list ->
                     if (list.isEmpty()) Empty(
                         Ic.CheckCircle, "All clear",
                         when {
                             gl != null -> "Nothing is assigned to you."
+                            section == Section.Issues -> "No work items are assigned to you."
+                            section == Section.Review && az != null -> "No pull requests are waiting for your review."
                             section == Section.Review -> "No reviews waiting in the 20 latest repositories of each workspace."
                             else -> "You have no open pull requests."
                         },
@@ -527,6 +532,7 @@ private fun RootScreen(
 private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, pop: (Int) -> Unit, open: (Page) -> Unit) {
     val gl = host as? GitLabHost
     val bb = host as? BitbucketHost
+    val az = host as? AzureHost
     val tools = host as? WriteHost
     when (page) {
         is RepoPage -> {
@@ -537,7 +543,7 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
         }
         is GroupPage -> {
             BackTopBar(page.group.name, back)
-            Load(page, { gl?.groupProjects(page.group) ?: bb!!.projectRepos(page.group) }) { RepoList(it, 12.dp) { r -> open(RepoPage(r)) } }
+            Load(page, { gl?.groupProjects(page.group) ?: bb?.projectRepos(page.group) ?: az!!.projectRepos(page.group) }) { RepoList(it, 12.dp) { r -> open(RepoPage(r)) } }
         }
         is FilePage -> {
             val name = page.path.substringAfterLast('/')
@@ -574,18 +580,25 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
             }
         }
         is NewIssuePage -> {
-            BackTopBar("New issue", back)
+            BackTopBar(if (az != null) "New work item" else "New issue", back)
             Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 var title by remember { mutableStateOf("") }
                 var text by remember { mutableStateOf("") }
+                var type by remember { mutableStateOf("") }
+                if (az != null) Load(page.repo.id, { az.itemTypes(page.repo) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), refreshable = false) { types ->
+                    LaunchedEffect(types) { if (type.isEmpty()) type = types.firstOrNull { it == "Task" } ?: types.firstOrNull().orEmpty() }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        types.forEach { FilterChip(it == type, { type = it }, { Text(it, maxLines = 1) }) }
+                    }
+                }
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Title") }, singleLine = true)
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), label = { Text("Description") }, minLines = 4)
-                Button(enabled = title.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = { run { gl!!.createIssue(page.repo, title.trim(), text); pop(1); "Issue created" } }) { Text("Create issue") }
+                Button(enabled = title.isNotBlank() && (az == null || type.isNotEmpty()), modifier = Modifier.fillMaxWidth(), onClick = { run { if (az != null) az.createItem(page.repo, type, title.trim(), text) else gl!!.createIssue(page.repo, title.trim(), text); pop(1); if (az != null) "Work item created" else "Issue created" } }) { Text(if (az != null) "Create work item" else "Create issue") }
             }
         }
         is NewPullPage -> {
             BackTopBar("New pull request", back)
-            NewPull(bb!!, page.repo, run) { pop(1) }
+            NewPull(host, page.repo, run, { t, d, s, b -> bb?.createPull(page.repo, t, d, s, b) ?: az!!.createPull(page.repo, t, d, s, b) }) { pop(1) }
         }
         is ThreadPage -> {
             BackTopBar("#${page.thread.number}", back, subtitle = page.repo.path)
@@ -593,7 +606,7 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
         }
         is DiffPage -> {
             BackTopBar("Changes in #${page.number}", back, subtitle = page.repo.path)
-            Load(page, { bb!!.diff(page.repo, page.number) }) { diff ->
+            Load(page, { bb?.diff(page.repo, page.number) ?: az!!.diff(page.repo, page.number) }) { diff ->
                 if (diff.isBlank()) Empty(Ic.Code, "No changes", "This pull request has no file changes to show.")
                 else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     // File headers become separators; the rest is the unified diff the GitHub diff view already draws.
@@ -644,7 +657,7 @@ private fun TodoList(gl: GitLabHost, run: Run, bottom: androidx.compose.ui.unit.
 }
 
 @Composable
-private fun NewPull(bb: BitbucketHost, repo: HostRepo, run: Run, done: () -> Unit) {
+private fun NewPull(host: CodeHost, repo: HostRepo, run: Run, create: suspend (String, String, String, String) -> Unit, done: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
@@ -661,18 +674,45 @@ private fun NewPull(bb: BitbucketHost, repo: HostRepo, run: Run, done: () -> Uni
         Button(enabled = !sending && title.isNotBlank() && source.isNotEmpty() && source != target, modifier = Modifier.fillMaxWidth(), onClick = {
             sending = true
             run {
-                try { bb.createPull(repo, title.trim(), text, source, target) } finally { sending = false }
+                try { create(title.trim(), text, source, target) } finally { sending = false }
                 done(); "Pull request created"
             }
         }) { Text("Create pull request") }
     }
-    if (picking != 0) BranchSheet(bb, repo, if (picking == 1) source else target, { picking = 0 }) { if (picking == 1) source = it else target = it }
+    if (picking != 0) BranchSheet(host, repo, if (picking == 1) source else target, { picking = 0 }) { if (picking == 1) source = it else target = it }
+}
+
+/** Starts a pipeline on the branch; asks which one when the repository has several. */
+@Composable
+private fun RunBuild(az: AzureHost, repo: HostRepo, ref: String, run: Run, done: () -> Unit) {
+    var choices by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.padding(horizontal = ScreenPadding)) {
+        FilledTonalButton(onClick = {
+            run {
+                val all = az.definitions(repo)
+                when {
+                    all.isEmpty() -> "This repository has no pipelines yet."
+                    all.size == 1 -> { az.runBuild(repo, ref, all[0].first); done(); "Pipeline started" }
+                    else -> { choices = all; menu = true; "Choose a pipeline" }
+                }
+            }
+        }) {
+            Icon(painterResource(Ic.Play), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Run pipeline on $ref", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            choices.forEach { (id, name) -> DropdownMenuItem({ Text(name) }, { menu = false; run { az.runBuild(repo, ref, id); done(); "Pipeline started" } }) }
+        }
+    }
 }
 
 @Composable
 private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run) {
     val gl = tools as? GitLabHost
     val bb = tools as? BitbucketHost
+    val az = tools as? AzureHost
     val repo = page.repo
     val ref = page.ref
     var menu by remember { mutableStateOf(false) }
@@ -707,6 +747,7 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run) {
 private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) -> Unit) {
     val gl = host as? GitLabHost
     val bb = host as? BitbucketHost
+    val az = host as? AzureHost
     val tools = host as? WriteHost
     val repo = page.repo
     var picking by remember { mutableStateOf(false) }
@@ -743,6 +784,7 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
                 4 -> {
                     var version by remember { mutableIntStateOf(0) }
                     Column(Modifier.fillMaxSize()) {
+                        if (az != null) RunBuild(az, repo, page.ref, run) { version++ }
                         if (bb != null) FilledTonalButton(
                             onClick = { run { bb.runPipeline(repo, page.ref); version++; "Pipeline started" } },
                             modifier = Modifier.padding(horizontal = ScreenPadding),
@@ -764,7 +806,7 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
                                             }
                                             Text("${p.ref} · ${p.date}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
-                                        if (p.running) TextButton(onClick = { run { if (gl != null) gl.pipelineAction(repo, p.id, false) else bb!!.stopPipeline(repo, p.id); version++; "Stopping" } }) { Text("Stop") }
+                                        if (p.running) TextButton(onClick = { run { if (gl != null) gl.pipelineAction(repo, p.id, false) else if (bb != null) bb.stopPipeline(repo, p.id) else az!!.stopBuild(repo, p.id); version++; "Stopping" } }) { Text("Stop") }
                                         if (gl != null) TextButton(onClick = { run { gl.pipelineAction(repo, p.id, true); version++; "Retrying" } }) { Text("Retry") }
                                     }
                                 }
@@ -781,11 +823,11 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
                         }
                     }
                     // New issue / new pull request: the same floating button GitHub uses for "New repository".
-                    if ((gl != null && !changes) || (bb != null && changes)) FloatingActionButton(
+                    if ((gl != null && !changes) || (bb != null && changes) || az != null) FloatingActionButton(
                         onClick = { open(if (changes) NewPullPage(repo) else NewIssuePage(repo)) },
                         modifier = Modifier.align(Alignment.BottomEnd).padding(ScreenPadding),
                         containerColor = MaterialTheme.colorScheme.primary,
-                    ) { Icon(Icons.Default.Add, if (changes) "New pull request" else "New issue") }
+                    ) { Icon(Icons.Default.Add, if (changes) "New pull request" else if (az != null) "New work item" else "New issue") }
                 }
             }
         }
@@ -797,6 +839,7 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
 private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) -> Unit) {
     val gl = host as? GitLabHost
     val bb = host as? BitbucketHost
+    val az = host as? AzureHost
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
@@ -832,9 +875,28 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
         var asking by remember { mutableStateOf("") }
         var review by remember { mutableStateOf("") }
         if (bb != null) LaunchedEffect(t.number) { review = runCatching { bb.myReview(page.repo, t.number) }.getOrDefault("") }
-        val canAct = (gl != null) || bb != null
+        var vote by remember { mutableIntStateOf(0) }
+        if (az != null && page.changes) LaunchedEffect(t.number) { vote = runCatching { az.myVote(page.repo, t.number) }.getOrDefault(0) }
+        val canAct = gl != null || bb != null || az != null
         if (canAct) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (bb != null) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text("View changes") }
+            if (bb != null || (az != null && page.changes)) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text("View changes") }
+            if (az != null && page.changes && state == "active") {
+                val approved = vote >= 10
+                val waiting = vote == -5
+                FilledTonalButton(onClick = { run { val v = if (approved) 0 else 10; az.vote(page.repo, t.number, v); vote = v; if (approved) "Approval removed" else "Approved" } }) { Text(if (approved) "Unapprove" else "Approve") }
+                OutlinedButton(onClick = { run { val v = if (waiting) 0 else -5; az.vote(page.repo, t.number, v); vote = v; if (waiting) "Request withdrawn" else "Waiting for the author" } }) { Text(if (waiting) "Withdraw request" else "Request changes") }
+            }
+            if (az != null && !page.changes) {
+                var menu by remember { mutableStateOf(false) }
+                var states by remember { mutableStateOf<List<String>>(emptyList()) }
+                Box {
+                    FilledTonalButton(onClick = { scope.launch { states = runCatching { az.itemStates(page.repo, t.todo) }.getOrDefault(emptyList()); menu = states.isNotEmpty() } }) { Text("State: $state") }
+                    DropdownMenu(menu, { menu = false }) {
+                        states.forEach { s -> DropdownMenuItem({ Text(s) }, { menu = false; run { az.setItemState(page.repo, t.number, s); state = s; "Moved to $s" } }) }
+                    }
+                }
+            }
+            if (az != null && page.changes && state == "abandoned") FilledTonalButton(onClick = { run { az.reactivate(page.repo, t.number); state = "active"; "Reopened" } }) { Text("Reopen") }
             if (bb != null && state == "open") {
                 val approved = review == "approved"
                 val requested = review == "changes_requested"
@@ -843,16 +905,17 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
             }
             if (gl != null && state == "opened") OutlinedButton(onClick = { run { gl.setOpen(page.repo, page.changes, t.number, false); state = "closed"; "Closed" } }) { Text("Close") }
             if (gl != null && state == "closed") FilledTonalButton(onClick = { run { gl.setOpen(page.repo, page.changes, t.number, true); state = "opened"; "Reopened" } }) { Text("Reopen") }
-            if (host is WriteHost && page.changes && (state == "opened" || state == "open")) Button(onClick = { asking = "Merge" }) { Text("Merge") }
+            if (host is WriteHost && page.changes && (state == "opened" || state == "open" || state == "active")) Button(onClick = { asking = if (az != null) "Complete" else "Merge" }) { Text(if (az != null) "Complete" else "Merge") }
             if (bb != null && state == "open") OutlinedButton(onClick = { asking = "Decline" }) { Text("Decline", color = MaterialTheme.colorScheme.error) }
+            if (az != null && page.changes && state == "active") OutlinedButton(onClick = { asking = "Abandon" }) { Text("Abandon", color = MaterialTheme.colorScheme.error) }
         }
         if (asking.isNotEmpty()) {
-            val merging = asking == "Merge"
+            val merging = asking == "Merge" || asking == "Complete"
             Confirm("$asking #${t.number}?", t.title, asking, { asking = "" }) {
                 run {
-                    if (merging) (host as WriteHost).merge(page.repo, t.number) else bb!!.decline(page.repo, t.number)
-                    state = if (merging) "merged" else "declined"
-                    if (merging) "Merged" else "Declined"
+                    if (merging) (host as WriteHost).merge(page.repo, t.number) else if (az != null) az.abandon(page.repo, t.number) else bb!!.decline(page.repo, t.number)
+                    state = if (az != null) (if (merging) "completed" else "abandoned") else if (merging) "merged" else "declined"
+                    if (az != null) (if (merging) "Completed" else "Abandoned") else if (merging) "Merged" else "Declined"
                 }
             }
         }
