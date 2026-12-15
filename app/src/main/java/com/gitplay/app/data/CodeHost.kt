@@ -271,6 +271,12 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
         HostThread(it.getString("iid"), it.text("title"), it.author(), it.text("state"), it.text("description"), HostRepo(it.getString("project_id"), full, full, "", ""), changes)
     }
 
+    /** Open merge requests where you were asked to review. [handle] is your GitLab username. */
+    suspend fun toReview(handle: String) = list(url("merge_requests", query = mapOf("scope" to "all", "state" to "opened", "reviewer_username" to handle, "per_page" to "50"))) {
+        val full = it.optJSONObject("references")?.text("full").orEmpty().split('#', '!').first()
+        HostThread(it.getString("iid"), it.text("title"), it.author(), it.text("state"), it.text("description"), HostRepo(it.getString("project_id"), full, full, "", ""), true)
+    }
+
     suspend fun todos() = list(url("todos", query = mapOf("state" to "pending", "per_page" to "50"))) { t ->
         val p = t.optJSONObject("project")
         val target = t.optJSONObject("target") ?: JSONObject()

@@ -100,6 +100,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         // The user may have allowed notifications (or signed in) while we were away.
         runCatching { RunWatcher.sync(applicationContext) }
+        runCatching { com.gitplay.app.notify.PipelineWatcher.sync(applicationContext) }
         if (!crashChecked) {
             crashChecked = true
             val recovered = com.gitplay.app.data.CrashLog.takeRecoveryNotice(this)

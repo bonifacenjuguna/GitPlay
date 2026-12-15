@@ -45,6 +45,7 @@ class GitPlayApp : Application() {
         step("download count") { com.gitplay.app.ui.downloads.Downloads.refreshUnseen(this) }
         step("network") { com.gitplay.app.data.NetworkMonitor.start(this) }
         step("watching") { RunWatcher.sync(this) } // picks the watching back up after a reboot or an app update
+        step("pipeline watching") { com.gitplay.app.notify.PipelineWatcher.sync(this) }
         step("shortcuts") { com.gitplay.app.shortcuts.AppShortcuts.start(this) }
         step("widgets") { com.gitplay.app.widget.WidgetSync.start(this) }
     }
@@ -158,6 +159,9 @@ class AppContainer(context: Context) {
     val auth = AuthRepository(oauthApi, tokenStore, context)
     val providers = com.gitplay.app.data.ProviderStore(context, tokenStore, plainClient)
 
+    /** Pinned pipelines, their last results and the review list the widgets show. */
+    val pipelines = com.gitplay.app.data.PipelineStore(context)
+
     init {
         com.gitplay.app.ui.report.BlockList.remote = object : com.gitplay.app.ui.report.BlockRemote {
             override suspend fun block(login: String) = gitHub.blockUser(login)
@@ -180,6 +184,8 @@ class AppContainer(context: Context) {
         prefs.stopAllWatching()
         tokenStore.removeAll()
         providers.removeAll()
+        pipelines.clear()
+        com.gitplay.app.notify.PipelineWatcher.sync(appContext)
         RunWatcher.sync(appContext) // cancels polling while the watch list is already empty
         androidx.core.app.NotificationManagerCompat.from(appContext).cancelAll()
         stats.reset()

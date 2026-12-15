@@ -19,6 +19,7 @@ object WidgetSync {
             merge(
                 c.prefs.bookmarks, c.prefs.appLockEnabled, c.tokenStore.tokenFlow,
                 c.tokenStore.activeLogin, c.prefs.recentRuns, c.prefs.inboxMarks,
+                c.pipelines.pins, c.pipelines.snapshots, c.pipelines.reviews, c.providers.accounts,
             )
                 .debounce(1000)
                 .collect { updateAll(app) }
@@ -28,5 +29,7 @@ object WidgetSync {
     fun updateAll(context: Context) {
         runCatching { WorkSummaryWidget.update(context) }
         runCatching { BookmarksWidget.update(context) }
+        runCatching { FailingPipelinesWidget.update(context) }
+        runCatching { PendingReviewsWidget.update(context) }
     }
 }

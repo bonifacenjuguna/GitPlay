@@ -59,7 +59,7 @@ object RunNotifier {
     /** False when Android blocks us: permission denied on 13+, or notifications switched off for the app. */
     fun canPost(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    private fun isQuietNow(quiet: com.gitplay.app.data.QuietHours): Boolean {
+    internal fun isQuietNow(quiet: com.gitplay.app.data.QuietHours): Boolean {
         val c = Calendar.getInstance()
         return quiet.isQuiet(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE))
     }
@@ -77,13 +77,13 @@ object RunNotifier {
         return PendingIntent.getActivity(context, 0, intent, mutable(PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
-    private fun openApp(context: Context): PendingIntent {
+    internal fun openApp(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(context, 1, intent, mutable(PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
     /** Opens a page in a real browser (GitPlay itself claims github.com links, which would loop back here). */
-    private fun openInBrowser(context: Context, url: String): PendingIntent {
+    internal fun openInBrowser(context: Context, url: String): PendingIntent {
         val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
         val browser = context.packageManager.queryIntentActivities(probe, PackageManager.MATCH_ALL)
             .map { it.activityInfo.packageName }

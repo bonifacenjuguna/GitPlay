@@ -57,6 +57,7 @@ import com.gitplay.app.R
 import com.gitplay.app.data.*
 import com.gitplay.app.data.model.GhLabel
 import com.gitplay.app.ui.code.CodeBlock
+import com.gitplay.app.notify.PipelineWatcher
 import com.gitplay.app.ui.components.*
 import com.gitplay.app.ui.home.DrawerItem
 import com.gitplay.app.ui.home.DrawerLabel
@@ -125,7 +126,10 @@ private class JobPage(val repo: HostRepo, val job: HostRun, val pipeline: String
 
 private class HostTab(val label: String, val title: String, val icon: Int, val sections: List<Section>)
 
-private enum class Section { Repos, Starred, Groups, Todo, Issues, Merges, Review }
+private enum class Section { Repos, Starred, Groups, Todo, Issues, Merges, Review, Watch }
+
+/** The signed-in account of the screen, so a repository menu can pin pipelines for the right one. */
+private val LocalAccount = staticCompositionLocalOf<ProviderAccount?> { null }
 
 /** The label of a section in the menu, and in the pill strip above its list. */
 private fun Section.title(gitLab: Boolean) = when (this) {
@@ -136,12 +140,14 @@ private fun Section.title(gitLab: Boolean) = when (this) {
     Section.Issues -> "My issues"
     Section.Merges -> if (gitLab) "My merge requests" else "My pull requests"
     Section.Review -> "To review"
+    Section.Watch -> "Pipeline watch"
 }
 
 private fun Section.pill(gitLab: Boolean) = when (this) {
     Section.Repos -> "All"
     Section.Issues -> "Issues"
     Section.Merges -> if (gitLab) "Merge requests" else "Pull requests"
+    Section.Watch -> "Pipelines"
     else -> title(gitLab)
 }
 
@@ -486,9 +492,9 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
         else -> emptyList()
     }
     val workSections = when {
-        gl != null -> listOf(Section.Issues, Section.Merges, Section.Todo)
-        bb != null -> listOf(Section.Merges, Section.Review)
-        az != null -> listOf(Section.Issues, Section.Merges, Section.Review)
+        gl != null -> listOf(Section.Issues, Section.Merges, Section.Todo, Section.Watch)
+        bb != null -> listOf(Section.Merges, Section.Review, Section.Watch)
+        az != null -> listOf(Section.Issues, Section.Merges, Section.Review, Section.Watch)
         else -> emptyList()
     }
     val rail = useSideRail()
@@ -519,6 +525,7 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
     BackHandler(enabled = !drawer.isOpen && page != null) { back() }
     BackHandler(enabled = !drawer.isOpen && page == null && section != Section.Repos) { section = Section.Repos }
 
+    CompositionLocalProvider(LocalAccount provides account) {
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = page == null || drawer.isOpen,
@@ -542,6 +549,7 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
                         if (gl != null || az != null) DrawerItem(if (az != null) "My work items" else Section.Issues.title(true), painterResource(R.drawable.ic_menu_assigned)) { go(Section.Issues) }
                         DrawerItem(Section.Merges.title(gl != null), painterResource(Ic.Pull)) { go(Section.Merges) }
                         if (bb != null || az != null) DrawerItem(Section.Review.title(false), painterResource(R.drawable.ic_menu_review)) { go(Section.Review) }
+                        DrawerItem(Section.Watch.title(false), painterResource(Ic.Play)) { go(Section.Watch) }
                     }
                     DrawerLabel("App")
                     DrawerItem("Settings", painterResource(R.drawable.ic_menu_settings)) { scope.launch { drawer.close() }; onSettings() }
@@ -603,6 +611,7 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
             }
         }
     }
+    }
 }
 
 /** A main tab: the title bar with the hamburger, the pill strip for its lists, then the list. */
@@ -636,6 +645,7 @@ private fun RootScreen(
                 Section.Starred -> Load(section, { gl!!.starred() }) { RepoList(it, clear) { r -> open(RepoPage(r)) } }
                 Section.Groups -> Load(section, { gl?.groups() ?: bb?.projects() ?: az!!.projects() }) { RepoList(it, clear) { g -> open(GroupPage(g)) } }
                 Section.Todo -> TodoList(gl!!, run, clear) { open(it) }
+                Section.Watch -> PipelineWatchList(clear, run, open)
                 Section.Issues, Section.Merges, Section.Review -> Load(section, { if (section == Section.Review) (bb?.toReview() ?: az!!.toReview()) else tools!!.mine(section == Section.Merges) }) { list ->
                     if (list.isEmpty()) Empty(
                         Ic.CheckCircle, "All clear",
@@ -650,6 +660,60 @@ private fun RootScreen(
                         items(list) { t -> if (t.changes) PullRow(host, t, t.repo!!, true, run) { open(ThreadPage(t.repo!!, true, t)) } else ThreadRow(t, false, true, { open(ThreadPage(t.repo!!, false, t)) }) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The pipeline watch list: every pinned repository of every connected account with its newest result. Red and green
+ * come from the last background check, so the list opens at once and works offline.
+ */
+@Composable
+private fun PipelineWatchList(bottom: androidx.compose.ui.unit.Dp, run: Run, open: (Page) -> Unit) {
+    val context = LocalContext.current
+    val container = (context.applicationContext as GitPlayApp).container
+    val here = LocalAccount.current
+    val pins by container.pipelines.pins.collectAsState()
+    val shots by container.pipelines.snapshots.collectAsState()
+    val accounts by container.providers.accounts.collectAsState()
+    LaunchedEffect(pins.size) { if (pins.isNotEmpty()) PipelineWatcher.refreshNow(context) }
+    if (pins.isEmpty()) {
+        Empty(Ic.Play, "Nothing pinned", "Open a repository, tap the menu and choose Watch pipelines. Its latest result shows here, and you get a notification when a run finishes.")
+        return
+    }
+    val scheme = MaterialTheme.colorScheme
+    LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = bottom)) {
+        items(pins, key = { it.key }) { pin ->
+            val account = accounts.firstOrNull { it.id == pin.accountId }
+            val shot = shots[pin.key]
+            val look = if (shot == null || shot.status.isBlank()) null else runStatus(HostRun(shot.runId, shot.status, pin.branch, shot.date, shot.label))
+            Row(
+                Modifier.fillMaxWidth().rowRule().clickable {
+                    if (account != null && account.id == here?.id) open(RepoPage(pin.repo()).also { it.tab = 4 })
+                    else run { "Switch to ${account?.provider?.label ?: "that account"} to open ${pin.name}." }
+                }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(painterResource(look?.icon ?: Ic.Play), null, Modifier.size(22.dp), tint = look?.color ?: scheme.outline)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(pin.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(account?.provider?.mark.orEmpty(), style = MaterialTheme.typography.labelMedium, color = scheme.outline)
+                    }
+                    Text(
+                        if (look == null) (if (shot == null) "Checking…" else "No pipeline runs yet")
+                        else listOf(look.label, "#${shot!!.label}", pin.branch, shot.date).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium, color = look?.color ?: scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Mono(pin.path)
+                }
+                IconButton(onClick = {
+                    container.pipelines.unpin(pin.key)
+                    PipelineWatcher.sync(context)
+                    run { "Stopped watching ${pin.name}" }
+                }) { Icon(painterResource(R.drawable.ic_eye_off), "Stop watching") }
             }
         }
     }
@@ -1016,6 +1080,9 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) ->
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uploads = uris.map { picked(context, it) }
     }
+    val account = LocalAccount.current
+    val container = (context.applicationContext as GitPlayApp).container
+    val pins by container.pipelines.pins.collectAsState()
     var starred by remember(repo.id) { mutableStateOf(false) }
     LaunchedEffect(repo.id) { starred = gl != null && runCatching { repo.id in gl.starredIds() }.getOrDefault(false) }
     Box {
@@ -1030,6 +1097,18 @@ private fun RepoMenu(tools: WriteHost, page: RepoPage, run: Run, open: (Page) ->
             DropdownMenuItem({ Text("New file") }, { menu = false; open(NewFilePage(repo, ref, page.dir)) })
             DropdownMenuItem({ Text("Upload files") }, { menu = false; pick.launch(arrayOf("*/*")) })
             DropdownMenuItem({ Text("Search") }, { menu = false; open(SearchPage(repo, ref)) })
+            if (account != null) {
+                val pin = PinnedPipeline(account.id, repo.id, repo.path, repo.name, repo.branch)
+                val watching = pins.any { it.key == pin.key }
+                DropdownMenuItem({ Text(if (watching) "Stop watching pipelines" else "Watch pipelines") }, {
+                    menu = false
+                    run {
+                        if (watching) { container.pipelines.unpin(pin.key); PipelineWatcher.sync(context); "Stopped watching ${repo.name}" }
+                        else if (!container.pipelines.pin(pin)) "You can watch up to $MAX_PINNED_PIPELINES repositories. Stop watching one first."
+                        else { PipelineWatcher.sync(context); PipelineWatcher.refreshNow(context); "Watching ${repo.name}. You will be told when a pipeline on ${repo.branch} finishes." }
+                    }
+                })
+            }
             DropdownMenuItem({ Text("Compare branches") }, { menu = false; open(ComparePage(repo, repo.branch, ref)) })
             DropdownMenuItem({ Text("New branch from $ref") }, { menu = false; naming = true })
             if ((bb != null || gl != null) && ref != repo.branch) DropdownMenuItem({ Text("Delete branch $ref") }, { menu = false; deleting = true })

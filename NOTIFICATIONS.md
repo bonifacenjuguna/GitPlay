@@ -19,3 +19,15 @@ Preferences live in `UserPrefs` (`watchedRuns`, `notifyRepos`, `notifyFilter`, `
 - `RepoScope` (Off / Mine / All) in notification settings: runs in many repos without switching each on. Checked by the
   15-minute sweep only (40 most recently updated, no forks or archived); "Mute repo" excludes one.
 - Home's search bar opens Explore with the field focused and the keyboard up.
+
+## Pipeline watch (GitLab, Bitbucket, Azure DevOps)
+Pin a repository from its menu (Watch pipelines) and get a notification when its default branch's newest pipeline passes
+or fails. Up to 12 pins across all connected accounts.
+
+- `data/PipelineWatch.kt`  pins, last results and the widget review list (`PipelineStore`, own prefs file `gitplay_pipelines`), plus the pure
+  decisions: `pipelineHealth` (one meaning for each platform's wording) and `pipelineStep` (announce a finished run once; the first look only sets the baseline).
+- `notify/PipelineWatcher.kt`  scheduling (15 min sweep while anything is pinned or a widget is on; a ~1 min chain while a pinned run is going),
+  `PipelinePoller` (one round, shared by notifications and widgets) and `PipelineNotifier`. Uses the same channels, filters and quiet hours as GitHub runs.
+- `widget/PipelineWidgets.kt`  Failing pipelines and Pending reviews widgets, one shared list layout (`widget_list.xml`). They draw from the
+  saved results and work offline.
+- `ui/auth/HostBrowser.kt`  the Pipelines pill (`Section.Watch`) and the Watch pipelines menu item.

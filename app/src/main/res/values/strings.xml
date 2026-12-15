@@ -18,6 +18,10 @@
     <string name="widget_bookmarks_description">Your newest bookmarked repositories, one tap away.</string>
     <string name="widget_quick_name">Quick actions</string>
     <string name="widget_quick_description">Notifications, assigned issues, review requests, a new issue and a new file in one row.</string>
+    <string name="widget_failing_name">Failing pipelines</string>
+    <string name="widget_failing_description">Pinned GitLab, Bitbucket and Azure DevOps pipelines that are red right now.</string>
+    <string name="widget_pending_name">Pending reviews</string>
+    <string name="widget_pending_description">Pull and merge requests waiting for your review on every connected account.</string>
     <string name="widget_refresh">Refresh</string>
     <string name="widget_assigned">Assigned</string>
     <string name="widget_reviews">To review</string>

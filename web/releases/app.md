@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.21 — 2026-12-16
+- Pipeline watch: a Pipelines pill in the Work tab and menu lists the repositories you pinned, each with its newest result in green or red; pin one with Watch pipelines in its menu, up to 12 across your GitLab, Bitbucket and Azure DevOps accounts
+- Pipeline notifications: you are told when a pinned pipeline passes or fails, and the Notifications settings (what to notify about, quiet hours) apply; checks run about every minute while a run is going and every 15 minutes otherwise
+- Failing pipelines widget: a home screen widget that shows the pinned pipelines that are red right now
+- Pending reviews widget: a home screen widget with the review requests waiting for you on GitHub, GitLab, Bitbucket and Azure DevOps, one tap to open each
+- Review requests on GitLab: merge requests where you were asked to review are now found too
+
 ## v3.0.0-alpha.20 — 2026-12-15
 - Inline comments: tap any line in a merge or pull request’s changes on GitLab, Bitbucket or Azure DevOps to comment on exactly that line, added or removed, and see each thread right under the line it belongs to
 - Threads: reply to a review thread, resolve it and reopen it; resolved threads fold down to one line, and the changes button shows how many are still open
