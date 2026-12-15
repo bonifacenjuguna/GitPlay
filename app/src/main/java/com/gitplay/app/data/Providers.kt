@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 enum class Provider(val label: String, val mark: String, val color: Long, val tokenPage: String, val hint: String) {
     GitLab("GitLab", "GL", 0xFFE8590C, "https://gitlab.com/-/user_settings/personal_access_tokens", "Personal access token with api (or read_api to only read)"),
-    Bitbucket("Bitbucket", "BB", 0xFF1D6FE0, "https://id.atlassian.com/manage-profile/security/api-tokens", "API token with scopes, including read:user:bitbucket"),
+    Bitbucket("Bitbucket", "BB", 0xFF1D6FE0, "https://id.atlassian.com/manage-profile/security/api-tokens", "API token with Bitbucket scopes: read user, workspace, repository and pull request (write pull request to comment)"),
     Azure("Azure DevOps", "AZ", 0xFF0A7CBD, "https://dev.azure.com", "Personal access token for this organization (User settings)"),
 }
 
@@ -31,10 +31,10 @@ class ProviderStore(context: Context, private val tokens: TokenStore, private va
 
     /** Repository access for a connected account; null where the platform's screens aren't built yet. */
     fun host(a: ProviderAccount): CodeHost? {
-        if (a.provider != Provider.GitLab) return null
+        if (a.provider == Provider.Azure) return null
         val o = array().firstOrNull { it.getString("id") == a.id } ?: return null
         val token = tokens.decrypt(o.getString("iv"), o.getString("data")) ?: return null
-        return GitLabHost(token, http)
+        return if (a.provider == Provider.Bitbucket) BitbucketHost(a.extra, token, http) else GitLabHost(token, http)
     }
 
     fun activate(id: String?) {

@@ -5,6 +5,10 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.5 — 2026-12-15
+- Bitbucket repositories: browse repositories, files, branches and commits, and read and comment on pull requests
+- Accounts page: a cleaner list with a platform mark on each account, and one row for adding more
+
 ## v3.0.0-alpha.4 — 2026-12-15
 - Platform logos: GitLab, Bitbucket and Azure DevOps show their own logos on the sign-in screen and in account lists
 - GitLab repositories: search your projects, browse files and branches, read READMEs and commit history, and read and comment on issues and merge requests

@@ -282,7 +282,7 @@ fun GitPlayRoot(container: AppContainer) {
     val account = other
     if (account != null) {
         val github by mainVm.accounts.collectAsStateWithLifecycle()
-        com.gitplay.app.ui.auth.ProviderHomeScreen(account, github, mainVm::switchAccount)
+        com.gitplay.app.ui.auth.ProviderHomeScreen(account, github, mainVm::switchAccount) { mainVm.addAccount() }
         return
     }
     val me = (mainVm.user.collectAsStateWithLifecycle().value as? UiState.Success)?.data?.login

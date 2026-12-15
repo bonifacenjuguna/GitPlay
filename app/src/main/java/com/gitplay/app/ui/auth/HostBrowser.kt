@@ -106,7 +106,7 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, open: (Page) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Code", "Commits", "Issues", host.changeName).forEachIndexed { i, label ->
+            listOfNotNull(0 to "Code", 1 to "Commits", if (host.hasIssues) 2 to "Issues" else null, 3 to host.changeName).forEach { (i, label) ->
                 FilterChip(page.tab == i, { page.tab = i }, { Text(label) })
             }
         }
