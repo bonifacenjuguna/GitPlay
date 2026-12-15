@@ -202,6 +202,40 @@ internal fun DiffBody(patch: String?, fileName: String, fontSize: Float = 12f, i
     }
 }
 
+/**
+ * A run of already-parsed diff lines, for code review. Tapping a code line calls [onLineClick]. [all] is every line of the
+ * file, so the line-number gutter has the same width in each run of it.
+ */
+@Composable
+internal fun DiffLines(lines: List<PatchLine>, all: List<PatchLine>, fileName: String, fontSize: Float = 12f, onLineClick: ((PatchLine) -> Unit)? = null) {
+    val code = rememberCodeColors()
+    val lang = remember(fileName) { CodeLangs.of(fileName) }
+    val rows = remember(lines, lang, code) {
+        val isCode = { l: PatchLine -> l.kind == PatchKind.ADD || l.kind == PatchKind.DEL || l.kind == PatchKind.CONTEXT }
+        val coloured = highlightEachLine(lines.filter(isCode).map { it.text }, lang, code)
+        var next = 0
+        lines.map { l -> l to (if (isCode(l)) coloured[next++] else null) }
+    }
+    val style = remember(code, fontSize) { codeTextStyle(fontSize, code.text) }
+    val numberStyle = remember(code, fontSize) { codeTextStyle(fontSize, code.lineNumber).copy(fontSize = (fontSize - 1.5f).sp, textAlign = TextAlign.End) }
+    val density = LocalDensity.current
+    val digits = remember(all) { (all.maxOfOrNull { maxOf(it.oldNo, it.newNo) } ?: 0).toString().length.coerceAtLeast(2) }
+    val numberWidth = with(density) { ((fontSize - 1.5f) * CODE_CHAR_WIDTH_EM).sp.toDp() } * digits + 12.dp
+    val scroll = rememberScrollState()
+    val addGutter = remember(code) { code.addGutter.compositeOver(code.gutter) }
+    val delGutter = remember(code) { code.delGutter.compositeOver(code.gutter) }
+    Column(Modifier.fillMaxWidth().background(code.bg)) {
+        Box(Modifier.horizontalScroll(scroll)) {
+            Column(Modifier.width(IntrinsicSize.Max)) {
+                rows.forEach { (line, text) ->
+                    val tap = if (onLineClick != null && line.kind != PatchKind.HUNK && line.kind != PatchKind.NOTE) ({ onLineClick(line) }) else null
+                    DiffLineRow(line, text, code, style, numberStyle, numberWidth, scroll, addGutter, delGutter, tap)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DiffLineRow(
     line: PatchLine,
@@ -213,6 +247,7 @@ private fun DiffLineRow(
     scroll: androidx.compose.foundation.ScrollState,
     addGutter: Color,
     delGutter: Color,
+    onClick: (() -> Unit)? = null,
 ) {
     val rowBg: Color
     val gutterBg: Color
@@ -224,7 +259,7 @@ private fun DiffLineRow(
         PatchKind.HUNK -> { rowBg = code.hunkBg; gutterBg = code.gutter; sign = ""; signColor = code.hunkInk }
         else -> { rowBg = Color.Transparent; gutterBg = code.gutter; sign = " "; signColor = code.lineNumber }
     }
-    Row(Modifier.fillMaxWidth().background(rowBg)) {
+    Row(Modifier.fillMaxWidth().background(rowBg).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         // Pinned: the offset cancels out the horizontal scroll, so numbers and sign stay in view.
         Row(Modifier.offset { IntOffset(scroll.value, 0) }.zIndex(1f).background(gutterBg)) {
             if (line.kind == PatchKind.HUNK || line.kind == PatchKind.NOTE) {

@@ -117,6 +117,7 @@ private class ComparePage(val repo: HostRepo, from: String, to: String) : Page {
     var to by mutableStateOf(to)
 }
 private class DiffPage(val repo: HostRepo, val number: String) : Page
+private class ChecksPage(val repo: HostRepo, val number: String) : Page
 private class CommitPage(val repo: HostRepo, val commit: HostCommit) : Page
 private class SearchPage(val repo: HostRepo, val ref: String) : Page
 private class JobsPage(val repo: HostRepo, val pipeline: HostRun) : Page
@@ -271,6 +272,55 @@ private fun ThreadRow(t: HostThread, changes: Boolean, showRepo: Boolean, onClic
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
+    }
+}
+
+/** Pull and merge requests that can still be approved by a swipe. */
+private val SwipeStates = setOf("opened", "open", "active")
+
+/**
+ * A merge or pull request row. Swipe right to approve without opening it, left to open it in the browser. The row snaps back
+ * either way, so nothing is lost if the swipe was a slip.
+ */
+@Composable
+private fun PullRow(host: CodeHost, t: HostThread, repo: HostRepo, showRepo: Boolean, run: Run, onClick: () -> Unit) {
+    val review = host as? ReviewHost
+    if (review == null || t.state.lowercase() !in SwipeStates) {
+        ThreadRow(t, true, showRepo, onClick)
+        return
+    }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val scheme = MaterialTheme.colorScheme
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
+        when (value) {
+            SwipeToDismissBoxValue.StartToEnd -> run { review.approveQuick(repo, t.number); "Approved #${t.number}" }
+            SwipeToDismissBoxValue.EndToStart -> uri.openUri(review.pullLink(repo, t.number))
+            else -> Unit
+        }
+        false
+    })
+    val direction = state.dismissDirection
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            if (direction != SwipeToDismissBoxValue.Settled) {
+                val approving = direction == SwipeToDismissBoxValue.StartToEnd
+                Row(
+                    Modifier.fillMaxSize().background(if (approving) StatusColors.Open else scheme.primary).padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (approving) Arrangement.Start else Arrangement.End,
+                ) {
+                    Icon(painterResource(if (approving) Ic.CheckCircle else Ic.OpenNew), null, tint = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (approving) "Approve" else "Open in browser", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        },
+    ) {
+        // Solid only while it is being dragged, so the row looks the same as every other at rest.
+        Box(Modifier.then(if (direction != SwipeToDismissBoxValue.Settled) Modifier.background(scheme.surfaceContainerLowest) else Modifier)) {
+            ThreadRow(t, true, showRepo, onClick)
+        }
     }
 }
 
@@ -597,7 +647,7 @@ private fun RootScreen(
                             else -> "You have no open pull requests."
                         },
                     ) else LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = clear)) {
-                        items(list) { t -> ThreadRow(t, t.changes, true, { open(ThreadPage(t.repo!!, t.changes, t)) }) }
+                        items(list) { t -> if (t.changes) PullRow(host, t, t.repo!!, true, run) { open(ThreadPage(t.repo!!, true, t)) } else ThreadRow(t, false, true, { open(ThreadPage(t.repo!!, false, t)) }) }
                     }
                 }
             }
@@ -724,7 +774,12 @@ private fun PageScreen(host: CodeHost, page: Page, run: Run, back: () -> Unit, p
         }
         is DiffPage -> {
             BackTopBar("Changes in #${page.number}", back, subtitle = page.repo.path)
-            DiffLoader(page, { gl?.mergeChanges(page.repo, page.number) ?: bb?.diff(page.repo, page.number) ?: az!!.diff(page.repo, page.number) })
+            ReviewDiffScreen(host as ReviewHost, page.repo, page.number, { gl?.mergeChanges(page.repo, page.number) ?: bb?.diff(page.repo, page.number) ?: az!!.diff(page.repo, page.number) }, run)
+        }
+        is ChecksPage -> {
+            BackTopBar("Checks on #${page.number}", back, subtitle = page.repo.path)
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            ChecksList(host as ReviewHost, page.repo, page.number, { uri.openUri(it) }) { runStatus(it) }
         }
         is CommitPage -> {
             BackTopBar(page.commit.title, back, subtitle = "${page.commit.author} · ${page.commit.date}")
@@ -1113,7 +1168,7 @@ private fun RepoScreen(host: CodeHost, page: RepoPage, run: Run, open: (Page) ->
                     Load(page.tab, { host.threads(repo, changes) }) { list ->
                         if (list.isEmpty()) Empty(if (changes) Ic.Pull else Ic.Issue, "Nothing here yet", if (changes) "There are no ${host.changeName.lowercase()} yet." else "There are no issues yet.")
                         else LazyColumn(contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = 88.dp)) {
-                            items(list) { t -> ThreadRow(t, changes, false, { open(ThreadPage(repo, changes, t)) }) }
+                            items(list) { t -> if (changes) PullRow(host, t, repo, false, run) { open(ThreadPage(repo, true, t)) } else ThreadRow(t, false, false, { open(ThreadPage(repo, false, t)) }) }
                         }
                     }
                     // New issue / new pull request: the same floating button GitHub uses for "New repository".
@@ -1254,6 +1309,10 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
     var editingTags by remember { mutableStateOf(false) }
     if (meta != null) LaunchedEffect(t.number, tagsVersion) { tags = runCatching { meta.meta(page.repo, page.changes, t.number) }.getOrNull() }
     val shownTags = tags
+    var openThreads by remember(t.number) { mutableIntStateOf(0) }
+    if (host is ReviewHost && page.changes) LaunchedEffect(t.number, version) {
+        openThreads = runCatching { host.reviews(page.repo, t.number) }.getOrNull()?.count { it.resolvable && !it.resolved } ?: 0
+    }
     val status = threadStatus(state, page.changes)
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.weight(1f)) {
@@ -1293,7 +1352,7 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
         if (az != null && page.changes) LaunchedEffect(t.number, vote) { approval = runCatching { HostApproval(az.approvedCount(page.repo, t.number), vote >= 10, true) }.getOrNull() }
         val canAct = gl != null || bb != null || az != null
         if (canAct) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (bb != null || (az != null && page.changes)) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text("View changes") }
+            if (bb != null || (az != null && page.changes)) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text(if (openThreads > 0) "View changes · $openThreads open" else "View changes") }
             if (meta != null && (meta.labelsName(page.changes) != null || meta.peopleName(page.changes) != null)) {
                 OutlinedButton(enabled = tags != null, onClick = { editingTags = true }) {
                     Text(listOfNotNull(meta.labelsName(page.changes), meta.peopleName(page.changes)).joinToString(" & "))
@@ -1323,7 +1382,8 @@ private fun ThreadView(host: CodeHost, page: ThreadPage, run: Run, open: (Page) 
                 FilledTonalButton(onClick = { run { bb.review(page.repo, t.number, "approve", !approved); review = if (approved) "" else "approved"; if (approved) "Approval removed" else "Approved" } }) { Text(if (approved) "Unapprove" else "Approve") }
                 OutlinedButton(onClick = { run { bb.review(page.repo, t.number, "request-changes", !requested); review = if (requested) "" else "changes_requested"; if (requested) "Request withdrawn" else "Changes requested" } }) { Text(if (requested) "Withdraw request" else "Request changes") }
             }
-            if (gl != null && page.changes) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text("View changes") }
+            if (gl != null && page.changes) FilledTonalButton(onClick = { open(DiffPage(page.repo, t.number)) }) { Text(if (openThreads > 0) "View changes · $openThreads open" else "View changes") }
+            if (page.changes && host is ReviewHost) OutlinedButton(onClick = { open(ChecksPage(page.repo, t.number)) }) { Text("Checks") }
             if (gl != null && page.changes && state == "opened") {
                 val a = approval
                 if (a != null && (a.canApprove || a.mine)) FilledTonalButton(onClick = { run { gl.approve(page.repo, t.number, !a.mine); approval = gl.approvals(page.repo, t.number); if (a.mine) "Approval removed" else "Approved" } }) {

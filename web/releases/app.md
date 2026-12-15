@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.20 — 2026-12-15
+- Inline comments: tap any line in a merge or pull request’s changes on GitLab, Bitbucket or Azure DevOps to comment on exactly that line, added or removed, and see each thread right under the line it belongs to
+- Threads: reply to a review thread, resolve it and reopen it; resolved threads fold down to one line, and the changes button shows how many are still open
+- Checks: a new Checks button on every merge and pull request shows its pipeline jobs on GitLab, statuses on Bitbucket, and build policies and statuses on Azure DevOps, with the overall result first
+- Swipe a request: in your lists of merge and pull requests, swipe right to approve without opening it, or left to open it in the browser
+- Azure DevOps changes: each file now has its own header, so files and comments line up the same way as on the other platforms
+
 ## v3.0.0-alpha.19 — 2026-12-15
 - Releases and tags: a new tab on every GitLab, Bitbucket and Azure DevOps repository; GitLab shows releases in the same card as GitHub, with a Tags switch, and Bitbucket and Azure DevOps list their tags
 - New and delete tag: tap + to tag the latest commit of the branch in the pill, with an optional message that makes it an annotated tag, and delete a tag from its menu after a confirmation

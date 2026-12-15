@@ -52,6 +52,24 @@ data class HostRelease(val tag: String, val title: String, val body: String, val
 /** What [to] has that [from] does not: its commits, and all of the file changes as one unified diff. */
 data class HostCompare(val commits: List<HostCommit>, val diff: String)
 
+/**
+ * Where a review comment sits: a file, a line and which side of the diff. [line] counts on the new side unless [old] is true.
+ * [pair] is the other side's line number for an unchanged line (GitLab wants both). [oldPath] differs from [path] on a renamed file.
+ */
+data class HostAnchor(val path: String, val line: Int, val old: Boolean = false, val oldPath: String = "", val pair: Int = 0)
+
+/** One message in a review thread. */
+data class HostReply(val id: String, val author: String, val body: String, val date: String)
+
+/**
+ * A review thread: a conversation on a diff line ([anchor] set) or on the whole request (null). [resolvable] is false for
+ * plain comments the platform cannot resolve.
+ */
+data class HostReview(val id: String, val anchor: HostAnchor?, val resolvable: Boolean, val resolved: Boolean, val comments: List<HostReply>)
+
+/** One check on a merge or pull request: a pipeline job, a build policy or a status. [status] uses the words of [HostRun]. */
+data class HostCheck(val name: String, val status: String, val detail: String = "", val url: String = "")
+
 /** A label (GitLab, Azure pull requests) or tag (Azure work items). [color] is a hex string like "428BCA", or empty when the platform has none. */
 data class HostLabel(val name: String, val color: String = "")
 
@@ -122,6 +140,21 @@ interface WriteHost : CodeHost {
     suspend fun searchThreads(repo: HostRepo, changes: Boolean, query: String): List<HostThread>
 }
 
+/** Code review: comments on diff lines, resolving threads, checks, and a quick approve. The same on every platform. */
+interface ReviewHost : WriteHost {
+    /** Every review thread on a merge or pull request, with the diff line it is attached to where there is one. */
+    suspend fun reviews(repo: HostRepo, number: String): List<HostReview>
+    suspend fun commentOnLine(repo: HostRepo, number: String, anchor: HostAnchor, text: String)
+    suspend fun reply(repo: HostRepo, number: String, thread: String, text: String)
+    suspend fun setResolved(repo: HostRepo, number: String, thread: String, resolved: Boolean)
+    /** Pipeline jobs, build policies and statuses of a merge or pull request. */
+    suspend fun checks(repo: HostRepo, number: String): List<HostCheck>
+    /** Approves without opening the request. Throws where the platform refuses. */
+    suspend fun approveQuick(repo: HostRepo, number: String)
+    /** The request's address on the web. */
+    fun pullLink(repo: HostRepo, number: String): String
+}
+
 /** A CI log made readable: terminal colour codes and progress overwrites removed, and only the last 100,000 characters kept. */
 private fun cleanLog(raw: String) = raw.replace(Regex("\u001B\\[[0-9;?]*[A-Za-z]"), "").replace("\r\n", "\n")
     .replace(Regex("[^\n]*\\r(?!\n)"), "").takeLast(100_000)
@@ -160,7 +193,7 @@ private fun Response.whole(max: Long): String {
 }
 
 /** GitLab. [base] is `https://gitlab.com` or the address of a self-hosted server. */
-class GitLabHost(private val auth: suspend () -> String, private val http: OkHttpClient, val base: String = GITLAB_COM) : WriteHost, MetaHost {
+class GitLabHost(private val auth: suspend () -> String, private val http: OkHttpClient, val base: String = GITLAB_COM) : ReviewHost, MetaHost {
     override val changeName = "Merge requests"
     override val issuesName = "Issues"
 
@@ -315,6 +348,67 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
     suspend fun deleteBranch(repo: HostRepo, name: String) { call(url("projects", repo.id, "repository", "branches", name), "DELETE") }
 
     /** Searches the code of one project on one branch. */
+    // ---------- Code review ----------
+
+    override suspend fun reviews(repo: HostRepo, number: String): List<HostReview> =
+        list(url("projects", repo.id, "merge_requests", number, "discussions", query = mapOf("per_page" to "100"))) { d ->
+            val all = d.optJSONArray("notes") ?: JSONArray()
+            val notes = (0 until all.length()).map { all.getJSONObject(it) }.filter { !it.optBoolean("system") }
+            if (notes.isEmpty()) return@list null
+            val pos = notes.firstNotNullOfOrNull { it.optJSONObject("position") }
+            val anchor = pos?.let {
+                val file = it.text("new_path").ifBlank { it.text("old_path") }
+                when {
+                    file.isBlank() -> null
+                    !it.isNull("new_line") -> HostAnchor(file, it.optInt("new_line"), false, it.text("old_path"), if (it.isNull("old_line")) 0 else it.optInt("old_line"))
+                    !it.isNull("old_line") -> HostAnchor(it.text("old_path").ifBlank { file }, it.optInt("old_line"), true, it.text("old_path"))
+                    else -> null
+                }
+            }
+            val steps = notes.filter { it.optBoolean("resolvable") }
+            HostReview(
+                d.text("id"), anchor, steps.isNotEmpty(), steps.isNotEmpty() && steps.all { it.optBoolean("resolved") },
+                notes.map { HostReply(it.text("id"), it.author(), it.text("body"), it.text("created_at").take(10)) },
+            )
+        }.filterNotNull()
+
+    override suspend fun commentOnLine(repo: HostRepo, number: String, anchor: HostAnchor, text: String) {
+        val refs = JSONObject(call(url("projects", repo.id, "merge_requests", number))).optJSONObject("diff_refs")
+        require(refs != null) { "GitLab has no diff to attach this comment to yet. Try again in a moment." }
+        val fields = mutableListOf(
+            "body" to text, "position[position_type]" to "text",
+            "position[base_sha]" to refs.text("base_sha"), "position[start_sha]" to refs.text("start_sha"), "position[head_sha]" to refs.text("head_sha"),
+            "position[new_path]" to anchor.path, "position[old_path]" to anchor.oldPath.ifBlank { anchor.path },
+        )
+        if (anchor.old) fields += "position[old_line]" to anchor.line.toString()
+        else {
+            fields += "position[new_line]" to anchor.line.toString()
+            if (anchor.pair > 0) fields += "position[old_line]" to anchor.pair.toString()
+        }
+        call(url("projects", repo.id, "merge_requests", number, "discussions"), "POST", form(*fields.toTypedArray()))
+    }
+
+    override suspend fun reply(repo: HostRepo, number: String, thread: String, text: String) {
+        call(url("projects", repo.id, "merge_requests", number, "discussions", thread, "notes"), "POST", form("body" to text))
+    }
+
+    override suspend fun setResolved(repo: HostRepo, number: String, thread: String, resolved: Boolean) {
+        call(url("projects", repo.id, "merge_requests", number, "discussions", thread), "PUT", form("resolved" to resolved.toString()))
+    }
+
+    /** The jobs of the merge request's latest pipeline, one check each. */
+    override suspend fun checks(repo: HostRepo, number: String): List<HostCheck> {
+        val pipeline = JSONObject(call(url("projects", repo.id, "merge_requests", number))).optJSONObject("head_pipeline") ?: return emptyList()
+        return list(url("projects", repo.id, "pipelines", pipeline.text("id"), "jobs", query = mapOf("per_page" to "100"))) {
+            val failedButAllowed = it.optBoolean("allow_failure") && it.text("status") == "failed"
+            HostCheck(it.text("name"), if (failedButAllowed) "skipped" else it.text("status").replace('_', ' '), it.text("stage"), it.text("web_url"))
+        }
+    }
+
+    override suspend fun approveQuick(repo: HostRepo, number: String) { approve(repo, number, true) }
+
+    override fun pullLink(repo: HostRepo, number: String) = "$base/${repo.path}/-/merge_requests/$number"
+
     override suspend fun searchCode(repo: HostRepo, query: String, ref: String) = list(
         url("projects", repo.id, "search", query = mapOf("scope" to "blobs", "search" to query, "ref" to ref, "per_page" to "30"))
     ) { HostHit(it.text("path").ifBlank { it.text("filename") }, it.optInt("startline"), it.text("data").trim().lines().take(3).joinToString("\n") { l -> l.trim() }) }
@@ -437,7 +531,7 @@ class GitLabHost(private val auth: suspend () -> String, private val http: OkHtt
 }
 
 /** Bitbucket Cloud. Repositories are listed one workspace at a time, and there is no issue tracker. */
-class BitbucketHost(private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost, MetaHost {
+class BitbucketHost(private val auth: suspend () -> String, private val http: OkHttpClient) : ReviewHost, MetaHost {
     override val changeName = "Pull requests"
     override val issuesName: String? = null
 
@@ -618,6 +712,59 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
         call(repoUrl(repo, "pullrequests", number, action), method = if (on) "POST" else "DELETE")
     }
 
+    // ---------- Code review ----------
+
+    override suspend fun reviews(repo: HostRepo, number: String): List<HostReview> {
+        val all = values(repoUrl(repo, "pullrequests", number, "comments", query = listOf("pagelen" to "100"))).filter { !it.optBoolean("deleted") }
+        fun entry(it: JSONObject) = HostReply(it.text("id"), it.child("user").text("display_name"), it.child("content").text("raw"), it.text("created_on").take(10))
+        val byParent = all.filter { it.has("parent") && !it.isNull("parent") }.groupBy { it.child("parent").text("id") }
+        return all.filter { !it.has("parent") || it.isNull("parent") }.map { root ->
+            val inline = root.optJSONObject("inline")
+            val anchor = inline?.let {
+                val path = it.text("path")
+                when {
+                    path.isBlank() -> null
+                    !it.isNull("to") -> HostAnchor(path, it.optInt("to"))
+                    !it.isNull("from") -> HostAnchor(path, it.optInt("from"), true)
+                    else -> null // a comment on the whole file
+                }
+            }
+            val id = root.text("id")
+            HostReview(id, anchor, true, root.has("resolution") && !root.isNull("resolution"), listOf(entry(root)) + (byParent[id] ?: emptyList()).map(::entry))
+        }
+    }
+
+    override suspend fun commentOnLine(repo: HostRepo, number: String, anchor: HostAnchor, text: String) {
+        val inline = JSONObject().put("path", anchor.path).put(if (anchor.old) "from" else "to", anchor.line)
+        val body = JSONObject().put("content", JSONObject().put("raw", text)).put("inline", inline)
+        call(repoUrl(repo, "pullrequests", number, "comments"), json(body))
+    }
+
+    override suspend fun reply(repo: HostRepo, number: String, thread: String, text: String) {
+        val body = JSONObject().put("content", JSONObject().put("raw", text)).put("parent", JSONObject().put("id", thread.toLong()))
+        call(repoUrl(repo, "pullrequests", number, "comments"), json(body))
+    }
+
+    override suspend fun setResolved(repo: HostRepo, number: String, thread: String, resolved: Boolean) {
+        call(repoUrl(repo, "pullrequests", number, "comments", thread, "resolve"), method = if (resolved) "POST" else "DELETE")
+    }
+
+    override suspend fun checks(repo: HostRepo, number: String): List<HostCheck> =
+        values(repoUrl(repo, "pullrequests", number, "statuses", query = listOf("pagelen" to "50"))).map {
+            val status = when (it.text("state")) {
+                "SUCCESSFUL" -> "success"
+                "FAILED" -> "failed"
+                "INPROGRESS" -> "running"
+                "STOPPED" -> "cancelled"
+                else -> it.text("state").lowercase()
+            }
+            HostCheck(it.text("name").ifBlank { it.text("key") }, status, it.text("description"), it.text("url"))
+        }
+
+    override suspend fun approveQuick(repo: HostRepo, number: String) { review(repo, number, "approve", true) }
+
+    override fun pullLink(repo: HostRepo, number: String) = "https://bitbucket.org/${repo.path}/pull-requests/$number"
+
     // ---------- Tags, compare and search ----------
 
     override suspend fun tags(repo: HostRepo) = values(repoUrl(repo, "refs", "tags", query = listOf("sort" to "-target.date", "pagelen" to "50"))).map {
@@ -743,7 +890,7 @@ class BitbucketHost(private val auth: suspend () -> String, private val http: Ok
 
 
 /** Azure DevOps, one organization per token. A repository id is "project/repositoryId". */
-class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : WriteHost, MetaHost {
+class AzureHost(private val org: String, private val auth: suspend () -> String, private val http: OkHttpClient) : ReviewHost, MetaHost {
     override val changeName = "Pull requests"
     override val issuesName = "Work items"
 
@@ -1021,8 +1168,9 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
                     val path = c.getJSONObject("item").text("path")
                     val old = if ("add" in type) "" else blob(repo, base, c.text("originalPath").ifBlank { path })
                     val new = if ("delete" in type) "" else blob(repo, tip, path)
-                    if (old == null || new == null) "@@ -0,0 +0,0 @@ ${path.removePrefix("/")} (binary or too large to show)"
-                    else patch(path.removePrefix("/"), old, new)
+                    val shownPath = path.removePrefix("/")
+                    val body = if (old == null || new == null) "@@ -0,0 +0,0 @@ $shownPath (binary or too large to show)" else patch(shownPath, old, new)
+                    "diff --git a/$shownPath b/$shownPath\n$body"
                 }
             }.awaitAll()
         }
@@ -1052,6 +1200,89 @@ class AzureHost(private val org: String, private val auth: suspend () -> String,
         flush()
         return out.toString().trimEnd('\n')
     }
+
+    // ----- Code review -----
+
+    override suspend fun reviews(repo: HostRepo, number: String): List<HostReview> =
+        call(git(repo, "pullRequests", number, "threads")).items().mapNotNull { t ->
+            if (t.optBoolean("isDeleted")) return@mapNotNull null
+            val comments = t.items("comments").filter { it.text("commentType") != "system" && !it.optBoolean("isDeleted") }
+            if (comments.isEmpty()) return@mapNotNull null
+            val context = t.optJSONObject("threadContext")
+            val anchor = context?.let {
+                val path = it.text("filePath").removePrefix("/")
+                val right = it.optJSONObject("rightFileStart")?.optInt("line", 0) ?: 0
+                val left = it.optJSONObject("leftFileStart")?.optInt("line", 0) ?: 0
+                when {
+                    path.isBlank() -> null
+                    right > 0 -> HostAnchor(path, right)
+                    left > 0 -> HostAnchor(path, left, true)
+                    else -> null
+                }
+            }
+            val status = t.text("status")
+            HostReview(
+                t.get("id").toString(), anchor, status.isNotBlank() && status != "unknown", status in setOf("fixed", "closed", "wontFix", "byDesign"),
+                comments.map { HostReply(it.get("id").toString(), it.person("author"), it.text("content"), it.text("publishedDate").take(10)) },
+            )
+        }
+
+    override suspend fun commentOnLine(repo: HostRepo, number: String, anchor: HostAnchor, text: String) {
+        fun spot() = JSONObject().put("line", anchor.line).put("offset", 1)
+        val side = if (anchor.old) "left" else "right"
+        val context = JSONObject().put("filePath", "/" + anchor.path).put("${side}FileStart", spot()).put("${side}FileEnd", spot())
+        val first = JSONObject().put("parentCommentId", 0).put("content", text).put("commentType", 1)
+        call(git(repo, "pullRequests", number, "threads"), JSONObject().put("comments", JSONArray().put(first)).put("status", 1).put("threadContext", context))
+    }
+
+    override suspend fun reply(repo: HostRepo, number: String, thread: String, text: String) {
+        call(git(repo, "pullRequests", number, "threads", thread, "comments"), JSONObject().put("content", text).put("parentCommentId", 1).put("commentType", 1))
+    }
+
+    override suspend fun setResolved(repo: HostRepo, number: String, thread: String, resolved: Boolean) {
+        call(git(repo, "pullRequests", number, "threads", thread), JSONObject().put("status", if (resolved) "fixed" else "active"), "PATCH")
+    }
+
+    /** Branch policies (build validation, reviewers, comments) and statuses posted by other tools. */
+    override suspend fun checks(repo: HostRepo, number: String): List<HostCheck> = coroutineScope {
+        val pr = call(pullUrl(repo, number))
+        val projectId = pr.optJSONObject("repository")?.optJSONObject("project")?.text("id").orEmpty()
+        val policies = async {
+            if (projectId.isBlank()) emptyList<HostCheck>() else runCatching {
+                call(url(project(repo), "_apis", "policy", "evaluations", query = listOf("artifactId" to "vstfs:///CodeReview/CodeReviewId/$projectId/$number"), version = "7.1-preview.1")).items().mapNotNull {
+                    val type = it.optJSONObject("configuration")?.optJSONObject("type")?.text("displayName").orEmpty()
+                    val settings = it.optJSONObject("configuration")?.optJSONObject("settings")
+                    val status = when (it.text("status")) {
+                        "approved" -> "success"
+                        "rejected", "broken" -> "failed"
+                        "queued", "running" -> "running"
+                        "notApplicable" -> null
+                        else -> "pending"
+                    }
+                    status?.let { s -> HostCheck(settings?.text("displayName").orEmpty().ifBlank { type }, s, type) }
+                }
+            }.getOrDefault(emptyList())
+        }
+        val statuses = async {
+            runCatching {
+                call(git(repo, "pullRequests", number, "statuses")).items().map {
+                    val ctx = it.optJSONObject("context")
+                    val status = when (it.text("state")) {
+                        "succeeded" -> "success"
+                        "failed", "error" -> "failed"
+                        "pending" -> "running"
+                        else -> "skipped"
+                    }
+                    HostCheck(ctx?.text("name").orEmpty(), status, it.text("description"), it.optJSONObject("_links")?.optJSONObject("target")?.text("href").orEmpty())
+                }
+            }.getOrDefault(emptyList())
+        }
+        policies.await() + statuses.await()
+    }
+
+    override suspend fun approveQuick(repo: HostRepo, number: String) { vote(repo, number, 10) }
+
+    override fun pullLink(repo: HostRepo, number: String) = "${webUrl(repo)}/pullrequest/$number"
 
     // ----- Pipelines (builds) -----
 
