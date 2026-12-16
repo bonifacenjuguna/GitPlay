@@ -5,6 +5,20 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.24 — 2026-12-16
+- Re-run: run a pinned pipeline again from the Re-run button on a failed pipeline notification or from Re-run latest in its ⋯ menu; GitLab retries the same pipeline, Azure DevOps queues the same build again, and Bitbucket starts a new pipeline on the branch
+
+## v3.0.0-alpha.23 — 2026-12-16
+- Review request alerts: a notification when someone newly asks you to review a pull or merge request on GitLab, Bitbucket or Azure DevOps; the first check only learns what is already waiting, and the Review alerts chip on All accounts switches them off
+- Widget rows open the thing itself: a row in Failing pipelines opens that run's page
+- Pipeline watch options: notify only on failures, mute a pin for an hour or a day, or watch a different branch than the default, from the ⋯ menu of each pinned repository
+- All accounts: filter by GH, GL, BB or AZ, and the menu item shows how many review requests are waiting
+
+## v3.0.0-alpha.22 — 2026-12-16
+- All accounts: one screen, in the Home menu and in the menu of GitLab, Bitbucket and Azure DevOps, that combines what needs your review and what is assigned to you from GitHub and every connected account
+- Provider mark: every row carries a small GH, GL, BB or AZ mark in its platform's color, so you can tell where it came from
+- Unreachable accounts: if one platform can't be reached, its name is shown above the list instead of its items quietly disappearing; pull down to try again
+
 ## v3.0.0-alpha.21 — 2026-12-16
 - Pipeline watch: a Pipelines pill in the Work tab and menu lists the repositories you pinned, each with its newest result in green or red; pin one with Watch pipelines in its menu, up to 12 across your GitLab, Bitbucket and Azure DevOps accounts
 - Pipeline notifications: you are told when a pinned pipeline passes or fails, and the Notifications settings (what to notify about, quiet hours) apply; checks run about every minute while a run is going and every 15 minutes otherwise

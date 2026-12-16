@@ -31,3 +31,8 @@ or fails. Up to 12 pins across all connected accounts.
 - `widget/PipelineWidgets.kt`  Failing pipelines and Pending reviews widgets, one shared list layout (`widget_list.xml`). They draw from the
   saved results and work offline.
 - `ui/auth/HostBrowser.kt`  the Pipelines pill (`Section.Watch`) and the Watch pipelines menu item.
+
+### Review request alerts and pin options
+- `reviews_requested` channel. `PipelinePoller.refreshReviews` compares the fresh list with `PipelineStore.seenReviews()` (last 300 keys) and notifies about new GitLab, Bitbucket and Azure requests; GitHub keeps its inbox alerts. It runs at most every 25 minutes unless a widget refresh button forces it. The first ever check, and any list shown on All accounts, only marks requests as seen.
+- A pin can be `failuresOnly` and/or muted (`mutedUntil`); muting only silences the alert, results still update and are not replayed on unmute (`pipelineAlert`).
+- Re-run: `rerunPipeline` (data/PipelineWatch.kt) maps to `GitLabHost.pipelineAction(retry)`, `AzureHost.rerunBuild` and `BitbucketHost.runPipeline`. Failed pipeline notifications carry a Re-run button handled by `NotificationActionReceiver` (`goAsync`, result shown as a toast).

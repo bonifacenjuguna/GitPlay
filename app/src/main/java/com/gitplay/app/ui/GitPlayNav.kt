@@ -91,6 +91,7 @@ private const val THREAD = "thread/{owner}/{name}/{number}"
 private const val COMMIT = "commit/{owner}/{name}/{sha}"
 private const val RUN = "run/{owner}/{name}/{runId}"
 private const val INBOX = "inbox"
+private const val ALL_ACCOUNTS = "all-accounts"
 private const val NOTIFICATIONS = "settings/notifications"
 private const val FIND = "find/{owner}/{name}?ref={ref}"
 private const val NEW_REPO = "new-repo"
@@ -142,6 +143,8 @@ class Actions(
     val run: (owner: String, name: String, runId: Long) -> Unit,
     val notifications: () -> Unit,
     val inbox: () -> Unit,
+    /** One Home for every connected account. */
+    val allAccounts: () -> Unit,
     // ----- writing -----
     val newRepo: () -> Unit,
     val repoSettings: (owner: String, name: String) -> Unit,
@@ -223,6 +226,7 @@ private fun actionsFor(nav: NavHostController, spaces: com.gitplay.app.data.Spac
     run = { o, n, id -> go("run/${e(o)}/${e(n)}/$id") },
     notifications = { go(NOTIFICATIONS) },
     inbox = { go(INBOX) },
+    allAccounts = { go(ALL_ACCOUNTS) },
     newRepo = { go(NEW_REPO) },
     repoSettings = { o, n -> go("repo-settings/${e(o)}/${e(n)}") },
     editor = { o, n, path, ref, dir ->
@@ -501,6 +505,10 @@ fun GitPlayRoot(container: AppContainer) {
         page(STATS) {
             val vm: StatsViewModel = viewModel(factory = viewModelFactory { initializer { StatsViewModel(container) } })
             StatisticsScreen(vm = vm, actions = actions, main = mainVm)
+        }
+
+        page(ALL_ACCOUNTS) {
+            com.gitplay.app.ui.auth.AllAccountsScreen(onBack = actions.back)
         }
 
         page(INBOX) {

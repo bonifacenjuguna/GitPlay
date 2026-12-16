@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.gitplay.app.GitPlayApp
+import kotlinx.coroutines.launch
 
 /** Handles the buttons on GitPlay's notifications ("Mute repo", "Stop watching") without opening the app. */
 class NotificationActionReceiver : BroadcastReceiver() {
@@ -24,6 +25,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 prefs.clearWatched()
                 RunWatcher.sync(context.applicationContext)
             }
+            ACTION_RERUN_PIPELINE -> rerunPipeline(context, app, intent)
             ACTION_LIVE_DISMISSED -> prefs.liveDismissed = true
             ACTION_CANCEL_DOWNLOAD -> com.gitplay.app.ui.downloads.Downloads.cancel(intent.getIntExtra(EXTRA_DOWNLOAD_ID, 0))
             ACTION_RETRY_DOWNLOAD -> com.gitplay.app.ui.downloads.Downloads.retry(context, intent.getIntExtra(EXTRA_DOWNLOAD_ID, 0))
@@ -32,7 +34,39 @@ class NotificationActionReceiver : BroadcastReceiver() {
         }
     }
 
+    /** "Re-run" on a failed pipeline notification: starts it again without opening the app. */
+    private fun rerunPipeline(context: Context, app: GitPlayApp, intent: Intent) {
+        val key = intent.getStringExtra(EXTRA_PIN) ?: return
+        val runId = intent.getStringExtra(EXTRA_RUN) ?: return
+        val nid = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
+        val pin = app.container.pipelines.pins.value.firstOrNull { it.key == key } ?: return
+        val account = app.container.providers.accounts.value.firstOrNull { it.id == pin.accountId } ?: return
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            val message = try {
+                val host = app.container.providers.host(account) ?: throw IllegalStateException("Not signed in")
+                com.gitplay.app.data.rerunPipeline(host, pin.repo(), runId, pin.branch)
+                RunNotifier.cancel(appContext, nid)
+                PipelineWatcher.refreshNow(appContext, force = true)
+                "Running ${pin.name} again"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't re-run: ${e.message ?: "unknown error"}"
+            } finally {
+                pending.finish()
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     companion object {
+        private const val ACTION_RERUN_PIPELINE = "com.gitplay.app.RERUN_PIPELINE"
+        private const val EXTRA_PIN = "pin"
+        private const val EXTRA_RUN = "run"
         private const val ACTION_MUTE_REPO = "com.gitplay.app.MUTE_REPO"
         private const val ACTION_STOP_ALL = "com.gitplay.app.STOP_WATCHING"
         private const val ACTION_LIVE_DISMISSED = "com.gitplay.app.LIVE_DISMISSED"
@@ -96,6 +130,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     .setAction(ACTION_RETRY_UPLOAD)
                     .setData(Uri.parse("gitplay://upload-retry/$uploadId"))
                     .putExtra(EXTRA_UPLOAD_ID, uploadId),
+            )
+
+        /** The "Re-run" button on a failed pipeline notification. */
+        fun rerunPipeline(context: Context, pinKey: String, runId: String, notificationId: Int): PendingIntent =
+            broadcast(
+                context,
+                Intent(context, NotificationActionReceiver::class.java)
+                    .setAction(ACTION_RERUN_PIPELINE)
+                    .setData(Uri.parse("gitplay://rerun/${Uri.encode(pinKey)}/${Uri.encode(runId)}")) // one PendingIntent per run
+                    .putExtra(EXTRA_PIN, pinKey)
+                    .putExtra(EXTRA_RUN, runId)
+                    .putExtra(EXTRA_NOTIFICATION_ID, notificationId),
             )
 
         fun stopAll(context: Context): PendingIntent =

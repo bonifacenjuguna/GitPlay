@@ -47,4 +47,28 @@ class PipelineWatchTest {
         val b = a.copy(accountId = "GitLab:2")
         assertEquals(false, a.key == b.key)
     }
+
+    private val pin = PinnedPipeline("a", "1", "g/p", "p", "main")
+
+    @Test
+    fun mutedPinsStaySilentUntilTheTimeIsUp() {
+        val muted = pin.copy(mutedUntil = 1_000L)
+        assertEquals(false, pipelineAlert(muted, PipelineHealth.FAILED, 999L))
+        assertEquals(true, pipelineAlert(muted, PipelineHealth.FAILED, 1_000L))
+    }
+
+    @Test
+    fun failuresOnlyHidesGreen() {
+        val only = pin.copy(failuresOnly = true)
+        assertEquals(false, pipelineAlert(only, PipelineHealth.PASSED, 0L))
+        assertEquals(true, pipelineAlert(only, PipelineHealth.FAILED, 0L))
+        assertEquals(true, pipelineAlert(pin, PipelineHealth.PASSED, 0L))
+    }
+
+    @Test
+    fun onlyUnseenReviewsAreNew() {
+        val a = PendingReview("GL", "g/p", "1", "one", "")
+        val b = PendingReview("GL", "g/p", "2", "two", "")
+        assertEquals(listOf(b), newReviews(setOf(reviewKey(a)), listOf(a, b)))
+    }
 }

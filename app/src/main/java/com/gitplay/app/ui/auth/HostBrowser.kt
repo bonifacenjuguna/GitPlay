@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
@@ -470,6 +471,8 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
     val az = host as? AzureHost
     val tools = host as? WriteHost
     val stack = remember { mutableStateListOf<Page>() }
+    var everything by remember { mutableStateOf(false) }
+    val waiting by (LocalContext.current.applicationContext as GitPlayApp).container.pipelines.reviews.collectAsState()
     var section by remember { mutableStateOf(Section.Repos) }
     var search by remember { mutableStateOf("") }
     val snack = remember { SnackbarHostState() }
@@ -521,6 +524,11 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
     val openWeb = androidx.compose.ui.platform.LocalUriHandler.current
     val webHome = account.webBase
 
+    if (everything) {
+        BackHandler { everything = false }
+        AllAccountsScreen { everything = false }
+        return
+    }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && page != null) { back() }
     BackHandler(enabled = !drawer.isOpen && page == null && section != Section.Repos) { section = Section.Repos }
@@ -545,6 +553,7 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
                     if (tools != null) DrawerItem(Section.Groups.title(gl != null), painterResource(Ic.Org)) { go(Section.Groups) }
                     if (workSections.isNotEmpty()) {
                         DrawerLabel("Activity")
+                        DrawerItem("All accounts", painterResource(Ic.Org), badge = waiting.size.takeIf { it > 0 }?.toString()) { scope.launch { drawer.close() }; everything = true }
                         if (gl != null) DrawerItem(Section.Todo.title(true), painterResource(Ic.CheckCircle)) { go(Section.Todo) }
                         if (gl != null || az != null) DrawerItem(if (az != null) "My work items" else Section.Issues.title(true), painterResource(R.drawable.ic_menu_assigned)) { go(Section.Issues) }
                         DrawerItem(Section.Merges.title(gl != null), painterResource(Ic.Pull)) { go(Section.Merges) }
@@ -678,6 +687,35 @@ private fun PipelineWatchList(bottom: androidx.compose.ui.unit.Dp, run: Run, ope
     val shots by container.pipelines.snapshots.collectAsState()
     val accounts by container.providers.accounts.collectAsState()
     LaunchedEffect(pins.size) { if (pins.isNotEmpty()) PipelineWatcher.refreshNow(context) }
+    var branchFor by remember { mutableStateOf<PinnedPipeline?>(null) }
+    branchFor?.let { pin ->
+        val branches by produceState<List<String>?>(null, pin.key) {
+            val account = accounts.firstOrNull { it.id == pin.accountId }
+            value = runCatching { account?.let { container.providers.host(it)?.branches(pin.repo()) } }.getOrNull().orEmpty()
+        }
+        AlertDialog(
+            onDismissRequest = { branchFor = null },
+            title = { Text("Watch which branch?") },
+            text = {
+                val list = branches
+                when {
+                    list == null -> Text("Loading branches…")
+                    list.isEmpty() -> Text("Couldn't load the branches. Switch to that account and try again.")
+                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                        list.take(40).forEach { b ->
+                            TextButton(onClick = {
+                                container.pipelines.moveBranch(pin.key, b)
+                                PipelineWatcher.refreshNow(context)
+                                branchFor = null
+                            }, enabled = b != pin.branch) { Text(if (b == pin.branch) "$b (current)" else b) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { branchFor = null }) { Text("Cancel") } },
+        )
+    }
     if (pins.isEmpty()) {
         Empty(Ic.Play, "Nothing pinned", "Open a repository, tap the menu and choose Watch pipelines. Its latest result shows here, and you get a notification when a run finishes.")
         return
@@ -707,13 +745,56 @@ private fun PipelineWatchList(bottom: androidx.compose.ui.unit.Dp, run: Run, ope
                         else listOf(look.label, "#${shot!!.label}", pin.branch, shot.date).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium, color = look?.color ?: scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Mono(pin.path)
+                    val now = System.currentTimeMillis()
+                    val notes = listOfNotNull(
+                        if (pin.mutedUntil > now) "Muted" else null,
+                        if (pin.failuresOnly) "Failures only" else null,
+                    )
+                    Mono(if (notes.isEmpty()) pin.path else pin.path + " · " + notes.joinToString(", "))
                 }
-                IconButton(onClick = {
-                    container.pipelines.unpin(pin.key)
-                    PipelineWatcher.sync(context)
-                    run { "Stopped watching ${pin.name}" }
-                }) { Icon(painterResource(R.drawable.ic_eye_off), "Stop watching") }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Options for ${pin.name}") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem({ Text(if (pin.failuresOnly) "Notify for every result" else "Notify only on failures") }, {
+                            menu = false
+                            container.pipelines.update(pin.key) { it.copy(failuresOnly = !it.failuresOnly) }
+                        })
+                        if (pin.mutedUntil > System.currentTimeMillis()) {
+                            DropdownMenuItem({ Text("Unmute") }, {
+                                menu = false
+                                container.pipelines.update(pin.key) { it.copy(mutedUntil = 0L) }
+                            })
+                        } else {
+                            DropdownMenuItem({ Text("Mute for 1 hour") }, {
+                                menu = false
+                                container.pipelines.update(pin.key) { it.copy(mutedUntil = System.currentTimeMillis() + 3_600_000L) }
+                            })
+                            DropdownMenuItem({ Text("Mute for 1 day") }, {
+                                menu = false
+                                container.pipelines.update(pin.key) { it.copy(mutedUntil = System.currentTimeMillis() + 86_400_000L) }
+                            })
+                        }
+                        if (shot != null && shot.runId.isNotBlank() && look != null && shot.health != PipelineHealth.RUNNING) {
+                            DropdownMenuItem({ Text("Re-run latest") }, {
+                                menu = false
+                                run {
+                                    val host = account?.let { container.providers.host(it) } ?: throw IllegalStateException("Sign in to that account first")
+                                    rerunPipeline(host, pin.repo(), shot.runId, pin.branch)
+                                    PipelineWatcher.refreshNow(context, force = true)
+                                    "Running ${pin.name} again"
+                                }
+                            })
+                        }
+                        DropdownMenuItem({ Text("Change branch") }, { menu = false; branchFor = pin })
+                        DropdownMenuItem({ Text("Stop watching") }, {
+                            menu = false
+                            container.pipelines.unpin(pin.key)
+                            PipelineWatcher.sync(context)
+                            run { "Stopped watching ${pin.name}" }
+                        })
+                    }
+                }
             }
         }
     }

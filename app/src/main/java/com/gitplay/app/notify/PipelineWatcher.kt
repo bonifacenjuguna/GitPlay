@@ -29,7 +29,10 @@ import com.gitplay.app.data.WriteHost
 import com.gitplay.app.data.GitLabHost
 import com.gitplay.app.data.BitbucketHost
 import com.gitplay.app.data.AzureHost
+import com.gitplay.app.data.newReviews
+import com.gitplay.app.data.pipelineAlert
 import com.gitplay.app.data.pipelineHealth
+import com.gitplay.app.data.reviewKey
 import com.gitplay.app.data.pipelineRunUrl
 import com.gitplay.app.data.pipelineStep
 import com.gitplay.app.widget.FailingPipelinesWidget
@@ -53,6 +56,8 @@ object PipelineWatcher {
     private const val CHAIN = "gitplay_pipeline_chain"
     private const val ONCE = "gitplay_pipeline_once"
     internal const val KEY_CHAIN = "chain"
+    internal const val KEY_FORCE = "force"
+    internal const val REVIEW_GAP_MS = 25 * 60_000L
     private const val CHAIN_SECONDS = 60L
     private const val RETRY_SECONDS = 300L
 
@@ -64,8 +69,13 @@ object PipelineWatcher {
             .any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
     }
 
+    /** Review alerts need the periodic check even when nothing is pinned and no widget is on screen. */
+    internal fun reviewAlertsOn(container: AppContainer): Boolean =
+        container.pipelines.reviewAlerts.value && container.prefs.notificationsEnabled.value
+
     private fun hasWork(context: Context, container: AppContainer): Boolean =
-        container.providers.accounts.value.isNotEmpty() && (container.pipelines.pins.value.isNotEmpty() || widgetsOn(context))
+        container.providers.accounts.value.isNotEmpty() &&
+            (container.pipelines.pins.value.isNotEmpty() || widgetsOn(context) || reviewAlertsOn(container))
 
     /** Brings the scheduled work in line with the pins and the widgets. Cheap and idempotent: call after any change. */
     fun sync(context: Context) {
@@ -82,9 +92,11 @@ object PipelineWatcher {
     }
 
     /** One check as soon as there is a connection: after pinning, or from a widget's refresh button. */
-    fun refreshNow(context: Context) {
-        val request = OneTimeWorkRequestBuilder<PipelineWorker>().setConstraints(network).build()
-        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(ONCE, ExistingWorkPolicy.KEEP, request)
+    fun refreshNow(context: Context, force: Boolean = false) {
+        val request = OneTimeWorkRequestBuilder<PipelineWorker>().setConstraints(network)
+            .setInputData(androidx.work.workDataOf(KEY_FORCE to force)).build()
+        // A refresh the person asked for must not be dropped because a quiet one is already waiting.
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(ONCE, if (force) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
     }
 
     internal fun scheduleChain(context: Context, fromChain: Boolean, delaySeconds: Long) {
@@ -110,7 +122,9 @@ class PipelineWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
         val poller = PipelinePoller(applicationContext, container)
         val result = poller.pollPipelines()
-        if (!fromChain && PipelineWatcher.widgetsOn(applicationContext)) poller.refreshReviews()
+        if (!fromChain && (PipelineWatcher.widgetsOn(applicationContext) || PipelineWatcher.reviewAlertsOn(container))) {
+            poller.refreshReviews(inputData.getBoolean(PipelineWatcher.KEY_FORCE, false))
+        }
         com.gitplay.app.widget.WidgetSync.updateAll(applicationContext)
         if (result.running && container.pipelines.pins.value.isNotEmpty()) {
             PipelineWatcher.scheduleChain(applicationContext, fromChain, if (result.errored) 300L else 60L)
@@ -166,13 +180,15 @@ internal class PipelinePoller(private val context: Context, private val containe
             PipelineHealth.STOPPED -> prefs.notifyFilter.value.cancelled
             else -> false
         }
-        if (allowed && prefs.notificationsEnabled.value && RunNotifier.canPost(context)) {
+        if (allowed && pipelineAlert(pin, result, System.currentTimeMillis()) && prefs.notificationsEnabled.value && RunNotifier.canPost(context)) {
             PipelineNotifier.post(context, account, pin, latest, result, prefs.quietHours.value)
         }
     }
 
     /** Review requests from every connected account, newest platform first. A platform that fails keeps its old rows. */
-    suspend fun refreshReviews() {
+    suspend fun refreshReviews(force: Boolean = false) {
+        if (!force && System.currentTimeMillis() - store.reviewsAt < PipelineWatcher.REVIEW_GAP_MS) return
+        val firstTime = store.reviewsAt == 0L
         val fresh = ArrayList<PendingReview>()
         var complete = true
         val kept = store.reviews.value
@@ -206,10 +222,46 @@ internal class PipelinePoller(private val context: Context, private val containe
         }
         // A platform that could not be reached keeps what it had, so a bad connection never empties the widget.
         val merged = if (complete) fresh else fresh + kept.filter { it.mark !in markOk }
-        store.setReviews(merged.take(MAX_REVIEWS))
+        val list = merged.take(MAX_REVIEWS)
+        store.setReviews(list)
+        announceReviews(list, firstTime)
+    }
+
+    /** Tells about review requests on GitLab, Bitbucket and Azure that were not there before. GitHub has its own inbox alerts. */
+    private fun announceReviews(list: List<PendingReview>, baseline: Boolean) {
+        val others = list.filter { it.mark != "GH" }
+        val fresh = newReviews(store.seenReviews(), others)
+        store.markSeen(others.map { reviewKey(it) })
+        if (baseline || fresh.isEmpty()) return
+        if (!store.reviewAlerts.value || !prefs.notificationsEnabled.value || !RunNotifier.canPost(context)) return
+        fresh.take(5).forEach { ReviewNotifier.post(context, it, prefs.quietHours.value) }
     }
 
     private companion object { const val MAX_REVIEWS = 20 }
+}
+
+internal object ReviewNotifier {
+    @SuppressLint("MissingPermission") // RunNotifier.canPost() is checked by the caller
+    fun post(context: Context, review: PendingReview, quiet: com.gitplay.app.data.QuietHours) {
+        val platform = com.gitplay.app.data.Provider.entries.firstOrNull { it.mark == review.mark }?.label ?: review.mark
+        val open = if (review.url.startsWith("https://")) RunNotifier.openInBrowser(context, review.url) else RunNotifier.openApp(context)
+        val builder = NotificationCompat.Builder(context, RunNotifier.CH_REVIEWS)
+            .setSmallIcon(R.drawable.ic_stat_run)
+            .setColor(context.getColor(R.color.splash_background))
+            .setContentTitle("Review requested")
+            .setContentText(review.title.ifBlank { "Untitled" })
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${review.title}\n$platform · ${review.repo} #${review.number}"))
+            .setSubText(review.mark)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+            .setGroup("gitplay.reviews")
+            .setContentIntent(open)
+            .setSilent(RunNotifier.isQuietNow(quiet))
+        val id = 0x30000000 + (com.gitplay.app.data.reviewKey(review).hashCode() and 0x0FFFFFFF)
+        NotificationManagerCompat.from(context).notify(id, builder.build())
+    }
 }
 
 internal object PipelineNotifier {
@@ -222,6 +274,7 @@ internal object PipelineNotifier {
         }
         val title = headline("${pin.name} pipeline #${run.label}", pin.branch, kind)
         val url = pipelineRunUrl(account, pin, run.id, run.label)
+        val id = 0x20000000 + ((pin.key + run.id).hashCode() and 0x0FFFFFFF)
         val builder = NotificationCompat.Builder(context, if (result == PipelineHealth.FAILED) RunNotifier.CH_FAILED else RunNotifier.CH_FINISHED)
             .setSmallIcon(R.drawable.ic_stat_run)
             .setColor(context.getColor(R.color.splash_background))
@@ -236,7 +289,7 @@ internal object PipelineNotifier {
             .setContentIntent(RunNotifier.openApp(context))
             .setSilent(RunNotifier.isQuietNow(quiet))
             .addAction(0, "Open on ${account.provider.label}", RunNotifier.openInBrowser(context, url))
-        val id = 0x20000000 + ((pin.key + run.id).hashCode() and 0x0FFFFFFF)
+        if (result == PipelineHealth.FAILED) builder.addAction(0, "Re-run", NotificationActionReceiver.rerunPipeline(context, pin.key, run.id, id))
         NotificationManagerCompat.from(context).notify(id, builder.build())
     }
 }

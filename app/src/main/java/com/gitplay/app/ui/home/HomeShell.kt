@@ -213,6 +213,8 @@ fun HomeShell(
     val counts by main.spaceCounts.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
     val container = (appContext.applicationContext as com.gitplay.app.GitPlayApp).container
+    val providerAccounts by container.providers.accounts.collectAsStateWithLifecycle()
+    val waitingReviews by container.pipelines.reviews.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     var peopleRequest by remember { mutableStateOf<String?>(null) }
 
@@ -371,6 +373,7 @@ fun HomeShell(
                             "Review requests", painterResource(R.drawable.ic_menu_review),
                             badge = counts.reviews?.takeIf { it > 0 }?.toString(),
                         ) { openWork(WorkKind.PULLS, WorkRole.REVIEW) }
+                        if (providerAccounts.isNotEmpty()) DrawerItem("All accounts", painterResource(Ic.Org), badge = waitingReviews.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.allAccounts) }
                         DrawerItem(
                             "Files",
                             painterResource(Ic.Folder),

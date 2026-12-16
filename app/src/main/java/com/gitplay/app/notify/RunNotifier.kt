@@ -28,6 +28,7 @@ object RunNotifier {
     const val CH_FAILED = "runs_failed"
     const val CH_FINISHED = "runs_finished"
     const val CH_WATCHING = "runs_watching"
+    const val CH_REVIEWS = "reviews_requested"
 
     private const val GROUP = "gitplay.runs"
     private const val ID_SUMMARY = 0x67700001
@@ -47,6 +48,9 @@ object RunNotifier {
                 },
                 NotificationChannel(CH_FINISHED, "Finished runs", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "A watched workflow run passed, was cancelled or needs your approval."
+                },
+                NotificationChannel(CH_REVIEWS, "Review requests", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Someone asked you to review a pull or merge request on GitLab, Bitbucket or Azure DevOps."
                 },
                 NotificationChannel(CH_WATCHING, "Watching progress", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "A quiet notification with job progress while runs you watch are in progress."

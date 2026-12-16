@@ -108,7 +108,7 @@ class FailingPipelinesWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ListWidgetKit.ACTION_REFRESH) PipelineWatcher.refreshNow(context)
+        if (intent.action == ListWidgetKit.ACTION_REFRESH) PipelineWatcher.refreshNow(context, force = true)
     }
 
     companion object {
@@ -127,11 +127,13 @@ class FailingPipelinesWidget : AppWidgetProvider() {
             val newest = shots.values.maxOfOrNull { it.checkedAt } ?: 0L
             val rows = failing.take(ListWidgetKit.MAX_ROWS).mapIndexed { i, pin ->
                 val s = shots.getValue(pin.key)
-                val mark = accounts[pin.accountId]?.provider?.mark.orEmpty()
+                val account = accounts[pin.accountId]
+                val mark = account?.provider?.mark.orEmpty()
+                val link = account?.let { com.gitplay.app.data.pipelineRunUrl(it, pin, s.runId, s.label) }.orEmpty()
                 WidgetRow(
                     mark, ListWidgetKit.RED, pin.name,
                     listOf("#${s.label}", pin.branch, s.date).filter { it.isNotBlank() }.joinToString(" · "),
-                    WidgetKit.openApp(context),
+                    if (link.startsWith("https://") && s.runId.isNotBlank()) ListWidgetKit.openLink(context, link, i) else WidgetKit.openApp(context),
                 )
             }
             val message = when {
@@ -161,7 +163,7 @@ class PendingReviewsWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ListWidgetKit.ACTION_REFRESH) PipelineWatcher.refreshNow(context)
+        if (intent.action == ListWidgetKit.ACTION_REFRESH) PipelineWatcher.refreshNow(context, force = true)
     }
 
     companion object {
