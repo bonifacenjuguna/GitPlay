@@ -37,3 +37,31 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count    INTEGER     NOT NULL,
   reset_at TIMESTAMPTZ NOT NULL
 );
+
+-- One row per GitHub account that signed in to the Android app.
+-- Kept: numeric ID, username, primary verified email, scopes granted, avatar URL, first and last sign-in.
+-- Never kept: tokens, codes, the client secret, repositories, activity.
+-- Deleted at once when the owner confirms on /delete-data. A daily cron job (/api/cron/purge) also deletes
+-- any row whose deletion_requested_at is 30 days old.
+CREATE TABLE IF NOT EXISTS github_users (
+  github_id             BIGINT PRIMARY KEY,
+  username              TEXT        NOT NULL,
+  email                 TEXT,
+  scopes                TEXT        NOT NULL DEFAULT '',  -- space separated; empty for a GitHub App sign-in
+  avatar_url            TEXT,
+  first_sign_in         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_sign_in          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deletion_requested_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS github_users_seen_idx ON github_users (last_sign_in DESC);
+CREATE INDEX IF NOT EXISTS github_users_joined_idx ON github_users (first_sign_in DESC);
+CREATE INDEX IF NOT EXISTS github_users_name_idx ON github_users (lower(username));
+CREATE INDEX IF NOT EXISTS github_users_pending_idx ON github_users (deletion_requested_at) WHERE deletion_requested_at IS NOT NULL;
+
+-- What /admin users did. Separate from the moderators' log. Rows older than 90 days are removed by the daily cron job.
+CREATE TABLE IF NOT EXISTS admin_log (
+  id   BIGSERIAL PRIMARY KEY,
+  who  TEXT        NOT NULL,
+  what TEXT        NOT NULL,
+  at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);

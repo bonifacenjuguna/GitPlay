@@ -5,6 +5,16 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.2.0-alpha.2 — 2026-12-16
+- Versions page: the Android app and Website selectors are now two plain tabs with an underline on the chosen one, instead of tinted cards with glowing dots
+
+## v1.2.0-alpha.1 — 2026-12-16
+- Accounts: signing in to the app with GitHub now keeps one record on the website: GitHub ID, username, primary verified email, permissions granted, avatar and first and last sign-in dates. Tokens, repositories and activity are never stored, and the sign-in still works if the database is down
+- Data deletion: /delete-data now asks you to sign in with GitHub, shows exactly what is stored and deletes it immediately when you confirm; you can also delete the feedback posts that name your username
+- Automatic deletion: a daily job removes any account whose scheduled deletion is 30 days old
+- Admin dashboard: /admin for approved GitHub IDs only, with an overview and 30-day chart, a searchable user list with segments, permission coverage, weekly cohorts, a deletion queue, an activity log, a setup check and CSV export
+- Privacy Policy: lists the account record (email, ID and username), how long it is kept and how to delete it
+
 ## v1.1.0-alpha.5 — 2026-12-16
 - Versions page: the two selector cards (Android app and Website) are now compact, side by side even on a phone, and marked with each stream's color
 

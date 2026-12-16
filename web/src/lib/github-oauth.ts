@@ -1,3 +1,5 @@
+import { cleanAvatar, isGithubId, isGithubLogin, parseScopes, primaryVerifiedEmail } from "@/lib/accounts";
+
 export type ExchangeFailure = { ok: false; reason: "invalid_code" | "redirect_mismatch" | "upstream" };
 export type ExchangeResult = { ok: true } | ExchangeFailure;
 export type TokenResult = { ok: true; token: string } | ExchangeFailure;
@@ -120,7 +122,7 @@ export async function revokeGrant(clientId: string, clientSecret: string, token:
   }
 }
 
-/** Moderator sign-in only: reads who signed in, then revokes the token straight away. */
+/** Who signed in (moderators, admins and the deletion page): reads the account, then revokes the token straight away. */
 export async function fetchUserAndRevoke(clientId: string, clientSecret: string, token: string) {
   try {
     const res = await fetch("https://api.github.com/user", {
@@ -129,10 +131,50 @@ export async function fetchUserAndRevoke(clientId: string, clientSecret: string,
       signal: AbortSignal.timeout(10_000),
     });
     const u = await res.json();
-    return res.ok ? { id: String(u.id), login: String(u.login) } : null;
+    return res.ok ? { id: String(u.id), login: String(u.login), avatar: cleanAvatar(u.avatar_url) } : null;
   } catch {
     return null;
   } finally {
     await revokeToken(clientId, clientSecret, token);
+  }
+}
+
+export type GithubProfile = {
+  githubId: string;
+  username: string;
+  avatarUrl: string | null;
+  scopes: string[];
+  /** undefined = could not be read (no permission or GitHub did not answer), null = read, and there is no primary verified address. */
+  email: string | null | undefined;
+};
+
+/**
+ * App sign-in only. Reads the few fields GitPlay keeps (ID, username, avatar, granted scopes, primary verified email)
+ * with the token the person just authorized. Nothing else is requested, and the token is not stored or logged here.
+ * Returns null when GitHub does not answer in time; the sign-in itself must never depend on this.
+ */
+export async function fetchProfile(token: string): Promise<GithubProfile | null> {
+  const get = (path: string) =>
+    fetch(`https://api.github.com${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "GitPlay-Backend", "X-GitHub-Api-Version": "2022-11-28" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(4_000),
+    });
+  try {
+    const [user, emails] = await Promise.all([get("/user"), get("/user/emails").catch(() => null)]);
+    if (!user.ok) return null;
+    const u = await user.json();
+    if (!isGithubId(String(u.id)) || !isGithubLogin(u.login)) return null;
+    let email: string | null | undefined;
+    if (emails?.ok) email = primaryVerifiedEmail(await emails.json().catch(() => null));
+    return {
+      githubId: String(u.id),
+      username: u.login,
+      avatarUrl: cleanAvatar(u.avatar_url),
+      scopes: parseScopes(user.headers.get("x-oauth-scopes")),
+      email,
+    };
+  } catch {
+    return null;
   }
 }

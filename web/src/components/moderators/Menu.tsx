@@ -2,10 +2,10 @@
 import { useRef, useState } from "react";
 
 /** Account actions live behind three dots, and signing out always asks first. */
-export default function Menu({ login, refresh }: { login: string; refresh: () => void }) {
+export default function Menu({ login, refresh, endpoint = "/api/moderators", extra }: { login: string; refresh: () => void; endpoint?: string; extra?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const ask = useRef<HTMLDialogElement>(null);
-  const signOut = () => fetch("/api/moderators", { method: "DELETE" }).then(() => location.reload());
+  const signOut = () => fetch(endpoint, { method: "DELETE" }).then(() => location.reload());
   return (
     <div className="menu" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
@@ -14,7 +14,7 @@ export default function Menu({ login, refresh }: { login: string; refresh: () =>
         <div className="menu-list">
           <small>Signed in as {login}</small>
           <button onClick={() => { setOpen(false); refresh(); }}>Refresh</button>
-          <a href="/feedback" target="_blank" rel="noreferrer">Open the public board</a>
+          {extra ?? <a href="/feedback" target="_blank" rel="noreferrer">Open the public board</a>}
           <button className="danger" onClick={() => { setOpen(false); ask.current?.showModal(); }}>Sign out</button>
         </div>
       )}

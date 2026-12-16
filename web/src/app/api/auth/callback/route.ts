@@ -3,7 +3,12 @@ import { randomBytes } from "node:crypto";
 import { safeEqual, sealToken } from "@/lib/crypto";
 import { readEnv } from "@/lib/env";
 import { SESSION_COOKIE, createSession, isModeratorId } from "@/lib/moderators";
-import { exchangeAuthorizationCode, fetchUserAndRevoke, verifyAuthorizationCode } from "@/lib/github-oauth";
+import { exchangeAuthorizationCode, fetchProfile, fetchUserAndRevoke, verifyAuthorizationCode } from "@/lib/github-oauth";
+import { isAdminId } from "@/lib/admin";
+import { ADMIN_COOKIE, DELETE_COOKIE, TTL_MS, createSession as createWebSession } from "@/lib/session";
+import { storeConfigured } from "@/lib/store";
+import { logAdmin, saveSignIn } from "@/lib/users-db";
+import { AUTH_COOKIES, clearAuthCookies } from "@/lib/web-signin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +48,7 @@ a{color:#9dbbff}
         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     },
   });
-  for (const name of [STATE_COOKIE, PKCE_COOKIE, APP_KEY_COOKIE]) {
+  for (const name of AUTH_COOKIES) {
     res.cookies.set(name, "", { path: "/api/auth", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
   }
   return res;
@@ -78,7 +83,7 @@ a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#
       "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     },
   });
-  for (const name of [STATE_COOKIE, PKCE_COOKIE, APP_KEY_COOKIE]) {
+  for (const name of AUTH_COOKIES) {
     res.cookies.set(name, "", { path: "/api/auth", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
   }
   return res;
@@ -113,6 +118,29 @@ a.btn{display:inline-block;padding:.9rem 1.6rem;border-radius:999px;background:#
       "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     },
   });
+}
+
+/**
+ * Keeps the account record (see lib/accounts.ts for exactly what) when someone signs in to the app.
+ * Best effort and time boxed: a slow or missing database must never stop the person from signing in.
+ * The token is only used for the two reads and is never stored or logged.
+ */
+async function recordAccount(token: string): Promise<void> {
+  if (!storeConfigured()) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      (async () => {
+        const profile = await fetchProfile(token);
+        if (profile) await saveSignIn(profile);
+      })(),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, 6_000); }),
+    ]);
+  } catch {
+    console.error("[auth] could not save the account record");
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function handle(request: NextRequest) {
@@ -161,6 +189,30 @@ async function handle(request: NextRequest) {
   const env = readEnv(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_CALLBACK_URL"] as const);
   if (!env) return page(500, "Server not configured", "Authorization is temporarily unavailable.");
 
+  // Admin dashboard and data deletion sign-ins: prove who the person is, then drop the token.
+  const adminFlow = request.cookies.get("gitplay_admin_flow") !== undefined;
+  if (adminFlow || request.cookies.get("gitplay_del_flow") !== undefined) {
+    const kind = adminFlow ? "admin" : "delete";
+    const back = adminFlow ? "/admin" : "/delete-data";
+    if (!stateCookie) return page(400, "Invalid request", `Please start again from ${back}.`);
+    const got = await exchangeAuthorizationCode({
+      clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, redirectUri: env.GITHUB_CALLBACK_URL, code,
+    });
+    if (!got.ok) return page(400, "Sign-in failed", `Please try again from ${back}.`);
+    const user = await fetchUserAndRevoke(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET, got.token);
+    if (!user) return page(502, "GitHub unavailable", "Could not read your GitHub account. Please try again in a moment.");
+    if (kind === "admin" && !isAdminId(user.id)) return page(403, "No access", "This GitHub account is not an admin.");
+    const session = createWebSession(kind, { id: user.id, login: user.login });
+    if (!session) return page(500, "Server not configured", "Sign-in is temporarily unavailable.");
+    const res = NextResponse.redirect(new URL(back, request.url));
+    res.cookies.set(kind === "admin" ? ADMIN_COOKIE : DELETE_COOKIE, session, {
+      path: "/", maxAge: TTL_MS[kind] / 1000, httpOnly: true, secure: true, sameSite: "lax",
+    });
+    clearAuthCookies(res);
+    if (kind === "admin") await logAdmin(user.login, "signed in to the dashboard");
+    return res;
+  }
+
   if (request.cookies.get("gitplay_mod_flow")) {
     if (!stateCookie) return page(400, "Invalid request", "Please start again from /moderators.");
     const got = await exchangeAuthorizationCode({
@@ -190,6 +242,7 @@ async function handle(request: NextRequest) {
       codeVerifier: verifierCookie,
     });
     if (exchanged.ok) {
+      await recordAccount(exchanged.token);
       const sealed = sealToken(exchanged.token, appKey);
       if (SEALED_RE.test(sealed)) return handoffPage(sealed);
       return page(500, "Sign-in failed", "Something went wrong. Please try again from the app.");

@@ -103,6 +103,23 @@ const SCHEMA: string[] = [
      count INTEGER NOT NULL,
      reset_at TIMESTAMPTZ NOT NULL
    )`,
+  // One row per GitHub account that signed in to the app. See src/lib/accounts.ts for what is (and is not) kept.
+  `CREATE TABLE IF NOT EXISTS github_users (
+     github_id BIGINT PRIMARY KEY,
+     username TEXT NOT NULL,
+     email TEXT,
+     scopes TEXT NOT NULL DEFAULT '',
+     avatar_url TEXT,
+     first_sign_in TIMESTAMPTZ NOT NULL DEFAULT now(),
+     last_sign_in TIMESTAMPTZ NOT NULL DEFAULT now(),
+     deletion_requested_at TIMESTAMPTZ
+   )`,
+  `CREATE INDEX IF NOT EXISTS github_users_seen_idx ON github_users (last_sign_in DESC)`,
+  `CREATE INDEX IF NOT EXISTS github_users_joined_idx ON github_users (first_sign_in DESC)`,
+  `CREATE INDEX IF NOT EXISTS github_users_name_idx ON github_users (lower(username))`,
+  `CREATE INDEX IF NOT EXISTS github_users_pending_idx ON github_users (deletion_requested_at) WHERE deletion_requested_at IS NOT NULL`,
+  // What the admins did. Kept apart from mod_log so moderators never see account details. Trimmed after 90 days.
+  `CREATE TABLE IF NOT EXISTS admin_log (id BIGSERIAL PRIMARY KEY, who TEXT NOT NULL, what TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 ];
 
 let schemaReady: Promise<void> | null = null;

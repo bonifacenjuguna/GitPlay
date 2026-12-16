@@ -26,8 +26,19 @@ Copy `.env.example` to `.env.local` for local development. **Never commit real s
 | `DATABASE_URL` | feedback | Neon Postgres connection string (also read as `POSTGRES_URL`). Added automatically by Vercel's Neon integration |
 | `FEEDBACK_ADMIN_TOKEN` | feedback | Optional. Enables reply / status / delete |
 | `FEEDBACK_SALT` | feedback | Optional. Extra secret for the like and rate-limit hashes |
+| `ADMIN_GITHUB_IDS` | /admin | Comma-separated numeric GitHub IDs allowed into `/admin`. Not the moderators' list |
+| `WEB_SESSION_SECRET` | /admin, /delete-data | 32+ characters. Signs the two session cookies |
+| `CRON_SECRET` | daily purge | 16+ characters. Vercel sends it to `/api/cron/purge`, which refuses to run without it |
 
 Generate a webhook secret: `openssl rand -hex 32`
+
+## Accounts, admin dashboard and data deletion
+
+Every GitHub sign-in in the Android app leaves one row in `github_users`: numeric ID, username, primary verified email, scopes granted, avatar URL, first and last sign-in. Never tokens, codes, the client secret, repositories or activity. The sign-in never waits on or fails because of this: if the database is slow or down, the row is skipped.
+
+- **`/admin`** (set `ADMIN_GITHUB_IDS` and `WEB_SESSION_SECRET`): overview and 30-day chart, searchable user list with segments, permission coverage, weekly cohorts, deletion queue, activity log, a setup check and CSV export. Admin actions are logged for 90 days in `admin_log`, which moderators cannot see.
+- **`/delete-data`**: the person signs in with GitHub (no permissions asked, token revoked at once), sees what is stored and confirms; the row is deleted immediately. They can also delete the feedback posts that name their username.
+- **Daily purge**: `vercel.json` runs `/api/cron/purge` at 03:00 UTC. It deletes rows whose scheduled deletion (set from `/admin`) is 30 days old and trims the admin log. Set `CRON_SECRET`.
 
 ## Feedback board
 

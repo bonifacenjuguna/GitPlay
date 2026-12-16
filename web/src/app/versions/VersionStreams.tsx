@@ -42,9 +42,7 @@ export default function VersionStreams({ streams }: { streams: Stream[] }) {
             type="button"
             aria-pressed={s.id === current.id}
             onClick={() => choose(s.id)}
-            style={{ "--s": s.color } as React.CSSProperties}
           >
-            <i aria-hidden="true" />
             <span>
               <small>{s.title}</small>
               <strong>{s.releases[0].version}</strong>

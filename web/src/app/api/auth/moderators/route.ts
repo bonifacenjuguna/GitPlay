@@ -18,6 +18,8 @@ async function handle() {
   res.cookies.set("gitplay_mod_flow", "1", opts);
   res.cookies.set("gitplay_pkce_verifier", "", { ...opts, maxAge: 0 });
   res.cookies.set("gitplay_app_key", "", { ...opts, maxAge: 0 });
+  res.cookies.set("gitplay_admin_flow", "", { ...opts, maxAge: 0 });
+  res.cookies.set("gitplay_del_flow", "", { ...opts, maxAge: 0 });
   return res;
 }
 

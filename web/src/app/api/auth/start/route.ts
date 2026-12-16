@@ -72,6 +72,8 @@ async function handle(request: NextRequest) {
   res.cookies.set(PKCE_COOKIE, verifier, opts);
   res.cookies.set(APP_KEY_COOKIE, key, opts);
   res.cookies.set("gitplay_mod_flow", "", { ...opts, maxAge: 0 });
+  res.cookies.set("gitplay_admin_flow", "", { ...opts, maxAge: 0 });
+  res.cookies.set("gitplay_del_flow", "", { ...opts, maxAge: 0 });
   return res;
 }
 

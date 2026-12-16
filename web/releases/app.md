@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.26 — 2026-12-16
+- Privacy: About now says that signing in with GitHub keeps an account record on GitPlay's website (ID, username, email and sign-in dates, never your token) and that Data deletion removes it at once
+
 ## v3.0.0-alpha.25 — 2026-12-16
 - Shorter menu: removed the items that are available elsewhere (Notifications is the bell on Home, Assigned to me and Review requests are in the Work tab, Organizations is in Switch space, New branch and Upload files are in a repository's menu, Feedback is in About) and Recent
 - Platform logo: the menu header of a GitLab, Bitbucket or Azure DevOps account shows the platform's logo next to the handle instead of its name

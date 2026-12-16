@@ -462,6 +462,8 @@ private fun PrivacyCard() {
             PrivacyPoint(Ic.Shield, "No analytics, no ads", "No tracking. GitHub data comes straight from GitHub.")
             PrivacyDivider()
             PrivacyPoint(Ic.Stats, "Statistics stay here", "They’re counted and kept on this device.")
+            PrivacyDivider()
+            PrivacyPoint(Ic.People, "Your sign-in record", "Signing in with GitHub keeps your ID, username, email and sign-in dates on our website, never your token. Data deletion removes it.")
         }
     }
 }

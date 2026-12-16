@@ -45,6 +45,15 @@ Organizations that haven't been granted to the app are fixed on `github.com/sett
 `user` is also what blocks a person on your own GitHub account (`PUT /user/blocks/{login}`). Without it the block still hides them in GitPlay, and the app says GitHub was not updated and offers **Approve**.
 Override with `GITHUB_OAUTH_SCOPES` (web) and `GITHUB_SCOPES` (`local.properties`, Android).
 
+## What the website keeps from a sign-in
+
+When someone signs in to the app with GitHub, the website reads `GET /user` and `GET /user/emails` with the new token and keeps: numeric ID, username, primary verified email, the scopes GitHub reports in `X-OAuth-Scopes`, avatar URL, and the first and last sign-in dates. Nothing else, and never the token.
+
+- The email comes from `/user/emails`, which needs the `user` scope (OAuth App) or the account permission **Email addresses: Read** (GitHub App). Without it the account is saved with no email, and an email saved earlier is left as it was.
+- A GitHub App token sends no scope list, so those accounts are saved with an empty list and are not counted as missing permissions.
+- The admin dashboard (`/admin`) and the data deletion page ask GitHub for **no** permissions. They only read the numeric ID and revoke the token at once.
+- Deleting is described in the Privacy Policy and on `/delete-data`.
+
 ## Spaces
 
 Choosing an organization as your Space adds no new permission. It uses these calls, each with the access the Organizations screen already needs:
