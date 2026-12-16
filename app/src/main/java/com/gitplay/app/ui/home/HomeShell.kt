@@ -346,37 +346,21 @@ fun HomeShell(
                         DrawerLabel("Library")
                         if (space == Space.Personal) DrawerItem("Starred", painterResource(R.drawable.ic_menu_star)) { fromMenu(actions.starred) }
                         DrawerItem("Bookmarks", painterResource(Ic.BookmarkOutline), badge = bookmarks.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.bookmarks) }
-                        DrawerItem("Recent", painterResource(Ic.History)) { fromMenu(actions.recent) }
                         DrawerItem("Studio", painterResource(Ic.Code)) { openStudio() }
                         if (space == Space.Personal) DrawerItem("Gists", painterResource(R.drawable.ic_menu_gist)) { fromMenu(actions.gists) }
                         DrawerItem("Projects", painterResource(R.drawable.ic_menu_project)) { fromMenu(actions.projects) }
-                        DrawerItem("Organizations", painterResource(com.gitplay.app.ui.components.Ic.Org)) { fromMenu(actions.orgs) }
 
                         DrawerLabel("Create")
                         DrawerItem("New repository", painterResource(R.drawable.ic_menu_new_repo)) { fromMenu(actions.newRepo) }
                         DrawerItem("New file", painterResource(Ic.FilePlus)) { newFile = true }
                         DrawerItem("New issue", painterResource(R.drawable.ic_menu_new_issue)) { createKind = CreateKind.ISSUE }
                         DrawerItem("New pull request", painterResource(Ic.Pull)) { createKind = CreateKind.PULL }
-                        DrawerItem("New branch", painterResource(Ic.Branch)) { createKind = CreateKind.BRANCH }
-                        DrawerItem("Upload files", painterResource(Ic.Upload)) { createKind = CreateKind.UPLOAD }
 
                         DrawerLabel("Activity")
-                        DrawerItem(
-                            "Notifications", painterResource(Ic.BellOutline),
-                            badge = unread.takeIf { it > 0 }?.let { if (it > 9) "9+" else it.toString() }, highlight = true,
-                        ) { fromMenu(actions.notifications) }
-                        DrawerItem(
-                            "Assigned to me", painterResource(R.drawable.ic_menu_assigned),
-                            badge = counts.assigned?.takeIf { it > 0 }?.toString(),
-                        ) { openWork(WorkKind.ISSUES, WorkRole.ASSIGNED) }
-                        DrawerItem(
-                            "Review requests", painterResource(R.drawable.ic_menu_review),
-                            badge = counts.reviews?.takeIf { it > 0 }?.toString(),
-                        ) { openWork(WorkKind.PULLS, WorkRole.REVIEW) }
-                        if (providerAccounts.isNotEmpty()) DrawerItem("All accounts", painterResource(Ic.Org), badge = waitingReviews.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.allAccounts) }
+                        if (providerAccounts.isNotEmpty()) DrawerItem("All accounts", painterResource(Ic.People), badge = waitingReviews.size.takeIf { it > 0 }?.toString()) { fromMenu(actions.allAccounts) }
                         DrawerItem(
                             "Files",
-                            painterResource(Ic.Folder),
+                            painterResource(R.drawable.ic_folder_outline),
                             badge = newDownloads.takeIf { it > 0 }?.toString(),
                             highlight = true,
                         ) { fromMenu(actions.downloads) }
@@ -384,7 +368,6 @@ fun HomeShell(
 
                         DrawerLabel("App")
                         DrawerItem("Settings", painterResource(R.drawable.ic_menu_settings)) { fromMenu(actions.settings) }
-                        DrawerItem("Feedback", painterResource(Ic.Feedback)) { fromMenu(actions.feedback) }
                         DrawerItem("About", painterResource(R.drawable.ic_menu_info)) { fromMenu(actions.about) }
                         Text(
                             "GitPlay v${BuildConfig.VERSION_NAME}",

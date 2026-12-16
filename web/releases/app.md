@@ -5,6 +5,11 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.0.0-alpha.25 — 2026-12-16
+- Shorter menu: removed the items that are available elsewhere (Notifications is the bell on Home, Assigned to me and Review requests are in the Work tab, Organizations is in Switch space, New branch and Upload files are in a repository's menu, Feedback is in About) and Recent
+- Platform logo: the menu header of a GitLab, Bitbucket or Azure DevOps account shows the platform's logo next to the handle instead of its name
+- Icons: Files uses an outline folder, and All accounts has its own icon instead of the Organizations one
+
 ## v3.0.0-alpha.24 — 2026-12-16
 - Re-run: run a pinned pipeline again from the Re-run button on a failed pipeline notification or from Re-run latest in its ⋯ menu; GitLab retries the same pipeline, Azure DevOps queues the same build again, and Bitbucket starts a new pipeline on the branch
 

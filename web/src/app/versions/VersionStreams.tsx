@@ -37,9 +37,18 @@ export default function VersionStreams({ streams }: { streams: Stream[] }) {
     <>
       <div className="vs-jump" role="group" aria-label="Choose a release history">
         {streams.map((s) => (
-          <button key={s.id} type="button" className="glass" aria-pressed={s.id === current.id} onClick={() => choose(s.id)}>
-            <small>{s.title}</small>
-            <strong>{s.releases[0].version}</strong>
+          <button
+            key={s.id}
+            type="button"
+            aria-pressed={s.id === current.id}
+            onClick={() => choose(s.id)}
+            style={{ "--s": s.color } as React.CSSProperties}
+          >
+            <i aria-hidden="true" />
+            <span>
+              <small>{s.title}</small>
+              <strong>{s.releases[0].version}</strong>
+            </span>
           </button>
         ))}
       </div>

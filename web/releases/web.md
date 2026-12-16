@@ -5,6 +5,9 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v1.1.0-alpha.5 — 2026-12-16
+- Versions page: the two selector cards (Android app and Website) are now compact, side by side even on a phone, and marked with each stream's color
+
 ## v1.1.0-alpha.4 — 2026-12-15
 - Privacy: explains that a self-hosted GitLab server address is kept on your device and that the app talks to that server directly.
 

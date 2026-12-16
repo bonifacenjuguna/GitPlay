@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -454,7 +455,16 @@ private fun ProviderDrawerHeader(account: ProviderAccount, onAccounts: () -> Uni
         }
         Column {
             Text(account.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${account.handle} · ${account.server.ifEmpty { account.provider.label }}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Image(
+                    painterResource(when (account.provider) { Provider.GitLab -> R.drawable.logo_gitlab; Provider.Bitbucket -> R.drawable.logo_bitbucket; Provider.Azure -> R.drawable.logo_azure }),
+                    account.provider.label, Modifier.size(16.dp),
+                )
+                Text(
+                    "@${account.handle}" + account.server.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -553,7 +563,7 @@ fun HostBrowser(account: ProviderAccount, host: CodeHost, onAccount: () -> Unit,
                     if (tools != null) DrawerItem(Section.Groups.title(gl != null), painterResource(Ic.Org)) { go(Section.Groups) }
                     if (workSections.isNotEmpty()) {
                         DrawerLabel("Activity")
-                        DrawerItem("All accounts", painterResource(Ic.Org), badge = waiting.size.takeIf { it > 0 }?.toString()) { scope.launch { drawer.close() }; everything = true }
+                        DrawerItem("All accounts", painterResource(Ic.People), badge = waiting.size.takeIf { it > 0 }?.toString()) { scope.launch { drawer.close() }; everything = true }
                         if (gl != null) DrawerItem(Section.Todo.title(true), painterResource(Ic.CheckCircle)) { go(Section.Todo) }
                         if (gl != null || az != null) DrawerItem(if (az != null) "My work items" else Section.Issues.title(true), painterResource(R.drawable.ic_menu_assigned)) { go(Section.Issues) }
                         DrawerItem(Section.Merges.title(gl != null), painterResource(Ic.Pull)) { go(Section.Merges) }

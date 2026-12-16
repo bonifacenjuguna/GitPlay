@@ -253,12 +253,18 @@ html { scroll-behavior: smooth; }
 .side em { margin-left: .4rem; padding: 0 .4rem; border-radius: 99px; background: #f59e0b; color: #111; font-style: normal; font-size: .75rem; }
 
 /* Versions page: reuses the feedback cards */
-.vs-jump { display: flex; flex-wrap: wrap; gap: .75rem; }
-.vs-jump button { display: grid; flex: 1 1 10rem; padding: .9rem 1.1rem; text-align: left; cursor: pointer; }
-.vs-jump button[aria-pressed=true] { border-color: var(--ink); }
+.vs-jump { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; max-width: 30rem; }
+.vs-jump button { display: flex; align-items: center; gap: .6rem; min-width: 0; padding: .55rem .8rem; text-align: left; cursor: pointer; color: var(--ink); font: inherit;
+  background: var(--glass); border: 1px solid var(--rim); border-radius: .9rem; transition: border-color .15s, background .15s; }
+.vs-jump button:hover { border-color: color-mix(in srgb, var(--s) 55%, var(--rim)); }
+.vs-jump button[aria-pressed=true] { border-color: var(--s); background: color-mix(in srgb, var(--s) 12%, var(--glass)); }
+.vs-jump button:focus-visible { outline: 2px solid var(--s); outline-offset: 2px; }
+.vs-jump i { flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: var(--s); box-shadow: 0 0 0 3px color-mix(in srgb, var(--s) 22%, transparent); }
+.vs-jump span { display: grid; min-width: 0; line-height: 1.25; }
 .vs-jump small, .vs summary small { color: var(--muted); }
-.vs-jump strong { font-size: 1.4rem; }
-.vs { padding-top: 2rem; max-width: 46rem; }
+.vs-jump small { font-size: .72rem; }
+.vs-jump strong { font-size: .95rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs { padding-top: 1.25rem; max-width: 46rem; }
 .vs > h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: .75rem; }
 .vs summary { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; cursor: pointer; }
 .vs summary small { margin-left: auto; }
