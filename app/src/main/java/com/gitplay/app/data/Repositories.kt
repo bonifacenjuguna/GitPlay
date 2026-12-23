@@ -1,5 +1,6 @@
 package com.gitplay.app.data
 
+import kotlinx.serialization.json.JsonElement
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -100,6 +101,7 @@ suspend fun <T> safeCall(block: suspend () -> T): Result<T> = try {
 
 fun Throwable.toUserMessage(): String = when (this) {
     is AuthException -> message ?: "Sign-in failed."
+    is HistoryException, is TrashConflict -> message.orEmpty()
     is UnknownHostException -> "$MSG_OFFLINE."
     is SocketTimeoutException -> "The request timed out. Try again."
     is HttpException -> httpMessage(this)
@@ -323,6 +325,19 @@ class GitHubRepository(private val api: GitHubApi) {
             404 -> false
             else -> throw HttpException(r)
         }
+    }
+
+    /** Whether [login] follows you. */
+    suspend fun followsMe(login: String): Boolean {
+        val me = myLogin() ?: return false
+        return api.userFollows(login, me).code() == 204
+    }
+
+    /** Everyone you follow, lower case (up to 1,000). Null when there are more, so nobody is offered a wrong button. */
+    suspend fun myFollowing(): Set<String>? {
+        val me = myLogin() ?: return null
+        val all = allPages(10) { api.getFollowing(me, perPage = 100, page = it) }
+        return if (all.size >= 1000) null else all.mapTo(HashSet()) { it.login.lowercase() }
     }
 
     suspend fun setFollowing(login: String, follow: Boolean) {
@@ -1106,7 +1121,189 @@ class GitHubRepository(private val api: GitHubApi) {
             emptyList() // the path is a file, not a folder
         }
 
+    // ----- Raw Git objects (history editing, publishing local repositories) -----
+
+    fun gitObjects(owner: String, repoName: String): GitObjects = object : GitObjects {
+        private val name = repoName
+        override suspend fun head(branch: String): String? = try {
+            api.getBranchRef(owner, name, encodePath(branch)).obj?.sha
+        } catch (e: HttpException) {
+            if (e.code() == 404 || e.code() == 409) null else throw e
+        }
+
+        override suspend fun commit(sha: String): RawCommit {
+            val o = api.getGitCommit(owner, name, sha)
+            fun JsonElement?.text() = (this as? JsonPrimitive)?.content.orEmpty()
+            val author = o["author"] as? JsonObject
+            return RawCommit(
+                sha = o["sha"].text(),
+                message = o["message"].text(),
+                tree = (o["tree"] as? JsonObject)?.get("sha").text(),
+                parents = (o["parents"] as? JsonArray).orEmpty().map { (it as JsonObject)["sha"].text() },
+                author = author?.let { Person(it["name"].text(), it["email"].text(), it["date"].text()) },
+            )
+        }
+
+        override suspend fun tree(treeSha: String): Map<String, Entry> {
+            val t = api.getTree(owner, name, treeSha)
+            if (t.truncated) throw HistoryException("This repository is too large to rewrite from the phone.")
+            return t.tree.filter { it.type != "tree" }.associate { it.path to Entry(it.sha, it.mode, it.type) }
+        }
+
+        override suspend fun createTree(baseTree: String?, changes: Map<String, Entry?>): String = write {
+            api.createTree(owner, name, buildJsonObject {
+                if (baseTree != null) put("base_tree", baseTree)
+                putJsonArray("tree") {
+                    for ((path, entry) in changes) add(buildJsonObject {
+                        put("path", path)
+                        put("mode", entry?.mode ?: "100644")
+                        put("type", entry?.type ?: "blob")
+                        if (entry == null) put("sha", JsonNull) else put("sha", entry.sha)
+                    })
+                }
+            }).sha
+        }
+
+        override suspend fun createCommit(message: String, tree: String, parents: List<String>, author: Person?): String =
+            api.createCommit(owner, name, buildJsonObject {
+                put("message", message)
+                put("tree", tree)
+                putJsonArray("parents") { parents.forEach { add(JsonPrimitive(it)) } }
+                if (author != null && author.name.isNotBlank() && author.email.isNotBlank()) {
+                    put("author", buildJsonObject { put("name", author.name); put("email", author.email); put("date", author.date) })
+                }
+            }).sha
+
+        override suspend fun createBlob(bytes: ByteArray): String = withRetry {
+            api.createBlob(owner, name, buildJsonObject {
+                put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                put("encoding", "base64")
+            }).sha
+        }
+
+        override suspend fun createBranch(name: String, sha: String) {
+            write { api.createRef(owner, repoName, buildJsonObject { put("ref", "refs/heads/$name"); put("sha", sha) }) }
+        }
+
+        override suspend fun moveBranch(name: String, sha: String, force: Boolean) {
+            write { api.updateRef(owner, repoName, encodePath(name), buildJsonObject { put("sha", sha); put("force", force) }) }
+        }
+
+        override suspend fun merge(base: String, head: String, message: String) {
+            write {
+                ensureOk(api.mergeRefs(owner, repoName, buildJsonObject { put("base", base); put("head", head); put("commit_message", message) }))
+            }
+        }
+    }
+
+    // ----- Artifacts -----
+
+    suspend fun runArtifacts(owner: String, name: String, runId: Long) = api.getRunArtifacts(owner, name, runId).artifacts
+    suspend fun artifacts(owner: String, name: String) = api.getArtifacts(owner, name).artifacts
+
+    // ----- Trash -----
+
+    /** The exact bytes of a file, so a deleted one can be put back unchanged. */
+    suspend fun rawBytes(owner: String, name: String, path: String, ref: String?): ByteArray =
+        withContext(Dispatchers.IO) { api.getRawFile(owner, name, encodePath(path), ref).use { it.bytes() } }
+
+    /** True when a different repository already answers to this name (GitHub redirects old names, so ids are compared). */
+    suspend fun repoNameTaken(owner: String, name: String, ignoreId: Long = 0): Boolean = try {
+        val found = api.getRepo(owner, name)
+        found.id != ignoreId && found.name.equals(name, ignoreCase = true)
+    } catch (e: HttpException) {
+        if (e.code() == 404) false else throw e
+    }
+
+    private suspend fun patchRepo(owner: String, name: String, newName: String? = null, archived: Boolean? = null): GhRepo = write {
+        api.updateRepo(owner, name, buildJsonObject {
+            if (newName != null) put("name", newName)
+            if (archived != null) put("archived", archived)
+        })
+    }
+
+    /** "Deletes" a repository without losing anything: it is renamed out of the way and archived (read-only). */
+    suspend fun trashRepo(owner: String, name: String) {
+        val store = trash ?: throw AuthException("The trash isn’t available.")
+        val current = api.getRepo(owner, name)
+        val hidden = "trash-${System.currentTimeMillis() / 1000}-$name".take(100)
+        val item = withContext(Dispatchers.IO) {
+            store.add(TrashItem(kind = TrashKind.REPO, title = current.fullName, account = account(), owner = owner, repo = current.name, repoId = current.id, trashName = hidden, wasArchived = current.archived))
+        }
+        try {
+            if (current.archived) patchRepo(owner, name, archived = false) // archived repositories can't be renamed
+            patchRepo(owner, name, newName = hidden)
+        } catch (e: Exception) {
+            store.remove(item.id)
+            if (current.archived) runCatching { patchRepo(owner, name, archived = true) }
+            throw e
+        }
+        patchRepo(owner, hidden, archived = true)
+    }
+
+    suspend fun restoreRepo(item: TrashItem, newName: String) {
+        if (repoNameTaken(item.owner, newName, item.repoId)) throw AuthException("“$newName” is taken. Choose another name.")
+        check(api.getRepo(item.owner, item.trashName).id == item.repoId) { "The trashed repository is no longer there." }
+        patchRepo(item.owner, item.trashName, archived = false)
+        patchRepo(item.owner, item.trashName, newName = newName)
+        if (item.wasArchived) patchRepo(item.owner, newName, archived = true)
+    }
+
+    /** Permanent. Only ever deletes the very repository that was trashed, still under its trash name. */
+    suspend fun purgeRepo(item: TrashItem) {
+        val found = try {
+            api.getRepo(item.owner, item.trashName)
+        } catch (e: HttpException) {
+            if (e.code() == 404) return else throw e
+        }
+        if (found.id != item.repoId || found.name != item.trashName) return
+        deleteRepo(item.owner, item.trashName)
+    }
+
+    /** Puts a deleted file back. [overwrite] allows replacing a file that now sits at [path]. */
+    suspend fun restoreFile(item: TrashItem, bytes: ByteArray, path: String, overwrite: Boolean) {
+        val existing = try {
+            api.getFileInfo(item.owner, item.repo, encodePath(path), item.branch.ifBlank { null }, "no-cache")
+        } catch (e: HttpException) {
+            if (e.code() == 404) null else throw e
+        }
+        if (existing != null && !overwrite) throw TrashConflict("A file already exists at $path.")
+        saveFile(item.owner, item.repo, path, "Restore $path", bytes, existing?.sha, item.branch.ifBlank { null })
+    }
+
+    suspend fun restoreBranch(item: TrashItem, branchName: String) {
+        if (gitObjects(item.owner, item.repo).head(branchName) != null) throw TrashConflict("A branch called $branchName already exists.")
+        gitObjects(item.owner, item.repo).createBranch(branchName, item.sha)
+    }
+
+    // ----- Tags -----
+
+    /** Puts [tag] on [sha]. Returns null when done (or no tag was asked for), otherwise what to tell the person. */
+    suspend fun tagAfterCommit(owner: String, name: String, tag: String, sha: String?): String? {
+        val clean = tag.trim()
+        if (clean.isEmpty() || sha.isNullOrBlank()) return null
+        return try {
+            write { api.createRef(owner, name, buildJsonObject { put("ref", "refs/tags/$clean"); put("sha", sha) }) }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            "Committed, but the tag “$clean” couldn’t be created" + if (e.code() == 422) ": it already exists." else "."
+        } catch (e: IOException) {
+            "Committed, but the tag “$clean” couldn’t be created: the connection dropped."
+        }
+    }
+
     // ----- License -----
+
+    /** Commits your own license text, replacing the current license file. */
+    suspend fun setCustomLicense(owner: String, name: String, text: String, branch: String) {
+        require(text.isNotBlank()) { "The license text is empty." }
+        val names = setOf("LICENSE", "LICENCE", "COPYING", "UNLICENSE")
+        val existing = api.getRootContents(owner, name, branch)
+            .firstOrNull { it.type == "file" && it.name.uppercase().substringBefore('.') in names }
+        saveFile(owner, name, existing?.path ?: "LICENSE", "Add custom license", text.toByteArray(), existing?.sha, branch)
+    }
 
     /**
      * GitHub has no "set licence" call: a repository's licence is the LICENSE file in it. So this commits that file
@@ -1143,8 +1340,22 @@ class GitHubRepository(private val api: GitHubApi) {
         )
     }
 
-    suspend fun deleteBranch(owner: String, name: String, branch: String) =
-        write { ensureOk(api.deleteBranch(owner, name, encodePath(branch))) }
+    /** Where deleted things are remembered; set by the app container. */
+    var trash: TrashStore? = null
+    var account: () -> String? = { null }
+
+    suspend fun deleteBranch(owner: String, name: String, branch: String) {
+        val sha = api.getBranchRef(owner, name, encodePath(branch)).obj?.sha
+        val kept = if (sha == null) null else withContext(Dispatchers.IO) {
+            trash?.add(TrashItem(kind = TrashKind.BRANCH, title = "$branch in $owner/$name", account = account(), owner = owner, repo = name, branch = branch, sha = sha))
+        }
+        try {
+            write { ensureOk(api.deleteBranch(owner, name, encodePath(branch))) }
+        } catch (e: Exception) {
+            kept?.let { trash?.remove(it.id) }
+            throw e
+        }
+    }
 
     suspend fun compare(owner: String, name: String, base: String, head: String): GhCompare =
         api.compare(owner, name, "${encodePath(base)}...${encodePath(head)}")
@@ -1371,7 +1582,22 @@ class GitHubRepository(private val api: GitHubApi) {
         )
     }
 
-    suspend fun deleteGist(id: String) = write { ensureOk(api.deleteGist(id)) }
+    suspend fun deleteGist(id: String) {
+        val g = api.getGist(id)
+        val files = g.files.values.filter { it.content != null }
+        val kept = withContext(Dispatchers.IO) {
+            trash?.add(
+                TrashItem(kind = TrashKind.GIST, title = g.title, account = account(), description = g.description.orEmpty(), isPublic = g.isPublic, names = files.map { it.filename }),
+                files.map { it.content.orEmpty().toByteArray() },
+            )
+        }
+        try {
+            write { ensureOk(api.deleteGist(id)) }
+        } catch (e: Exception) {
+            kept?.let { trash?.remove(it.id) }
+            throw e
+        }
+    }
 
     private fun encodePath(path: String) = path.split('/').joinToString("/") { Uri.encode(it) }
 

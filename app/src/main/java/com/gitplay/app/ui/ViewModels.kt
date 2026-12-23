@@ -443,6 +443,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
      * (the Repositories tab). Nothing shows a spinner, a failed check keeps what is on screen,
      * and unchanged answers do not redraw anything.
      */
+    private var countsCheckedAt = 0L
+
     fun refreshQuietly(reposNow: Boolean = false) {
         if (job?.isActive == true || quietJob?.isActive == true) return
         if (_user.value !is UiState.Success) return
@@ -452,10 +454,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             refreshOrgCounts(space, force = false)
             if (reposNow && throttleElapsed(orgReposAt, System.currentTimeMillis(), ORG_REPOS_EVERY_MS)) loadOrgRepos(space.login)
         }
+        // Search has its own small allowance (30 a minute), so the three counters are asked at most once a minute.
+        val countsDue = space !is Space.Org && System.currentTimeMillis() - countsCheckedAt >= QUIET_COUNTS_EVERY_MS
+        if (countsDue) countsCheckedAt = System.currentTimeMillis()
         quietJob = viewModelScope.launch {
-            val assigned = if (space is Space.Org) null else async { safeCall { gitHub.searchIssues("is:issue is:open assignee:@me archived:false", 1, 1).second } }
-            val pulls = if (space is Space.Org) null else async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
-            val reviews = if (space is Space.Org) null else async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
+            val assigned = if (!countsDue) null else async { safeCall { gitHub.searchIssues("is:issue is:open assignee:@me archived:false", 1, 1).second } }
+            val pulls = if (!countsDue) null else async { safeCall { gitHub.searchIssues("is:pr is:open author:@me archived:false", 1, 1).second } }
+            val reviews = if (!countsDue) null else async { safeCall { gitHub.searchIssues("is:pr is:open review-requested:@me archived:false", 1, 1).second } }
             val now = System.currentTimeMillis()
             val reposCall = if (reposNow || now - reposCheckedAt >= QUIET_REPOS_EVERY_MS) async { safeCall { gitHub.allRepos() } } else null
 
@@ -595,7 +600,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-private const val QUIET_REPOS_EVERY_MS = 60_000L
+private const val QUIET_REPOS_EVERY_MS = 120_000L
+private const val QUIET_COUNTS_EVERY_MS = 60_000L
 private const val ORG_COUNTS_EVERY_MS = 15_000L
 private const val ORG_REPOS_EVERY_MS = 60_000L
 private const val ORG_REPOS_CAP = 1_000

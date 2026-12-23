@@ -199,7 +199,7 @@ class EditorViewModel(app: Context, firstUri: String) : ViewModel() {
      * Writes the text to the same file. [after] runs once it is safely on disk (or at once if there was nothing to save).
      * Unless [force], it first checks the file still holds what was opened; if another app changed it, [conflict] asks you.
      */
-    fun save(force: Boolean = false, after: (() -> Unit)? = null) {
+    fun save(force: Boolean = false, quiet: Boolean = false, after: (() -> Unit)? = null) {
         val entry = download ?: return
         if (saving || phase != EditorPhase.READY) return
         if (!dirty) { after?.invoke(); return }
@@ -221,7 +221,7 @@ class EditorViewModel(app: Context, firstUri: String) : ViewModel() {
                     dirty = value.text != text
                     download = r.download
                     fileBytes = r.bytes
-                    notice = Notice("Saved")
+                    if (!quiet) notice = Notice("Saved")
                     if (!dirty) {
                         draftJob?.cancel()
                         EditorDrafts.delete(app, currentUri)

@@ -124,7 +124,7 @@ class UserPrefs(context: Context) {
 
     // ----- Reading -----
 
-    private val _wrapLines = MutableStateFlow(sp.getBoolean(KEY_WRAP, false))
+    private val _wrapLines = MutableStateFlow(sp.getBoolean(KEY_WRAP, true))
     val wrapLines: StateFlow<Boolean> = _wrapLines.asStateFlow()
     fun setWrapLines(wrap: Boolean) {
         sp.edit().putBoolean(KEY_WRAP, wrap).apply()
@@ -146,6 +146,16 @@ class UserPrefs(context: Context) {
         _codeFontSize.value = v
     }
 
+    // ----- Trash -----
+
+    private val _trashDays = MutableStateFlow(sp.getInt("trash_days", 0))
+    /** Days a deleted item stays in the trash. 0 keeps it until you remove it yourself. */
+    val trashDays: StateFlow<Int> = _trashDays.asStateFlow()
+    fun setTrashDays(days: Int) {
+        sp.edit().putInt("trash_days", days.coerceAtLeast(0)).apply()
+        _trashDays.value = days.coerceAtLeast(0)
+    }
+
     // ----- Editor -----
 
     private fun readEditorSettings() = com.gitplay.app.ui.editor.EditorSettings(
@@ -154,6 +164,7 @@ class UserPrefs(context: Context) {
         autoIndent = sp.getBoolean(KEY_AUTO_INDENT, true),
         autoPair = sp.getBoolean(KEY_AUTO_PAIR, true),
         highlightLine = sp.getBoolean(KEY_HIGHLIGHT_LINE, true),
+        autoSave = sp.getBoolean("editor_autosave", true),
     )
 
     private val _editorSettings = MutableStateFlow(readEditorSettings())
@@ -166,6 +177,7 @@ class UserPrefs(context: Context) {
             .putBoolean(KEY_AUTO_INDENT, v.autoIndent)
             .putBoolean(KEY_AUTO_PAIR, v.autoPair)
             .putBoolean(KEY_HIGHLIGHT_LINE, v.highlightLine)
+            .putBoolean("editor_autosave", v.autoSave)
             .apply()
         _editorSettings.value = v.copy(tabWidth = v.tabWidth.coerceIn(1, 8))
     }
@@ -245,7 +257,7 @@ class UserPrefs(context: Context) {
     }
 
     fun resetReading() {
-        setWrapLines(false); setLineNumbers(true); setCodeFontSize(DEFAULT_FONT_SIZE); setRenderMarkdown(true)
+        setWrapLines(true); setLineNumbers(true); setCodeFontSize(DEFAULT_FONT_SIZE); setRenderMarkdown(true)
         setEditorSettings(com.gitplay.app.ui.editor.EditorSettings())
     }
 

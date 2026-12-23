@@ -153,6 +153,9 @@ class Actions(
     val newPull: (owner: String, name: String, head: String?) -> Unit,
     val editProfile: () -> Unit,
     val gists: () -> Unit,
+    val trash: () -> Unit,
+    val localRepos: () -> Unit,
+    val localRepo: (id: String) -> Unit,
     val projects: () -> Unit,
     val project: (id: String) -> Unit,
     val gist: (id: String) -> Unit,
@@ -238,6 +241,9 @@ private fun actionsFor(nav: NavHostController, spaces: com.gitplay.app.data.Spac
     newPull = { o, n, head -> go("new-pr/${e(o)}/${e(n)}?head=${encodePathArg(head.orEmpty())}") },
     editProfile = { go(EDIT_PROFILE) },
     gists = { go(GISTS) },
+    trash = { go("trash") },
+    localRepos = { go("local") },
+    localRepo = { id -> go("local/${e(id)}") },
     // Inside an organization Space, Projects opens filtered to that organization.
     projects = {
         val here = spaces.current.value
@@ -647,6 +653,18 @@ fun GitPlayRoot(container: AppContainer) {
             val id = entry.arguments?.getString("id").orEmpty()
             val vm: ProjectViewModel = viewModel(factory = viewModelFactory { initializer { ProjectViewModel(container.projects, id) } })
             ProjectScreen(vm = vm, prefs = container.prefs, actions = actions)
+        }
+
+        page("trash") {
+            com.gitplay.app.ui.trash.TrashScreen(container, onBack = actions.back)
+        }
+
+        page("local") {
+            com.gitplay.app.ui.local.LocalReposScreen(container.localRepos, onBack = actions.back, onOpen = actions.localRepo)
+        }
+
+        page("local/{id}", arguments = listOf(stringArg("id"))) { entry ->
+            com.gitplay.app.ui.local.LocalRepoScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = actions.back, onOpenRemote = actions.repo)
         }
 
         page(GISTS) {

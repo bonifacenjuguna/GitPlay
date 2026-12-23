@@ -257,11 +257,25 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete ${sf.name}?") },
-            text = { Text("It is removed from your phone and from any project. This can’t be undone.") },
+            text = { Text("It is removed from your phone and from any project. Text files can be restored from Trash; files too large to open here can’t.") },
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
                     scope.launch {
+                        // Keep the text first; if that fails the file stays.
+                        val trash = (context.applicationContext as com.gitplay.app.GitPlayApp).container.trash
+                        val read = Downloads.readText(context, sf.file)
+                        if (read is Downloads.ReadOutcome.Ok) {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    trash.add(
+                                        com.gitplay.app.data.TrashItem(kind = com.gitplay.app.data.TrashKind.DEVICE_FILE, title = sf.name, path = sf.name),
+                                        listOf(encodeText(read.file.text, read.file.ending, read.file.bom)),
+                                    )
+                                }.isSuccess
+                            }
+                            if (!saved) { toast("Couldn’t copy it to the trash, so it wasn’t deleted"); return@launch }
+                        }
                         withContext(Dispatchers.IO) { Downloads.delete(context, sf.file) }
                         EditorDrafts.delete(context, sf.uri)
                         commit(state.forget(sf.uri))
@@ -299,6 +313,27 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
             onRename = { name -> commit(state.renameProject(project.id, name)) },
             onDelete = { openProject = null; commit(state.deleteProject(project.id)) },
             otherNames = state.projects.filter { it.id != project.id }.map { it.name },
+            onRepository = {
+                scope.launch {
+                    val store = (context.applicationContext as com.gitplay.app.GitPlayApp).container.localRepos
+                    val made = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val base = project.name.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-', '.').ifEmpty { "project" }.take(90)
+                            var candidate = base
+                            var n = 2
+                            while (store.nameProblem(candidate) != null) candidate = "$base-${n++}"
+                            val repo = store.create(candidate)
+                            val members = Downloads.list(context).filter { it.uri in project.files }
+                            for (d in members) {
+                                context.contentResolver.openInputStream(android.net.Uri.parse(d.uri))?.use { store.import(repo.id, d.name, it) }
+                            }
+                            repo.id
+                        }
+                    }
+                    openProject = null
+                    made.fold(onSuccess = { actions.localRepo(it) }, onFailure = { toast(it.message ?: "Couldn’t create the repository") })
+                }
+            },
         )
     }
 
@@ -436,7 +471,7 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
             } else {
                 LazyRow(contentPadding = PaddingValues(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(state.projects, key = { it.id }) { p ->
-                        ProjectCard(p.name, p.files.count { it in byUri }) { openProject = p.id }
+                        ProjectCard(p.name, p.files.size) { openProject = p.id }
                     }
                 }
             }
@@ -834,9 +869,14 @@ private fun ProjectSheet(
     onRemove: (String) -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
+    onRepository: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val members = remember(project, files) { project.files.mapNotNull { uri -> files.firstOrNull { it.uri == uri } } }
+    // Studio's own list holds text files only; a project can also hold images and other imports.
+    val everything = androidx.compose.ui.platform.LocalContext.current.let { c -> remember(project, files) { Downloads.list(c) } }
+    val members = remember(project, files, everything) {
+        project.files.mapNotNull { uri -> files.firstOrNull { it.uri == uri } ?: everything.firstOrNull { it.uri == uri }?.let { StudioFile(it, 0L) } }
+    }
     var menu by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -859,13 +899,33 @@ private fun ProjectSheet(
         )
     }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth()) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val importScope = androidx.compose.runtime.rememberCoroutineScope()
+    val importPick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) importScope.launch {
+            val added = uris.mapNotNull { uri ->
+                val name = Downloads.displayName(context, uri) ?: "file"
+                Downloads.importFile(context, name, uri)?.uri
+            }
+            if (added.isNotEmpty()) onAdd(added)
+            if (added.size < uris.size) android.widget.Toast.makeText(context, "Some files couldn’t be imported", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = scheme.background) {
+        Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = ScreenPadding, end = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close project") }
                 Icon(painterResource(Ic.Folder), null, Modifier.size(28.dp), tint = scheme.primary)
                 Column(Modifier.weight(1f)) {
                     Text(project.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -898,6 +958,10 @@ private fun ProjectSheet(
                 }
                 OutlinedButton(onClick = { adding = true }, Modifier.weight(1f)) { Text("Add files") }
             }
+            Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { importPick.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text("Import from phone") }
+                OutlinedButton(onClick = onRepository, Modifier.weight(1f), enabled = members.isNotEmpty()) { Text("Make repository") }
+            }
             if (members.isEmpty()) {
                 Text(
                     "No files yet. Create one, or add files you already have.",
@@ -905,15 +969,16 @@ private fun ProjectSheet(
                     style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
             } else {
-                LazyColumn(Modifier.weight(1f, fill = false)) {
+                LazyColumn(Modifier.weight(1f)) {
                     items(members, key = { it.uri }) { sf ->
-                        FileRow(sf, now, pinned = false, draft = sf.uri in drafts, project = null, onOpen = { onOpen(sf.uri) }) {
+                        FileRow(sf, now, pinned = false, draft = sf.uri in drafts, project = null, onOpen = { if (isKnownText(sf.name)) onOpen(sf.uri) else Downloads.openElsewhere(context, sf.file) }) {
                             IconButton(onClick = { onRemove(sf.uri) }) { Icon(Icons.Default.Close, "Remove ${sf.name} from the project") }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
         }
     }
 }

@@ -167,8 +167,16 @@ internal fun SymbolRow(
             val r = Assist.outdent(Typed(value.text, value.selection.start, value.selection.end), settings)
             onValueChange(TextFieldValue(r.text, TextRange(r.start, r.end)))
         }
+        fun apply(t: Typed) = onValueChange(TextFieldValue(t.text, TextRange(t.start, t.end)))
+        fun now() = Typed(value.text, value.selection.start, value.selection.end)
         Key("←", colors, wide = true) { onValueChange(moveCaret(value, -1)) }
         Key("→", colors, wide = true) { onValueChange(moveCaret(value, +1)) }
+        Key("↑", colors, wide = true) { apply(CaretMoves.vertical(now(), -1)) }
+        Key("↓", colors, wide = true) { apply(CaretMoves.vertical(now(), +1)) }
+        Key("↵↑", colors, wide = true) { apply(CaretMoves.blankLine(now(), above = true)) }
+        Key("↵↓", colors, wide = true) { apply(CaretMoves.blankLine(now(), above = false)) }
+        Key("⇤|", colors, wide = true) { apply(CaretMoves.lineEdge(now(), end = false)) }
+        Key("|⇥", colors, wide = true) { apply(CaretMoves.lineEdge(now(), end = true)) }
         for (s in SYMBOLS) Key(s, colors) { onValueChange(insertSymbol(value, s, settings, extension)) }
     }
 }
@@ -339,6 +347,8 @@ internal fun EditorToolDialogs(
     onValueChange: (TextFieldValue) -> Unit,
     settings: EditorSettings,
     onSettings: (EditorSettings) -> Unit,
+    fontSize: Float,
+    onFontSize: (Float) -> Unit,
 ) {
     if (tools.goToOpen) {
         val total = remember(value.text) { value.text.count { it == '\n' } + 1 }
@@ -380,6 +390,13 @@ internal fun EditorToolDialogs(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text("Editor settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                SettingRow("Autosave", "Files on this phone are saved as you type. Repository files keep a private draft until you commit.", settings.autoSave) { onSettings(settings.copy(autoSave = it)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Code font size", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = { onFontSize(fontSize - 1f) }) { Text("A−") }
+                    Text("${fontSize.toInt()}", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { onFontSize(fontSize + 1f) }) { Text("A+") }
+                }
                 Text("Tab width", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
                     for (w in listOf(2, 4, 8)) {

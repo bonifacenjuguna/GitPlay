@@ -2,6 +2,12 @@
 
 package com.gitplay.app.ui.repo
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -85,6 +91,18 @@ fun CommitScreen(vm: CommitViewModel, owner: String, name: String, actions: Acti
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val webUrl = "https://github.com/$owner/$name/commit/${vm.sha}"
+    val gitHub = (context.applicationContext as com.gitplay.app.GitPlayApp).container.gitHub
+    var history by remember { mutableStateOf(false) }
+    var canWrite by remember { mutableStateOf(false) }
+    LaunchedEffect(owner, name) { canWrite = gitHub.canWrite(owner, name) }
+    val loaded = (state as? UiState.Success)?.data
+    if (history && loaded != null) {
+        com.gitplay.app.ui.history.HistoryDialog(gitHub, owner, name, vm.sha, loaded.commit.message, onDismiss = { history = false }) { note ->
+            history = false
+            android.widget.Toast.makeText(context, note, android.widget.Toast.LENGTH_LONG).show()
+            actions.back()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -94,6 +112,7 @@ fun CommitScreen(vm: CommitViewModel, owner: String, name: String, actions: Acti
                 subtitle = "$owner/$name",
                 onBack = actions.back,
                 actions = {
+                    if (canWrite && loaded != null) TextButton(onClick = { history = true }) { Text("Edit") }
                     IconButton(onClick = { copyText(context, "Commit SHA", vm.sha) }) { Icon(painterResource(Ic.Copy), "Copy SHA") }
                     IconButton(onClick = { uriHandler.openUri(webUrl) }) { Icon(painterResource(Ic.OpenNew), "Open on GitHub") }
                 },

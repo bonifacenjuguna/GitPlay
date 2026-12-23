@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.home
 
+import androidx.compose.material.icons.filled.Delete
 import com.gitplay.app.R
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRail
@@ -349,6 +350,8 @@ fun HomeShell(
                         DrawerItem("Studio", painterResource(Ic.Code)) { openStudio() }
                         if (space == Space.Personal) DrawerItem("Gists", painterResource(R.drawable.ic_menu_gist)) { fromMenu(actions.gists) }
                         DrawerItem("Projects", painterResource(R.drawable.ic_menu_project)) { fromMenu(actions.projects) }
+                        DrawerItem("Local repositories", painterResource(Ic.Folder)) { fromMenu(actions.localRepos) }
+                        DrawerItem("Trash", androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Default.Delete)) { fromMenu(actions.trash) }
 
                         DrawerLabel("Create")
                         DrawerItem("New repository", painterResource(R.drawable.ic_menu_new_repo)) { fromMenu(actions.newRepo) }

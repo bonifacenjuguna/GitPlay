@@ -1,5 +1,7 @@
 package com.gitplay.app.data
 
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.EOFException
@@ -120,5 +122,85 @@ object CrashLoop {
         val recent = crashTimes.count { it in (now - WINDOW_MS)..now }
         if (recent < LIMIT) return 0
         return if (recoveredAt in (now - 2 * WINDOW_MS)..now) 2 else 1
+    }
+}
+
+/**
+ * Remembers that GitHub said "slow down", so nothing more is sent until the wait is over. Asking again while limited
+ * only makes GitHub's secondary limits last longer. Search and everything else have separate allowances. Pure.
+ */
+class RateGate(private val now: () -> Long = { System.currentTimeMillis() / 1000 }) {
+    private val until = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Notes the answer to a request. [header] reads one response header. */
+    fun record(key: String, code: Int, header: (String) -> String?) {
+        if (code != 403 && code != 429) return
+        val retryAfter = header("retry-after")?.trim()?.toLongOrNull()
+        val reset = if (header("x-ratelimit-remaining") == "0") header("x-ratelimit-reset")?.trim()?.toLongOrNull() else null
+        val end = retryAfter?.let { now() + it } ?: reset ?: if (code == 429) now() + 60 else return
+        until[key] = minOf(end, now() + 3600)
+    }
+
+    /** Seconds still to wait, or null when requests may go. */
+    fun waitFor(key: String): Long? {
+        val end = until[key] ?: return null
+        val left = end - now()
+        if (left > 0) return left
+        until.remove(key)
+        return null
+    }
+
+    companion object {
+        fun bucket(path: String): String = if (path.startsWith("/search/")) "search" else "core"
+    }
+}
+
+/** Applies [RateGate] to reads of api.github.com. Writes always go through, so nothing you do is silently dropped. */
+class RateGateInterceptor(private val gate: RateGate = RateGate()) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.url.host != "api.github.com" || request.url.encodedPath == "/rate_limit") return chain.proceed(request)
+        // Each account has its own allowance.
+        val key = RateGate.bucket(request.url.encodedPath) + ":" + request.header("Authorization").hashCode()
+        if (Retry.isSafe(request.method)) {
+            gate.waitFor(key)?.let { wait ->
+                return Response.Builder()
+                    .request(request)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(429)
+                    .message("Rate limited")
+                    .header("retry-after", wait.toString())
+                    .body("{\"message\":\"API rate limit exceeded\"}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+        }
+        val response = chain.proceed(request)
+        gate.record(key, response.code) { response.header(it) }
+        return response
+    }
+}
+
+/** Git's rules for branch and tag names, close enough to say no before GitHub does. Pure. */
+object RefName {
+    fun problem(name: String): String? {
+        val n = name.trim()
+        return when {
+            n.isEmpty() -> "Enter a name."
+            n.any { it.isWhitespace() || it < ' ' || it in "~^:?*[\\" } -> "Names can’t contain spaces or ~ ^ : ? * [ \\"
+            n.startsWith("-") || n.startsWith("/") || n.endsWith("/") || n.endsWith(".") -> "Names can’t start with - or /, or end with / or ."
+            ".." in n || "//" in n || "@{" in n || n.split('/').any { it.startsWith(".") || it.endsWith(".lock") } -> "That isn’t a valid Git name."
+            else -> null
+        }
+    }
+}
+
+/** "feat: …", "fix: …": swaps or adds the type in front of a commit title. Pure. */
+object CommitType {
+    val ALL = listOf("feat", "fix", "docs", "ui", "refactor", "perf", "test", "build", "chore")
+    private val PREFIX = Regex("^(${ALL.joinToString("|")})(\\([^)]*\\))?!?:\\s*")
+    fun of(title: String): String? = PREFIX.find(title)?.groupValues?.get(1)
+    fun apply(title: String, type: String): String {
+        val rest = title.replaceFirst(PREFIX, "")
+        return if (of(title) == type) rest else "$type: $rest"
     }
 }

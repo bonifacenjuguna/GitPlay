@@ -7,6 +7,8 @@ data class EditorSettings(
     val autoIndent: Boolean = true,
     val autoPair: Boolean = true,
     val highlightLine: Boolean = true,
+    /** The device-file editor writes your changes a moment after you stop typing. */
+    val autoSave: Boolean = true,
 ) {
     /** What one press of Tab inserts at the start of a line. */
     val indentUnit: String get() = if (useTabs) "\t" else " ".repeat(tabWidth.coerceIn(1, 8))

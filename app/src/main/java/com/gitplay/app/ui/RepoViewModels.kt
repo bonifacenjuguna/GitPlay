@@ -303,6 +303,17 @@ class RepoDetailViewModel(
         }
     }
 
+    suspend fun artifacts() = com.gitplay.app.data.safeCall { gitHub.artifacts(owner, name) }
+
+    fun setCustomLicense(text: String) {
+        viewModelScope.launch {
+            safeCall { gitHub.setCustomLicense(owner, name, text, defaultBranch()) }.fold(
+                onSuccess = { _messages.tryEmit("License updated") },
+                onFailure = { _messages.tryEmit("Couldn’t change the license. ${it.toUserMessage()}") },
+            )
+        }
+    }
+
     fun changeLicense(key: String?) {
         if (_busy.value) return
         _busy.value = true
@@ -547,7 +558,20 @@ class FileViewModel(
         viewModelScope.launch {
             safeCall {
                 val info = gitHub.fileInfo(owner, name, path, ref)
-                gitHub.removeFile(owner, name, path, message.trim().ifBlank { "Delete $path" }, info.sha, ref)
+                val bytes = gitHub.rawBytes(owner, name, path, ref)
+                val kept = gitHub.trash?.add(
+                    com.gitplay.app.data.TrashItem(
+                        kind = com.gitplay.app.data.TrashKind.FILE, title = "$path in $owner/$name", account = gitHub.account(),
+                        owner = owner, repo = name, branch = ref.orEmpty(), path = path,
+                    ),
+                    listOf(bytes),
+                )
+                try {
+                    gitHub.removeFile(owner, name, path, message.trim().ifBlank { "Delete $path" }, info.sha, ref)
+                } catch (e: Exception) {
+                    kept?.let { gitHub.trash?.remove(it.id) }
+                    throw e
+                }
             }.fold(
                 onSuccess = { onDone() },
                 onFailure = { onError(it.toUserMessage()) },
@@ -603,6 +627,8 @@ class RunViewModel(
     val run: StateFlow<UiState<GhRun>> = _run.asStateFlow()
     private val _jobs = MutableStateFlow<UiState<List<GhJob>>>(UiState.Loading)
     val jobs: StateFlow<UiState<List<GhJob>>> = _jobs.asStateFlow()
+    private val _artifacts = MutableStateFlow<List<com.gitplay.app.data.model.GhArtifact>>(emptyList())
+    val artifacts: StateFlow<List<com.gitplay.app.data.model.GhArtifact>> = _artifacts.asStateFlow()
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -679,6 +705,9 @@ class RunViewModel(
     }
 
     private fun loadJobs(fresh: Boolean, quiet: Boolean) {
+        viewModelScope.launch {
+            safeCall { gitHub.runArtifacts(owner, name, runId) }.onSuccess { _artifacts.value = it }
+        }
         viewModelScope.launch {
             if (!quiet) _jobs.value = UiState.Loading
             safeCall { gitHub.runJobs(owner, name, runId, fresh) }.fold(

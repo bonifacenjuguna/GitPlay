@@ -139,6 +139,7 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
     val saving by vm.saving.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmTrash by remember { mutableStateOf(false) }
     var confirmArchive by remember { mutableStateOf(false) }
     // null while checking
     var nameOk by remember { mutableStateOf<Boolean?>(true) }
@@ -206,6 +207,7 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
                         { v -> if (v) confirmArchive = true else vm.update { it.copy(archived = false) } },
                         subtitle = "Archived repositories are read-only.",
                     )
+                    androidx.compose.material3.OutlinedButton(onClick = { confirmTrash = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text("Move to trash") }
                     OutlinedButton(onClick = { confirmDelete = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                         Text("Delete this repository", color = MaterialTheme.colorScheme.error)
                     }
@@ -221,6 +223,15 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
             text = { Text("It becomes read-only. Tap Save afterwards to apply it. You can unarchive it later.") },
             confirmButton = { TextButton(onClick = { confirmArchive = false; vm.update { it.copy(archived = true) } }) { Text("Archive") } },
             dismissButton = { TextButton(onClick = { confirmArchive = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmTrash) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmTrash = false },
+            title = { Text("Move ${vm.name} to the trash?") },
+            text = { Text("Nothing is lost. The repository is renamed and archived (read-only) until you restore it from Trash. It stays visible to whoever can see it now.") },
+            confirmButton = { TextButton(onClick = { confirmTrash = false; vm.moveToTrash { onReposChanged(); actions.leaveRepo() } }) { Text("Move to trash") } },
+            dismissButton = { TextButton(onClick = { confirmTrash = false }) { Text("Cancel") } },
         )
     }
     if (confirmDelete) {
@@ -311,13 +322,15 @@ fun EditProfileScreen(vm: EditProfileViewModel, actions: Actions, onSaved: () ->
     val saving by vm.saving.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+    // vm.isDirty is not observable by itself: reading [form] here is what re-enables Save as you type.
+    val canSave = !saving && userState is UiState.Success && form.let { vm.isDirty }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(
                 "Edit profile", onBack = actions.back,
-                actions = { TextButton(enabled = !saving && vm.isDirty, onClick = { vm.save { onSaved(); actions.back() } }) { Text("Save") } },
+                actions = { TextButton(enabled = canSave, onClick = { vm.save { onSaved(); actions.back() } }) { Text("Save") } },
             )
         },
     ) { padding ->
@@ -354,7 +367,7 @@ fun EditProfileScreen(vm: EditProfileViewModel, actions: Actions, onSaved: () ->
                     Text("Change profile picture on GitHub")
                 }
                 error?.let { ErrorNote(it) }
-                Button(onClick = { vm.save { onSaved(); actions.back() } }, enabled = !saving && vm.isDirty, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { vm.save { onSaved(); actions.back() } }, enabled = canSave, modifier = Modifier.fillMaxWidth()) {
                     if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Save profile")
                 }
             }

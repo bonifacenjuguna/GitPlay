@@ -131,7 +131,9 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     val settings by prefs.editorSettings.collectAsStateWithLifecycle()
     val tools = rememberEditorTools()
     var menu by remember { mutableStateOf(false) }
-    var preview by rememberSaveable { mutableStateOf(false) }
+    val renderMd by prefs.renderMarkdown.collectAsStateWithLifecycle()
+    // Markdown opens rendered (Settings > Render Markdown files); the menu switches back to editing.
+    var preview by rememberSaveable(vm.currentUri) { mutableStateOf<Boolean?>(null) }
     var showInfo by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
@@ -139,7 +141,12 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     /** Something that would replace the text on screen (leaving, another file, a new file) waits here while unsaved changes are dealt with. */
     var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun guarded(action: () -> Unit) {
-        if (vm.dirty) waiting = action else action()
+        when {
+            !vm.dirty -> action()
+            // With autosave on there is nothing to ask: write, then carry on. A conflict or failure still shows.
+            settings.autoSave && vm.pendingDraft == null -> vm.save(quiet = true, after = action)
+            else -> waiting = action
+        }
     }
 
     val entry = vm.download
@@ -147,6 +154,11 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     val ready = vm.phase == EditorPhase.READY
     // A different file means a different search.
     LaunchedEffect(vm.currentUri) { tools.closeFind() }
+    val isMarkdown = name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "mdx")
+    // A new, empty file opens ready to type in.
+    LaunchedEffect(vm.currentUri, vm.phase) {
+        if (vm.phase == EditorPhase.READY && preview == null) preview = renderMd && isMarkdown && vm.value.text.isNotBlank()
+    }
     val activity = context as? android.app.Activity
     androidx.compose.runtime.DisposableEffect(vm) {
         onDispose { if (activity?.isChangingConfigurations != true) vm.closed() }
@@ -154,6 +166,16 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
     BackHandler(enabled = vm.dirty) { guarded(onBack) }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = tools.findOpen) { tools.closeFind() } // the most recent handler wins, so Back closes find first
+
+    LaunchedEffect(vm.value.text, settings.autoSave, vm.pendingDraft, vm.conflict, vm.saving) {
+        if (!settings.autoSave || !vm.dirty || vm.pendingDraft != null || vm.conflict || vm.saving) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        vm.save(quiet = true)
+    }
+    // Leaving the app saves at once.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        if (settings.autoSave && vm.dirty && vm.pendingDraft == null && !vm.conflict) vm.save(quiet = true)
+    }
 
     LaunchedEffect(vm.notice) {
         val n = vm.notice ?: return@LaunchedEffect
@@ -206,7 +228,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
         )
     }
 
-    EditorToolDialogs(tools, vm.value, vm::onChange, settings, prefs::setEditorSettings)
+    EditorToolDialogs(tools, vm.value, vm::onChange, settings, prefs::setEditorSettings, fontSize, prefs::setCodeFontSize)
 
     if (renaming && entry != null) {
         val others = remember(renaming) { Downloads.list(context).map { it.name } }
@@ -320,7 +342,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                                     DropdownMenuItem(
                                         text = { Text("Find and replace") },
                                         leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
-                                        enabled = vm.tier == SizeTier.NORMAL && !preview,
+                                        enabled = vm.tier == SizeTier.NORMAL && preview != true,
                                         onClick = {
                                             menu = false
                                             val sel = vm.value.selection
@@ -330,7 +352,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                                     DropdownMenuItem(
                                         text = { Text("Go to line") },
                                         leadingIcon = { Icon(painterResource(Ic.Code), null, Modifier.size(20.dp)) },
-                                        enabled = !preview,
+                                        enabled = preview != true,
                                         onClick = { menu = false; tools.goToOpen = true },
                                     )
                                     DropdownMenuItem(
@@ -338,11 +360,11 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                                         leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(20.dp)) },
                                         onClick = { menu = false; tools.settingsOpen = true },
                                     )
-                                    if (name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "mdx")) {
+                                    if (isMarkdown) {
                                         DropdownMenuItem(
-                                            text = { Text(if (preview) "Back to editing" else "Preview Markdown") },
+                                            text = { Text(if (preview == true) "Back to editing" else "Preview Markdown") },
                                             leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(20.dp)) },
-                                            onClick = { menu = false; preview = !preview },
+                                            onClick = { menu = false; preview = preview != true },
                                         )
                                     }
                                     DropdownMenuItem(
@@ -394,7 +416,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
                     actionLabel = "Open with other apps",
                     onAction = { entry?.let { Downloads.openElsewhere(context, it) } },
                 )
-                EditorPhase.READY -> if (preview) {
+                EditorPhase.READY -> if (preview == true) {
                     com.gitplay.app.ui.components.MarkdownText(
                         vm.value.text,
                         Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -654,7 +676,11 @@ internal fun EditorSurface(
         val vPadPx = with(density) { vPad.toPx() }
 
         // Keep the line you are typing on in view, also when the keyboard opens and the screen gets shorter.
-        LaunchedEffect(layout, value.selection.end, viewportPx, reveal) {
+        val textWidthPx = with(density) { (maxWidth - gutterWidth).toPx() }
+        LaunchedEffect(layout, value.selection.end, value.text, viewportPx, reveal) {
+            // Wait for the frame in which the new text is measured: before it, the scroll range is still the old one
+            // and a new last line can't be reached, which left the view one line behind.
+            androidx.compose.runtime.withFrameNanos { }
             val l = layout ?: return@LaunchedEffect
             val asked = reveal != handledReveal
             if (!focused && !asked) return@LaunchedEffect
@@ -665,7 +691,15 @@ internal fun EditorSurface(
             val bottom = rect.bottom + vPadPx
             val shown = vScroll.value
             if (top < shown) vScroll.scrollTo(top.toInt().coerceAtLeast(0))
-            else if (bottom > shown + viewportPx) vScroll.scrollTo((bottom - viewportPx).toInt())
+            else if (bottom > shown + viewportPx) vScroll.scrollTo(kotlin.math.ceil(bottom - viewportPx).toInt())
+            if (!wrap) {
+                // Long lines: follow sideways too, keeping a little room around the cursor.
+                val pad = with(density) { 12.dp.toPx() }
+                val room = with(density) { 32.dp.toPx() }
+                val x = rect.left + pad
+                if (x - room < hScroll.value) hScroll.scrollTo((x - room).toInt().coerceAtLeast(0))
+                else if (x + room > hScroll.value + textWidthPx) hScroll.scrollTo((x + room - textWidthPx).toInt())
+            }
         }
 
         Row(Modifier.fillMaxSize().verticalScroll(vScroll)) {

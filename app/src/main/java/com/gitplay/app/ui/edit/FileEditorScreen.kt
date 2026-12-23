@@ -225,7 +225,7 @@ fun FileEditorScreen(vm: FileEditorViewModel, actions: Actions, prefs: UserPrefs
         }
     }
 
-    EditorToolDialogs(tools, vm.buffer.value, vm::onEdit, settings, prefs::setEditorSettings)
+    EditorToolDialogs(tools, vm.buffer.value, vm::onEdit, settings, prefs::setEditorSettings, fontSize, prefs::setCodeFontSize)
 
     if (commitSheet) {
         ModalBottomSheet(onDismissRequest = { commitSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

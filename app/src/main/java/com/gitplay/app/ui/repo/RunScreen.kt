@@ -91,6 +91,7 @@ private val FAILED_CONCLUSIONS = setOf("failure", "timed_out", "startup_failure"
 fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
     val runState by vm.run.collectAsStateWithLifecycle()
     val jobsState by vm.jobs.collectAsStateWithLifecycle()
+    val artifacts by vm.artifacts.collectAsStateWithLifecycle()
     val watched by watch.prefs.watchedRuns.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -171,6 +172,21 @@ fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
                     contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 24.dp),
                 ) {
                     item(key = "header") { RunHeader(s.data, failures) }
+                    if (artifacts.isNotEmpty() || s.data.isFinished) {
+                        item(key = "artifacts") {
+                            Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                                Text("Artifacts", style = MaterialTheme.typography.titleMedium)
+                                if (artifacts.isEmpty()) {
+                                    Text(
+                                        "This run saved no files. To keep an APK, add an actions/upload-artifact step to the workflow.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                artifacts.forEach { ArtifactRow(vm.owner, vm.name, it) }
+                            }
+                        }
+                    }
                     item(key = "jobs-title") {
                         Text("Jobs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
                     }

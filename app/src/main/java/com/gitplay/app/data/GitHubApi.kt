@@ -161,6 +161,10 @@ interface GitHubApi {
         @Query("page") page: Int = 1,
     ): List<GhUser>
 
+    @Headers("Cache-Control: no-cache")
+    @GET("users/{login}/following/{target}")
+    suspend fun userFollows(@Path("login") login: String, @Path("target") target: String): retrofit2.Response<Unit>
+
     @GET("user/following/{login}")
     suspend fun isFollowing(@Path("login") login: String): retrofit2.Response<Unit>
 
@@ -561,6 +565,29 @@ interface GitHubApi {
         @Path("path", encoded = true) path: String,
         @Body body: JsonObject,
     ): GhFileWrite
+
+    // ----- Raw Git objects -----
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/git/commits/{sha}")
+    suspend fun getGitCommit(@Path("owner") owner: String, @Path("repo") repo: String, @Path("sha") sha: String): JsonObject
+
+    @POST("repos/{owner}/{repo}/merges")
+    suspend fun mergeRefs(@Path("owner") owner: String, @Path("repo") repo: String, @Body body: JsonObject): retrofit2.Response<Unit>
+
+    // ----- Artifacts -----
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/actions/runs/{run}/artifacts")
+    suspend fun getRunArtifacts(
+        @Path("owner") owner: String, @Path("repo") repo: String, @Path("run") run: Long,
+        @Query("per_page") perPage: Int = 100,
+    ): com.gitplay.app.data.model.GhArtifacts
+
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/actions/artifacts")
+    suspend fun getArtifacts(
+        @Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 50,
+    ): com.gitplay.app.data.model.GhArtifacts
 
     // ----- Branches -----
     @Headers("Cache-Control: no-cache")

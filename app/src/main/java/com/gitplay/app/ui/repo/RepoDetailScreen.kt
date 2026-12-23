@@ -73,6 +73,8 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     var runWorkflow by remember { mutableStateOf(false) }
     var confirmFork by remember { mutableStateOf(false) }
     var licenseDialog by remember { mutableStateOf(false) }
+    var customLicense by remember { mutableStateOf(false) }
+    var showArtifacts by remember { mutableStateOf(false) }
     val download = com.gitplay.app.ui.downloads.rememberDownloader()
     var addMenu by remember { mutableStateOf(false) }
     val watching by vm.watching.collectAsStateWithLifecycle()
@@ -167,6 +169,8 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                             }
                             if (repo.canWrite && !repo.archived) {
                                 DropdownMenuItem(text = { Text("Change license") }, onClick = { menu = false; licenseDialog = true })
+                                DropdownMenuItem(text = { Text("Custom license") }, onClick = { menu = false; customLicense = true })
+                                DropdownMenuItem(text = { Text("Build artifacts") }, onClick = { menu = false; showArtifacts = true })
                             }
                             if (watching != null) {
                                 DropdownMenuItem(
@@ -293,6 +297,8 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     if (renameFolder && inFolder) RenameFolderSheet(vm, path) { renameFolder = false }
     if (newRelease) ReleaseSheet(vm) { newRelease = false }
     if (runWorkflow) RunWorkflowSheet(vm, branchNames, current) { runWorkflow = false }
+    if (customLicense) CustomLicenseDialog(vm.defaultBranch(), onDismiss = { customLicense = false }) { customLicense = false; vm.setCustomLicense(it) }
+    if (showArtifacts) ArtifactsDialog(vm) { showArtifacts = false }
     if (licenseDialog) {
         val currentKey = (info as? UiState.Success)?.data?.license?.key.orEmpty()
         var pick by remember { mutableStateOf(currentKey) }

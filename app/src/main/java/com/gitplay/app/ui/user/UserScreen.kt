@@ -103,6 +103,8 @@ fun UserScreen(
     val repos by vm.repos.state.collectAsStateWithLifecycle()
     val followers by vm.followers.state.collectAsStateWithLifecycle()
     val followingList by vm.followingList.state.collectAsStateWithLifecycle()
+    val followsMe by vm.followsMe.collectAsStateWithLifecycle()
+    val myFollowing by vm.myFollowing.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -253,7 +255,7 @@ fun UserScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    item { ProfileHeader(u, vm.isMe, following, vm::toggleFollow, onShare = { shareText(context, "https://github.com/${u.login}") }) }
+                    item { ProfileHeader(u, vm.isMe, following, followsMe, vm::toggleFollow, onShare = { shareText(context, "https://github.com/${u.login}") }) }
                     item { SocialRow(u.twitter, socials) }
                     item {
                         StatStrip(
@@ -295,7 +297,7 @@ fun UserScreen(
                             }
                             pagerFooter(repos, vm.repos::loadMore, vm.repos::loadMore)
                         }
-                        1 -> peopleList(followers, "No followers yet", vm.followers::refresh, vm.followers::loadMore, actions)
+                        1 -> peopleList(followers, "No followers yet", vm.followers::refresh, vm.followers::loadMore, actions, myFollowing, vm::followBack)
                         else -> peopleList(followingList, "Not following anyone yet", vm.followingList::refresh, vm.followingList::loadMore, actions)
                     }
                 }
@@ -310,10 +312,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.peopleList(
     refresh: () -> Unit,
     more: () -> Unit,
     actions: Actions,
+    mine: Set<String>? = null,
+    onFollowBack: (String) -> Unit = {},
 ) {
     if (state.items.isEmpty()) item { ListStatus(state, emptyText, refresh) }
     items(state.items, key = { "u${it.id}" }) { person ->
-        UserRow(person, onClick = { actions.user(person.login) }, modifier = Modifier.padding(horizontal = ScreenPadding))
+        Row(Modifier.padding(horizontal = ScreenPadding), verticalAlignment = Alignment.CenterVertically) {
+            UserRow(person, onClick = { actions.user(person.login) }, modifier = Modifier.weight(1f))
+            if (mine != null && person.type != "Organization" && person.login.lowercase() !in mine) {
+                TextButton(onClick = { onFollowBack(person.login) }) { Text("Follow back") }
+            }
+        }
     }
     pagerFooter(state, more, more)
 }
@@ -328,7 +337,7 @@ private fun ListStatus(state: PageState<*>, emptyText: String, retry: () -> Unit
 }
 
 @Composable
-private fun ProfileHeader(user: GhUser, isMe: Boolean, following: Boolean?, onToggleFollow: () -> Unit, onShare: () -> Unit) {
+private fun ProfileHeader(user: GhUser, isMe: Boolean, following: Boolean?, followsMe: Boolean, onToggleFollow: () -> Unit, onShare: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -338,6 +347,7 @@ private fun ProfileHeader(user: GhUser, isMe: Boolean, following: Boolean?, onTo
                 Text("@${user.login}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (followsMe) Text("Follows you", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         user.about?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -361,7 +371,7 @@ private fun ProfileHeader(user: GhUser, isMe: Boolean, following: Boolean?, onTo
             if (following == true) {
                 OutlinedButton(onClick = onToggleFollow, modifier = Modifier.fillMaxWidth()) { Text("Following") }
             } else {
-                Button(onClick = onToggleFollow, enabled = following != null, modifier = Modifier.fillMaxWidth()) { Text("Follow") }
+                Button(onClick = onToggleFollow, enabled = following != null, modifier = Modifier.fillMaxWidth()) { Text(if (followsMe) "Follow back" else "Follow") }
             }
         }
     }

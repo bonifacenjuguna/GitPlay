@@ -679,6 +679,8 @@ class UploadViewModel(
                     },
                     onCommitting = { _stage.value = CommitStage.Committing },
                 )
+                val tagNote = gitHub.tagAfterCommit(owner, name, form.tag, sha)
+                if (tagNote != null) _error.value = tagNote
                 val target = if (createBranch) form.branchName.trim() else (baseBranch ?: snapshot.branch)
                 _result.value = CommitResult(target, sha, added, modified, toDelete.size, toWrite.sumOf { it.size }, createBranch, message.lineSequence().first())
                 if (createBranch && form.openPr) {

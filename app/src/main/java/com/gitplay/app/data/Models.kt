@@ -597,3 +597,17 @@ data class GhGist(
     val title: String
         get() = description?.takeIf { it.isNotBlank() } ?: files.keys.firstOrNull() ?: "Untitled gist"
 }
+
+// ---------- Actions artifacts ----------
+
+@Serializable
+data class GhArtifact(
+    val id: Long = 0,
+    val name: String = "",
+    @SerialName("size_in_bytes") val size: Long = 0,
+    val expired: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class GhArtifacts(val artifacts: List<GhArtifact> = emptyList())

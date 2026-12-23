@@ -825,6 +825,8 @@ private fun CommitCard(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
+        CommitTypeChips(form.message) { onChange(form.copy(message = it)) }
+        TagField(form.tag, { onChange(form.copy(tag = it)) }, enabled)
         if (describe) {
             OutlinedTextField(
                 value = form.description,

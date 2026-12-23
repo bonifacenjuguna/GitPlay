@@ -2,6 +2,11 @@
 
 package com.gitplay.app.ui.edit
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import com.gitplay.app.data.RefName
+import com.gitplay.app.data.CommitType
 import com.gitplay.app.ui.components.liquidGlass
 import com.gitplay.app.ui.components.rememberAmbient
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -175,6 +180,7 @@ fun CommitOptions(
     modifier: Modifier = Modifier,
 ) {
     FormSection("Commit", modifier) {
+        CommitTypeChips(form.message) { onChange(form.copy(message = it)) }
         OutlinedTextField(
             value = form.message,
             onValueChange = { onChange(form.copy(message = it)) },
@@ -192,6 +198,7 @@ fun CommitOptions(
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
+        TagField(form.tag, { onChange(form.copy(tag = it)) })
         Column {
             Choice(
                 selected = !form.newBranch,
@@ -261,9 +268,17 @@ fun TypeToConfirmDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = typed.trim() == phrase) {
-                Text(confirmLabel, color = MaterialTheme.colorScheme.error)
-            }
+            // Faded until the words match, then solid deep red.
+            androidx.compose.material3.Button(
+                onClick = onConfirm,
+                enabled = typed.trim() == phrase,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFFB3141D),
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                    disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    disabledContentColor = MaterialTheme.colorScheme.error.copy(alpha = 0.38f),
+                ),
+            ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -271,3 +286,32 @@ fun TypeToConfirmDialog(
 
 /** Standard padding for the scrolling body of a form screen. */
 fun Modifier.formPadding(): Modifier = this.padding(horizontal = ScreenPadding, vertical = 8.dp)
+
+/** One tap puts "feat:", "fix:" and so on in front of the message. */
+@Composable
+internal fun CommitTypeChips(message: String, onChange: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (type in CommitType.ALL) {
+            FilterChip(selected = CommitType.of(message) == type, onClick = { onChange(CommitType.apply(message, type)) }, label = { Text(type) })
+        }
+    }
+}
+
+@Composable
+internal fun TagField(tag: String, onChange: (String) -> Unit, enabled: Boolean = true) {
+    val problem = if (tag.isBlank()) null else RefName.problem(tag)
+    OutlinedTextField(
+        value = tag,
+        onValueChange = onChange,
+        label = { Text("Tag this commit (optional)") },
+        placeholder = { Text("v1.0.0") },
+        supportingText = problem?.let { { Text(it) } },
+        isError = problem != null,
+        singleLine = true,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}

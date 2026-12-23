@@ -39,11 +39,32 @@ class UserViewModel(
     val followers = Pager<GhUser>(viewModelScope) { page -> gitHub.followers(login, page) to null }
     val followingList = Pager<GhUser>(viewModelScope) { page -> gitHub.following(login, page) to null }
 
+    private val _followsMe = MutableStateFlow(false)
+    /** This person follows you, so the button can offer to follow back. */
+    val followsMe = _followsMe.asStateFlow()
+    private val _myFollowing = MutableStateFlow<Set<String>?>(null)
+    /** On your own profile: who you follow, for the Follow back buttons in your followers list. */
+    val myFollowing = _myFollowing.asStateFlow()
+
+    fun followBack(person: String) {
+        val before = _myFollowing.value ?: return
+        _myFollowing.value = before + person.lowercase()
+        viewModelScope.launch {
+            safeCall { gitHub.setFollowing(person, true) }.onFailure {
+                _myFollowing.update { set -> set?.minus(person.lowercase()) }
+                _messages.tryEmit("Couldn’t follow $person. ${it.toUserMessage()}")
+            }
+        }
+    }
+
     init {
         load()
         repos.ensureLoaded()
         if (!isMe) {
             viewModelScope.launch { _following.value = safeCall { gitHub.isFollowing(login) }.getOrNull() }
+            viewModelScope.launch { _followsMe.value = safeCall { gitHub.followsMe(login) }.getOrDefault(false) }
+        } else {
+            viewModelScope.launch { _myFollowing.value = safeCall { gitHub.myFollowing() }.getOrNull() }
         }
     }
 

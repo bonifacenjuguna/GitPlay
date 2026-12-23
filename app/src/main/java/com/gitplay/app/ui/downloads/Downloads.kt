@@ -378,6 +378,18 @@ object Downloads {
         }.getOrNull()
     }
 
+    /** Copies any file picked on the phone (images too) into Downloads/GitPlay, byte for byte. */
+    suspend fun importFile(c: Context, name: String, source: Uri): Download? = withContext(Dispatchers.IO) {
+        runCatching {
+            val mime = mimeFor(name)
+            val (uri, size) = write(c, name, mime) { out -> openIn(c, source).use { it.copyTo(out) } }
+            val entry = Download(displayName(c, uri) ?: name, uri.toString(), size, System.currentTimeMillis(), mime)
+            markStudio(c, entry.uri)
+            save(c, listOf(entry) + list(c))
+            entry
+        }.getOrNull()
+    }
+
     /** Files made in Studio (new, pasted, duplicated or copied from a repository to edit). Everything else here was downloaded. */
     fun studioUris(c: Context): Set<String> = prefs(c).getStringSet("studio_uris", emptySet()).orEmpty().toSet()
 
@@ -433,6 +445,15 @@ object Downloads {
     // ---------- Starting a download ----------
 
     /** A repository as a ZIP. */
+    /** A file a workflow built (an APK, say). GitHub always wraps it in a zip. */
+    fun startArtifact(context: Context, owner: String, repo: String, id: Long, artifact: String) {
+        val app = context.applicationContext as GitPlayApp
+        val safe = artifact.replace(Regex("[^A-Za-z0-9._-]+"), "-").ifBlank { "artifact" }
+        val url = "https://api.github.com".toHttpUrl().newBuilder()
+            .addPathSegments("repos/$owner/$repo/actions/artifacts/$id/zip").build()
+        enqueue(app, repo, "$safe-$id.zip", "application/zip", Request.Builder().url(url).cacheControl(NO_STORE).build(), expected = -1)
+    }
+
     fun start(context: Context, owner: String, repo: String, ref: String) {
         val app = context.applicationContext as GitPlayApp
         val name = "$repo-${ref.replace('/', '-')}-${System.currentTimeMillis() / 1000}.zip"

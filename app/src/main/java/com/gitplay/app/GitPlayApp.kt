@@ -122,6 +122,7 @@ class AppContainer(context: Context) {
         .cache(httpCache)
         .addInterceptor(StatsInterceptor(stats))
         .addInterceptor(AuthInterceptor(tokenStore))
+        .addInterceptor(com.gitplay.app.data.RateGateInterceptor()) // stops asking while GitHub says to wait
         .addInterceptor(com.gitplay.app.data.RetryInterceptor()) // repeats a read when the connection drops
         .addNetworkInterceptor(RevalidateInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -150,10 +151,16 @@ class AppContainer(context: Context) {
     /** Public feedback board on the website. */
     val feedback = com.gitplay.app.data.FeedbackClient(plainClient)
 
-    val gitHub = GitHubRepository(api).also { repo ->
-        // After any write, drop cached reads (GitHub allows caching for 60 s) so edits show up immediately.
-        repo.onWrite = { runCatching { httpCache.evictAll() } }
+    val gitHub = GitHubRepository(api)
+    /** Deleted things, and repositories that haven't been published. Both live in app-private storage. */
+    val trash = com.gitplay.app.data.TrashStore(File(context.filesDir, "trash"))
+    val localRepos = com.gitplay.app.local.LocalRepoStore(File(context.filesDir, "local-repos"))
+
+    init {
+        gitHub.trash = trash
+        gitHub.account = { tokenStore.activeLogin.value }
     }
+
     val releaseUploader = com.gitplay.app.data.upload.ReleaseUploader(appContext, apiClient, gitHub, tokenStore)
     val projects = com.gitplay.app.data.ProjectsClient(api)
     val auth = AuthRepository(oauthApi, tokenStore, context)
@@ -193,6 +200,8 @@ class AppContainer(context: Context) {
         prefs.wipeEverything()
         // Unsaved editor text is kept in app-private drafts; erasing everything must take them too.
         runCatching { java.io.File(appContext.filesDir, "editor-drafts").deleteRecursively() }
+        runCatching { java.io.File(appContext.filesDir, "trash").deleteRecursively() }
+        runCatching { java.io.File(appContext.filesDir, "local-repos").deleteRecursively() }
         listOf("gitplay_stats", "gitplay_login", "feedback_card", "gitplay_widgets", "gitplay_studio").forEach {
             appContext.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }

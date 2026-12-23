@@ -1,5 +1,6 @@
 package com.gitplay.app.ui
 
+import com.gitplay.app.data.RefName
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -44,6 +45,8 @@ data class CommitForm(
     val newBranch: Boolean = false,
     val branchName: String = "",
     val openPr: Boolean = true,
+    /** A Git tag to put on the new commit, for example v1.2.0. Blank for none. */
+    val tag: String = "",
 )
 
 /** The title, then a blank line and the description when there is one: the shape Git uses for a commit body. */
@@ -242,6 +245,7 @@ class FileEditorViewModel(
             path.isEmpty() || path.endsWith("/") -> { _error.value = "Enter a file name, for example docs/notes.md."; return }
             f.commit.newBranch && f.commit.branchName.isBlank() -> { _error.value = "Enter a name for the new branch."; return }
             !isNew && path == originalPath && f.text == originalText -> { _error.value = "There’s nothing to commit yet."; return }
+            f.commit.tag.isNotBlank() && RefName.problem(f.commit.tag) != null -> { _error.value = "Tag: " + RefName.problem(f.commit.tag); return }
         }
         _saving.value = true
         _error.value = null
@@ -258,7 +262,7 @@ class FileEditorViewModel(
                     }
                 )
                 val bytes = (if (crlf) f.text.replace("\n", "\r\n") else f.text).toByteArray(Charsets.UTF_8)
-                when {
+                val written = when {
                     isNew -> gitHub.saveFile(owner, name, path, message, bytes, null, target)
                     path == originalPath -> gitHub.saveFile(owner, name, path, message, bytes, originalSha, target)
                     else -> {
@@ -267,6 +271,9 @@ class FileEditorViewModel(
                         gitHub.removeFile(owner, name, originalPath, message, originalSha, target)
                     }
                 }
+                // The commit is already in: a tag that can't be made is reported, not treated as a failed commit.
+                val tagNote = gitHub.tagAfterCommit(owner, name, f.commit.tag, written.commit?.sha)
+                if (tagNote != null) android.widget.Toast.makeText(app, tagNote, android.widget.Toast.LENGTH_LONG).show()
                 target
             }
             result.fold(
@@ -491,6 +498,19 @@ class RepoSettingsViewModel(
                     onSaved(it.name)
                 },
                 onFailure = { _messages.tryEmit("Couldn’t save. ${it.toUserMessage()}") },
+            )
+            _saving.value = false
+        }
+    }
+
+    /** Keeps everything: the repository is renamed and archived until you restore it or delete it from the trash. */
+    fun moveToTrash(onDone: () -> Unit) {
+        if (_saving.value) return
+        _saving.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.trashRepo(owner, name) }.fold(
+                onSuccess = { onDone() },
+                onFailure = { _messages.tryEmit("Couldn’t move to trash. ${it.toUserMessage()}") },
             )
             _saving.value = false
         }
