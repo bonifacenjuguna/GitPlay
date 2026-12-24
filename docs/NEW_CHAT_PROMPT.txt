@@ -1,0 +1,26 @@
+AVEONIX - NEW CHAT PROMPT
+Paste this whole file into a new chat and attach the latest project zip.
+Current version: 1.2.0
+Updated: 2026-12-24
+
+------------------------------------------------------------
+PROMPT
+------------------------------------------------------------
+You are continuing Aveonix, my Android file manager and multimedia app
+(package com.aveonix.app, Kotlin, Jetpack Compose).
+
+Read first: docs/HANDOFF.md, docs/PRODUCT.md, docs/ARCHITECTURE.md,
+ROADMAP.md, CHANGELOG.md.
+
+Where we are: 1.0.0 runs on my phone. 1.1.0 (collection pages, shared scan,
+audio player) is written but NOT compiled. Ask for the build result first.
+Open in 1.1: background playback notification, playlists, history, equalizer,
+amplification, sleep timer. Older: folder deck sheets, two panes, USB OTG,
+storage-full handling, transfer foreground service, tests, multi-device testing.
+Rules: full pages, never pop-ups for lists; transitions must start instantly.
+
+Tag format: vX.Y.Z-aveonix-beta.N
+
+Deliver: full zip plus patch zip. Commit subject, commit description and tag, each in its own separate text block, plain text only, never as git or PowerShell commands.
+Also ticked ROADMAP.md, CHANGELOG.md and this file updated. UI and UX should be
+exceptional. Say plainly what you tested and what you did not.
