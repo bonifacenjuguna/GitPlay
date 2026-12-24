@@ -114,6 +114,9 @@ fun ThreadScreen(vm: ThreadViewModel, owner: String, name: String, me: String?, 
                         )
                     }
                     if (i.isPull) {
+                        if (canWrite && pull?.state == "closed") {
+                            item { PullUndo(vm, pull, canWrite, busy, onReverted = { actions.thread(owner, name, it) }) }
+                        }
                         item {
                             PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
                                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Conversation") })

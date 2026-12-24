@@ -1,167 +1,34 @@
-# Aveonix Roadmap
+# GitPlay roadmap
 
-Current version: 1.2.0
+## Multi-Provider Account Support
 
-`[x]` built  ·  `[ ]` not started. A version is **confirmed** only after CI is green and the phone checklist in [docs/QUALITY.md](docs/QUALITY.md) passes.
+Expand GitPlay to support four Git platforms:
 
-| Version | Theme | Status |
-|---|---|---|
-| 0.1 | App shell and browsing | ✅ Done (runs on a phone; text visibility fixed in 0.2) |
-| 0.2 | File operations | Runs on a phone; checklist not confirmed |
-| 0.3 | Safety | Runs on a phone; storage-full handling open |
-| 0.4 | Finding files | Runs on a phone |
-| 0.5 | Quick access | Runs on a phone |
-| 0.6 | Power browsing | Runs on a phone; folder sheets and OTG open |
-| 1.0 | First release | Runs on a phone; multi-device testing open |
-| 1.1 | Audio | Partly built, not compiled; background notification, playlists, equalizer open |
-| 0.6 to 3.2 | Later features to smart tools | Planned |
+1. GitHub (existing)
+2. GitLab
+3. Bitbucket
+4. Azure DevOps
 
-## Version 0.1 App shell and browsing ✅
+### Requirements
 
-- [x] Create the project with Kotlin and Compose.
-- [x] Add light and AMOLED themes, bottom navigation and side drawer.
-- [x] Ask for storage access.
-- [x] List folders and files, and open folders.
-- [x] Folder unfold and tab transitions.
-- [x] Three shared motion springs.
-- [x] First launch, permission, empty, loading and error states.
+- Add sign-in and account connection options for all four providers.
+- Support multiple accounts, including multiple accounts from the same provider.
+- Treat each connected account as another account in GitPlay, regardless of its provider.
+- Allow users to switch between connected accounts.
+- Maintain one consistent UI/UX across all providers.
+- Keep the same navigation, design language and interaction patterns.
+- Provide provider-specific features and capabilities where available.
+- Preserve the existing GitHub functionality.
 
-Delivered beyond the plan in 0.1:
+**Goal:** One GitPlay application supporting four Git platforms, multiple accounts and a consistent user experience, with features adapting to the selected provider.
 
-- [x] Folder sheet follows the Android back gesture and can be cancelled halfway
-- [x] Breadcrumbs, natural name order, memory card roots
-- [x] Open a file with another app until previews arrive
-- [x] Reduce motion switch and saved theme choice
-- [x] Unit tests, project rules, GitHub Actions for checks and releases
+## Provider roadmaps
 
-## Version 0.2 File operations
+Each provider has its own roadmap file. This file stays the overview for the multi-provider work.
 
-- [x] Create folders and rename.
-- [x] Delete with confirmation.
-- [x] Copy and move.
-- [x] Multi-select and share.
-- [x] Long-press lift, Carry and rename transitions.
-
-Also delivered in 0.2:
-
-- [x] Fix: titles, names and icons were black on black
-- [x] Draggable carry stack, hold-to-delete, progress with cancel
-- [x] Home tiles with item counts, folder summaries, New folder button
-
-## Version 0.3 Safety
-
-- [x] Trash bin with restore.
-- [x] Undo.
-- [x] Transfer progress and pause.
-- [x] Name-clash prompts.
-- [x] Delete, undo and progress animations.
-- [ ] Storage-full handling.
-
-## Version 0.4 Finding files
-
-- [x] Search by name.
-- [x] Sort and filter.
-- [x] Grid and list layouts.
-- [x] File-type recognition and thumbnails.
-- [x] Search, sort and layout transitions.
-
-## Version 0.5 Quick access
-
-- [x] Favorites.
-- [x] Recent files.
-- [x] Hidden file toggle.
-- [x] File properties and metadata.
-
-## Version 0.6 Power browsing
-
-- [ ] Deck sheets for open folders, with two panes on wide screens.
-- [ ] USB OTG drives.
-- [x] Batch rename with preview.
-
-## Version 1.0 First release
-
-- [x] Image preview.
-- [x] Text preview.
-- [ ] Accent colors and polish.
-- [ ] Test on several devices and release.
-- [ ] Image and text preview transitions; performance check.
-
-## Version 1.1 Audio
-
-- [x] Basic playback.
-- [ ] Background playback and notification.
-- [ ] Queues, playlists and history.
-- [ ] Equalizer, amplification, speed and sleep timer.
-- [x] Morphing audio player.
-
-## Version 1.2 Video
-
-- [ ] Basic playback with resume.
-- [ ] Gestures and orientation.
-- [ ] Subtitles and audio tracks.
-- [ ] Display modes and zoom.
-- [ ] Picture-in-Picture.
-- [ ] Video shrink-to-window transition.
-
-## Version 1.3 Image viewer
-
-- [ ] Zoom, pan and rotate.
-- [ ] Fit, fill and crop modes.
-- [ ] Slideshow and animated images.
-- [ ] Image metadata.
-
-## Version 1.4 Everyday extras
-
-- [ ] Home screen shortcuts.
-- [ ] Widgets.
-- [ ] Settings and playlist backup.
-
-## Version 2.0 Documents and archives
-
-- [ ] PDF preview.
-- [ ] Markdown, JSON, XML, CSV and HTML previews.
-- [ ] Browse archives.
-- [ ] Compress and extract.
-
-## Version 2.1 Storage care
-
-- [ ] Storage analysis dashboard.
-- [ ] Duplicate detection.
-- [ ] Cleanup assistant.
-- [ ] Hashing and integrity checks.
-
-## Version 2.2 Security and apps
-
-- [ ] App lock.
-- [ ] Hidden vault.
-- [ ] APK and app manager.
-
-## Version 2.3 Organisation
-
-- [ ] Tags.
-- [ ] Saved searches.
-
-## Version 3.0 Network
-
-- [ ] SMB.
-- [ ] FTP.
-- [ ] SFTP.
-
-## Version 3.1 Cloud
-
-- [ ] Google Drive.
-- [ ] Dropbox.
-- [ ] OneDrive.
-
-## Version 3.2 Smart tools
-
-- [ ] Folder rules.
-- [ ] Search inside files.
-
-## Later
-
-- [ ] Device-to-device transfer and synchronization.
-- [ ] Desktop application.
-- [ ] Editors, media conversion, downloads and more encryption.
-
-The order may change as the project progresses.
+| Provider | Roadmap | Status |
+| --- | --- | --- |
+| GitHub | [GITHUB_ROADMAP.md](GITHUB_ROADMAP.md) | Existing, feature work continues there |
+| GitLab | [GITLAB_ROADMAP.md](GITLAB_ROADMAP.md) | Roadmap to be added |
+| Bitbucket | [BITBUCKET_ROADMAP.md](BITBUCKET_ROADMAP.md) | Roadmap to be added |
+| Azure DevOps | [AZURE_DEVOPS_ROADMAP.md](AZURE_DEVOPS_ROADMAP.md) | Roadmap to be added |

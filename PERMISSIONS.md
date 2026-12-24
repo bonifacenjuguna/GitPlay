@@ -35,6 +35,12 @@ Notes
 - GitHub can still refuse some things to GitHub Apps (for example creating repositories in a personal account).
   GitPlay shows GitHub's own message when that happens.
 
+## Contributing to other people’s repositories
+
+**Contribute a change** forks the repository, creates a branch in your fork and opens a pull request against the original. An OAuth App sign-in with `repo` can do this for public repositories. A GitHub App token is usually refused (403) for repositories the app is not installed on; GitPlay then offers GitHub’s own fork or compare page instead.
+
+Reverting a merged pull request (GraphQL `revertPullRequest`) needs Pull requests and Contents write. Deleting workflow runs needs Actions write.
+
 ## OAuth App
 
 `/api/auth/start` and the device-flow fallback request `repo workflow gist write:org admin:org user delete_repo project`.

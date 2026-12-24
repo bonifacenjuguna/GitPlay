@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -103,6 +104,20 @@ fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
     val canWrite by vm.canWrite.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var menu by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
+    if (askDelete) {
+        AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text("Delete this run?") },
+            text = { Text("Its logs and artifacts are deleted too. This can’t be undone.") },
+            confirmButton = {
+                TextButton(onClick = { askDelete = false; vm.delete(onDone = actions.back) }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
+        )
+    }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val isWatched = watched.any { it.runId == vm.runId }
 
@@ -147,6 +162,10 @@ fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
                                 if (run.conclusion in FAILED_CONCLUSIONS) {
                                     DropdownMenuItem(text = { Text("Re-run failed jobs") }, onClick = { menu = false; vm.rerun(true) })
                                 }
+                                DropdownMenuItem(
+                                    text = { Text("Delete run", color = MaterialTheme.colorScheme.error) },
+                                    onClick = { menu = false; askDelete = true },
+                                )
                             }
                         }
                     }

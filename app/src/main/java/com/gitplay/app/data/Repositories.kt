@@ -194,6 +194,9 @@ private fun httpMessage(e: HttpException): String {
 private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
 private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
+/** The most runs one clean-up deletes; GitHub’s filtered lists stop at this many too. */
+const val RUN_DELETE_LIMIT = 1000
+
 class GitHubRepository(private val api: GitHubApi) {
 
     // ----- Account -----
@@ -1418,6 +1421,58 @@ class GitHubRepository(private val api: GitHubApi) {
         )
     }
 
+    suspend fun branchExists(owner: String, name: String, branch: String): Boolean = try {
+        api.getBranchRef(owner, name, encodePath(branch))
+        true
+    } catch (e: HttpException) {
+        if (e.code() == 404) false else throw e
+    }
+
+    /** Brings back a deleted branch at the commit [sha]. */
+    suspend fun restoreBranch(owner: String, name: String, branch: String, sha: String) = write {
+        api.createRef(
+            owner, name,
+            buildJsonObject {
+                put("ref", "refs/heads/$branch")
+                put("sha", sha)
+            },
+        )
+    }
+
+    // ----- Contributing to someone else's repository -----
+
+    private val startBranches = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The branch a repository screen should open on, once. */
+    fun takeStartBranch(owner: String, name: String): String? = startBranches.remove("$owner/$name".lowercase())
+
+    /**
+     * Forks the repository (or reuses your fork) and makes [branch] in the fork from the latest upstream commit.
+     * Returns the fork, which opens on that branch.
+     */
+    suspend fun prepareFork(owner: String, name: String, branch: String): GhRepo {
+        val upstream = api.getRepo(owner, name)
+        val sha = api.getBranchRef(owner, name, encodePath(upstream.defaultBranch)).obj?.sha
+            ?: throw AuthException("Couldn’t find the branch “${upstream.defaultBranch}”.")
+        val fork = fork(owner, name)
+        var attempt = 0
+        while (true) {
+            try {
+                restoreBranch(fork.owner.login, fork.name, branch.trim(), sha)
+                break
+            } catch (e: HttpException) {
+                if (errorDetail(e)?.contains("already exists", ignoreCase = true) == true) {
+                    throw AuthException("Your fork already has a branch named “${branch.trim()}”. Choose another name.")
+                }
+                // A new fork takes a few seconds before it accepts branches.
+                if (e.code() !in listOf(404, 409, 422) || ++attempt >= 15) throw e
+                kotlinx.coroutines.delay(2000)
+            }
+        }
+        startBranches["${fork.owner.login}/${fork.name}".lowercase()] = branch.trim()
+        return fork
+    }
+
     /** Where deleted things are remembered; set by the app container. */
     var trash: TrashStore? = null
     var account: () -> String? = { null }
@@ -1554,6 +1609,26 @@ class GitHubRepository(private val api: GitHubApi) {
         }
     }
 
+    /**
+     * Opens a new pull request that undoes a merged one (GitHub has no "unmerge"). GraphQL only.
+     * Returns the new pull request's number.
+     */
+    suspend fun revertPull(nodeId: String): Int = write {
+        val query = "mutation(\$id: ID!) { revertPullRequest(input: {pullRequestId: \$id}) { revertPullRequest { number } } }"
+        val res = api.graphql(buildJsonObject {
+            put("query", query)
+            put("variables", buildJsonObject { put("id", nodeId) })
+        })
+        val number = ((res["data"] as? JsonObject)?.get("revertPullRequest") as? JsonObject)
+            ?.get("revertPullRequest")?.let { it as? JsonObject }
+            ?.get("number")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        number ?: throw AuthException(
+            (res["errors"] as? JsonArray)?.firstNotNullOfOrNull {
+                (it as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull
+            } ?: "GitHub couldn’t revert this pull request. It may conflict with later changes.",
+        )
+    }
+
     suspend fun reviews(owner: String, name: String, number: Int): List<GhReview> = api.getReviews(owner, name, number)
 
     /** [event] is APPROVE, REQUEST_CHANGES or COMMENT. */
@@ -1574,6 +1649,33 @@ class GitHubRepository(private val api: GitHubApi) {
     }
 
     suspend fun cancelRun(owner: String, name: String, runId: Long) = write { ensureOk(api.cancelRun(owner, name, runId)) }
+
+    private val _deletedRuns = MutableSharedFlow<Long>(extraBufferCapacity = RUN_DELETE_LIMIT)
+
+    /** Ids of runs deleted from this app, so open lists can drop them. */
+    val deletedRuns: SharedFlow<Long> = _deletedRuns.asSharedFlow()
+
+    /** Ids of the runs that ended as [status], newest first, at most [RUN_DELETE_LIMIT]. */
+    suspend fun runIdsWithStatus(owner: String, name: String, status: String): List<Long> {
+        val ids = LinkedHashSet<Long>()
+        var page = 1
+        while (ids.size < RUN_DELETE_LIMIT) {
+            val runs = api.getRunsWithStatus(owner, name, status, page++).runs
+            runs.forEach { ids.add(it.id) }
+            if (runs.size < 100) break
+        }
+        return ids.take(RUN_DELETE_LIMIT)
+    }
+
+    /** Deletes one run with its logs and artifacts. A run that is already gone counts as deleted. */
+    suspend fun deleteRun(owner: String, name: String, runId: Long) {
+        val response = api.deleteRun(owner, name, runId)
+        if (response.code() != 404) ensureOk(response)
+        _deletedRuns.tryEmit(runId)
+    }
+
+    /** Call once after a delete or a batch of deletes, so cached lists aren't served again. */
+    suspend fun runsDeleted() = write { }
 
     suspend fun workflows(owner: String, name: String): List<GhWorkflow> =
         api.getWorkflows(owner, name).workflows.filter { it.state == "active" }

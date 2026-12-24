@@ -756,6 +756,24 @@ interface GitHubApi {
     ): GhReview
 
     // ----- Actions -----
+    @DELETE("repos/{owner}/{repo}/actions/runs/{run_id}")
+    suspend fun deleteRun(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("run_id") runId: Long,
+    ): retrofit2.Response<Unit>
+
+    /** Runs with one conclusion (failure, cancelled …), always revalidated: the list is about to be deleted. */
+    @Headers("Cache-Control: no-cache")
+    @GET("repos/{owner}/{repo}/actions/runs")
+    suspend fun getRunsWithStatus(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("status") status: String,
+        @Query("page") page: Int,
+        @Query("per_page") perPage: Int = 100,
+    ): GhRuns
+
     @POST("repos/{owner}/{repo}/actions/runs/{run_id}/rerun")
     suspend fun rerunRun(
         @Path("owner") owner: String,

@@ -35,7 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private class Picked(val all: List<Uri>, val clashes: Map<Uri, String>)
+private class PendingAssets(val all: List<Uri>, val clashes: Map<Uri, String>)
 
 /** Returns a function that opens the file picker for [release], asking first before replacing anything. */
 @Composable
@@ -43,7 +43,7 @@ fun rememberAssetPicker(owner: String, repo: String, release: GhRelease): () -> 
     val context = LocalContext.current
     val uploader = (context.applicationContext as GitPlayApp).container.releaseUploader
     val scope = rememberCoroutineScope()
-    var confirm by remember { mutableStateOf<Picked?>(null) }
+    var confirm by remember { mutableStateOf<PendingAssets?>(null) }
     val withNotifications = rememberNotificationAsk()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -54,7 +54,7 @@ fun rememberAssetPicker(owner: String, repo: String, release: GhRelease): () -> 
                     if (release.assets.any { sameAssetName(it.name, name) }) uri to name else null
                 }.toMap()
             }
-            if (clashes.isEmpty()) withNotifications { uploader.add(owner, repo, release.id, uris) } else confirm = Picked(uris, clashes)
+            if (clashes.isEmpty()) withNotifications { uploader.add(owner, repo, release.id, uris) } else confirm = PendingAssets(uris, clashes)
         }
     }
 

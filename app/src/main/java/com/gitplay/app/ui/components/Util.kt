@@ -98,6 +98,7 @@ object Ic {
     val Clipboard = R.drawable.ic_clipboard
     val PinFilled = R.drawable.ic_pin_filled
     val PinOutline = R.drawable.ic_pin_outline
+    val Trash = R.drawable.ic_trash
 }
 
 fun relativeTime(iso: String?): String {

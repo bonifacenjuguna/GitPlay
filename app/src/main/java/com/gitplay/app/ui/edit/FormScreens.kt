@@ -72,6 +72,11 @@ fun NewPullScreen(vm: NewPullViewModel, actions: Actions) {
     val compare by vm.compare.collectAsStateWithLifecycle()
     val creating by vm.creating.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val parent by vm.parent.collectAsStateWithLifecycle()
+    val toParent by vm.toParent.collectAsStateWithLifecycle()
+    val baseNames by vm.baseNames.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    val across = toParent && parent != null
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -84,10 +89,13 @@ fun NewPullScreen(vm: NewPullViewModel, actions: Actions) {
                 val names = b.data.map { it.name }
                 val ahead = (compare as? UiState.Success)?.data
                 FormBody(padding) {
+                    parent?.let { p ->
+                        SwitchRow("Send to ${p.owner.login}/${p.name}", toParent, vm::setToParent, subtitle = "The repository this one was forked from.")
+                    }
                     DropdownField("Compare (your changes)", form.head, names, vm::setHead)
-                    DropdownField("Into (base branch)", form.base, names, vm::setBase)
+                    DropdownField("Into (base branch)", form.base, baseNames, vm::setBase)
                     when (val c = compare) {
-                        null -> InfoNote(if (form.head == form.base && form.head.isNotBlank()) "Pick two different branches." else "Choose the branches to compare.")
+                        null -> InfoNote(if (!across && form.head == form.base && form.head.isNotBlank()) "Pick two different branches." else "Choose the branches to compare.")
                         UiState.Loading -> InfoNote("Comparing…")
                         is UiState.Error -> ErrorNote(c.message)
                         is UiState.Success -> InfoNote(
@@ -115,9 +123,12 @@ fun NewPullScreen(vm: NewPullViewModel, actions: Actions) {
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
                     SwitchRow("Create as draft", form.draft, vm::setDraft, subtitle = "Draft pull requests can’t be merged until marked ready for review. You can do that from the pull request.")
-                    error?.let { ErrorNote(it) }
+                    error?.let {
+                        ErrorNote(it)
+                        TextButton(onClick = { uriHandler.openUri(vm.webUrl()) }) { Text("Open it on GitHub instead") }
+                    }
                     Button(
-                        onClick = { vm.create { number -> actions.threadFromEditor(vm.owner, vm.name, number) } },
+                        onClick = { vm.create { o, n, number -> actions.threadFromEditor(o, n, number) } },
                         enabled = !creating && (ahead == null || ahead.aheadBy > 0),
                         modifier = Modifier.fillMaxWidth(),
                     ) {

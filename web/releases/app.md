@@ -5,6 +5,14 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.1.0-alpha.2 — 2026-12-24
+- Revert: undo a merged pull request by opening a new one that reverses it
+- Pull request branches: restore a deleted branch, or delete one that is finished with, from a closed pull request
+- Contribute: fork a repository you can’t write to, start a branch and work there
+- Pull requests from forks: send changes from your fork to the original repository, with a GitHub page as a fallback
+- Delete a run: remove a finished workflow run, with its logs and artifacts, from its menu
+- Clean up Actions: delete all failed, cancelled or skipped runs of a repository in one go, with progress and a Stop button
+
 ## v3.1.0-alpha.1 — 2026-12-23
 - Manage a repository: invite and remove collaborators, set permission levels, cancel invitations, add public deploy keys, edit topics, webhooks, Actions variables and branch protection, and transfer ownership
 - Invitations: accept or decline repositories others invite you to

@@ -90,7 +90,7 @@ fun LazyListScope.releasesTab(vm: RepoDetailViewModel, canWrite: Boolean = false
 
 // ---------- Actions ----------
 
-fun LazyListScope.actionsTab(vm: RepoDetailViewModel, actions: Actions, watch: WatchController) {
+fun LazyListScope.actionsTab(vm: RepoDetailViewModel, actions: Actions, watch: WatchController, canWrite: Boolean = false) {
     item(key = "runs") {
         val state by vm.runs.state.collectAsStateWithLifecycle()
         val watched by watch.prefs.watchedRuns.collectAsStateWithLifecycle()
@@ -112,6 +112,7 @@ fun LazyListScope.actionsTab(vm: RepoDetailViewModel, actions: Actions, watch: W
                 state.error != null && state.items.isEmpty() -> ErrorState(state.error.orEmpty(), vm.runs::refresh)
                 state.items.isEmpty() -> MessageState(painterResource(Ic.Play), "No workflow runs", "GitHub Actions hasn’t run in this repository.")
                 else -> {
+                    if (canWrite) RunCleanupRow(vm)
                     state.items.forEach { run ->
                         RunRow(
                             run = run,

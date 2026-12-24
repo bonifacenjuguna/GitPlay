@@ -12,6 +12,7 @@ import com.gitplay.app.data.model.GhBranch
 import com.gitplay.app.data.model.GhCompare
 import com.gitplay.app.data.model.GhGist
 import com.gitplay.app.data.model.GhRepo
+import com.gitplay.app.data.model.GhRepoParent
 import com.gitplay.app.data.model.GhUser
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
@@ -305,10 +306,19 @@ class NewPullViewModel(
     private val gitHub: GitHubRepository,
     val owner: String,
     val name: String,
-    initialHead: String?,
+    private val initialHead: String?,
 ) : ViewModel() {
     private val _branches = MutableStateFlow<UiState<List<GhBranch>>>(UiState.Loading)
+    /** Branches that can be merged from (this repository's). */
     val branches: StateFlow<UiState<List<GhBranch>>> = _branches.asStateFlow()
+    private val _baseNames = MutableStateFlow<List<String>>(emptyList())
+    /** Branches that can be merged into: the parent's when sending from a fork. */
+    val baseNames: StateFlow<List<String>> = _baseNames.asStateFlow()
+    private val _parent = MutableStateFlow<GhRepoParent?>(null)
+    /** Set when this repository is a fork. */
+    val parent: StateFlow<GhRepoParent?> = _parent.asStateFlow()
+    private val _toParent = MutableStateFlow(true)
+    val toParent: StateFlow<Boolean> = _toParent.asStateFlow()
     private val _form = MutableStateFlow(PullForm(head = initialHead.orEmpty()))
     val form: StateFlow<PullForm> = _form.asStateFlow()
     private val _compare = MutableStateFlow<UiState<GhCompare>?>(null)
@@ -318,34 +328,65 @@ class NewPullViewModel(
     val creating: StateFlow<Boolean> = _creating.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+    private var ownDefault = ""
     private var titleTouched = false
     private var compareJob: Job? = null
+    private var baseJob: Job? = null
 
     init { load() }
+
+    private val across: Boolean get() = _toParent.value && _parent.value != null
+    private val targetOwner: String get() = if (across) _parent.value!!.owner.login else owner
+    private val targetName: String get() = if (across) _parent.value!!.name else name
+    private fun headSpec(head: String) = if (across) "$owner:$head" else head
+    private fun sameBranch(f: PullForm) = !across && f.head == f.base
 
     fun load() {
         viewModelScope.launch {
             _branches.value = UiState.Loading
             val repo = safeCall { gitHub.repo(owner, name) }.getOrNull()
+            _parent.value = repo?.parent
             val result = safeCall { gitHub.branches(owner, name) }
             result.fold(
                 onSuccess = { list ->
                     _branches.value = UiState.Success(list)
-                    val base = repo?.defaultBranch ?: list.firstOrNull()?.name.orEmpty()
-                    val current = _form.value
-                    val head = current.head.ifBlank { list.map { it.name }.firstOrNull { it != base }.orEmpty() }
-                    _form.update { it.copy(base = base, head = head) }
+                    ownDefault = repo?.defaultBranch ?: list.firstOrNull()?.name.orEmpty()
+                    val head = _form.value.head.ifBlank {
+                        list.map { it.name }.firstOrNull { it != ownDefault } ?: ownDefault
+                    }
+                    _form.update { it.copy(head = head) }
                     if (!titleTouched) _form.update { it.copy(title = humanize(head)) }
-                    refreshCompare()
+                    loadBases()
                 },
                 onFailure = { _branches.value = UiState.Error(it.toUserMessage()) },
             )
         }
     }
 
+    private fun loadBases() {
+        baseJob?.cancel()
+        compareJob?.cancel()
+        _compare.value = null
+        _baseNames.value = emptyList()
+        _form.update { it.copy(base = "") }
+        baseJob = viewModelScope.launch {
+            val base = if (across) _parent.value!!.defaultBranch else ownDefault
+            val names = safeCall { gitHub.branches(targetOwner, targetName) }.getOrNull()?.map { it.name }.orEmpty()
+            _baseNames.value = if (base in names) names else listOf(base) + names
+            _form.update { it.copy(base = base) }
+            refreshCompare()
+        }
+    }
+
     private fun humanize(branch: String): String =
         branch.substringAfterLast('/').replace('-', ' ').replace('_', ' ').trim()
             .replaceFirstChar { it.uppercase() }
+
+    fun setToParent(value: Boolean) {
+        _toParent.value = value
+        _error.value = null
+        loadBases()
+    }
 
     fun setHead(value: String) {
         _form.update { it.copy(head = value) }
@@ -365,29 +406,37 @@ class NewPullViewModel(
     private fun refreshCompare() {
         compareJob?.cancel()
         val f = _form.value
-        if (f.head.isBlank() || f.base.isBlank() || f.head == f.base) {
+        if (f.head.isBlank() || f.base.isBlank() || sameBranch(f)) {
             _compare.value = null
             return
         }
         compareJob = viewModelScope.launch {
             _compare.value = UiState.Loading
-            _compare.value = safeCall { gitHub.compare(owner, name, f.base, f.head) }.fold(
+            _compare.value = safeCall { gitHub.compare(targetOwner, targetName, f.base, headSpec(f.head)) }.fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.toUserMessage()) },
             )
         }
     }
 
-    fun create(onDone: (Int) -> Unit) {
+    /** GitHub's own "open a pull request" page, for when the app's sign-in isn't allowed to open it. */
+    fun webUrl(): String {
+        val f = _form.value
+        return "https://github.com/$targetOwner/$targetName/compare/${Uri.encode(f.base, "/")}...${Uri.encode(headSpec(f.head), "/:")}?expand=1"
+    }
+
+    fun create(onDone: (owner: String, name: String, number: Int) -> Unit) {
         val f = _form.value
         if (_creating.value) return
         if (f.title.isBlank()) { _error.value = "Add a title."; return }
-        if (f.head.isBlank() || f.base.isBlank() || f.head == f.base) { _error.value = "Choose two different branches."; return }
+        if (f.head.isBlank() || f.base.isBlank() || sameBranch(f)) { _error.value = "Choose two different branches."; return }
         _creating.value = true
         _error.value = null
+        val toOwner = targetOwner
+        val toName = targetName
         viewModelScope.launch {
-            safeCall { gitHub.createPull(owner, name, f.title, f.body, f.head, f.base, f.draft) }.fold(
-                onSuccess = { onDone(it.number) },
+            safeCall { gitHub.createPull(toOwner, toName, f.title, f.body, headSpec(f.head), f.base, f.draft) }.fold(
+                onSuccess = { onDone(toOwner, toName, it.number) },
                 onFailure = { _error.value = it.toUserMessage() },
             )
             _creating.value = false

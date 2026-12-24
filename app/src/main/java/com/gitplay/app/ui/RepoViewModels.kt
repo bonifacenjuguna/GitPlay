@@ -20,6 +20,7 @@ import com.gitplay.app.data.model.GhPull
 import com.gitplay.app.data.model.GhRelease
 import com.gitplay.app.data.model.GhRepo
 import com.gitplay.app.data.model.GhJob
+import com.gitplay.app.data.model.GhRef
 import com.gitplay.app.data.model.GhRun
 import com.gitplay.app.data.model.GhActor
 import com.gitplay.app.data.model.GhReactions
@@ -31,6 +32,10 @@ import com.gitplay.app.notify.isFinished
 import com.gitplay.app.data.safeCall
 import com.gitplay.app.data.toUserMessage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import kotlin.coroutines.cancellation.CancellationException
+import com.gitplay.app.data.RUN_DELETE_LIMIT
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,6 +133,7 @@ class RepoDetailViewModel(
     private var readmeJob: Job? = null
 
     init {
+        gitHub.takeStartBranch(owner, name)?.let { _ref.value = it }
         prefs.markViewed("$owner/$name")
         loadInfo()
         loadLanguages()
@@ -149,6 +155,9 @@ class RepoDetailViewModel(
         }
         open("")
         loadReadme()
+        viewModelScope.launch {
+            gitHub.deletedRuns.collect { id -> runs.update { list -> list.filterNot { it.id == id } } }
+        }
         // The background watcher already fetched fresh copies of watched runs: patch the visible rows with them.
         viewModelScope.launch {
             RunEvents.updates.collect { u ->
@@ -158,6 +167,45 @@ class RepoDetailViewModel(
             }
         }
     }
+
+    /** What a clean-up of old runs is doing right now; null when none is running. */
+    private val _cleanup = MutableStateFlow<String?>(null)
+    val cleanup: StateFlow<String?> = _cleanup.asStateFlow()
+    private var cleanupJob: Job? = null
+
+    /** Deletes every run whose conclusion is one of [statuses]. Runs one at a time to stay within GitHub's limits. */
+    fun deleteRuns(statuses: List<String>) {
+        if (cleanupJob?.isActive == true) return
+        cleanupJob = viewModelScope.launch {
+            var done = 0
+            try {
+                _cleanup.value = "Finding runs…"
+                val ids = statuses.flatMap { gitHub.runIdsWithStatus(owner, name, it) }.distinct().take(RUN_DELETE_LIMIT)
+                for (id in ids) {
+                    _cleanup.value = "Deleting ${done + 1} of ${ids.size}"
+                    gitHub.deleteRun(owner, name, id)
+                    done++
+                }
+                _messages.tryEmit(if (done == 0) "No runs like that to delete" else "Deleted ${runCount(done)}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _messages.tryEmit("Stopped after ${runCount(done)}. ${e.toUserMessage()}")
+            } finally {
+                _cleanup.value = null
+                if (done > 0) {
+                    withContext(NonCancellable) { runCatching { gitHub.runsDeleted() } }
+                    runs.reload()
+                }
+            }
+        }
+    }
+
+    fun stopCleanup() {
+        cleanupJob?.cancel()
+    }
+
+    private fun runCount(n: Int) = if (n == 1) "1 run" else "$n runs"
 
     /** Set when something was just started, so the list is watched closely until GitHub shows it. */
     private val _expectingRun = MutableStateFlow(false)
@@ -350,6 +398,9 @@ class RepoDetailViewModel(
             _busy.value = false
         }
     }
+
+    /** Fork (or reuse your fork) and make a branch to work on. */
+    suspend fun prepareFork(branch: String) = safeCall { gitHub.prepareFork(owner, name, branch) }
 
     fun fork(onDone: (GhRepo) -> Unit) {
         if (_busy.value) return
@@ -737,6 +788,21 @@ class RunViewModel(
         }
     }
 
+    fun delete(onDone: () -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            safeCall { gitHub.deleteRun(owner, name, runId) }.fold(
+                onSuccess = {
+                    safeCall { gitHub.runsDeleted() }
+                    onDone()
+                },
+                onFailure = { _messages.tryEmit("Couldn’t delete the run. ${it.toUserMessage()}") },
+            )
+            _busy.value = false
+        }
+    }
+
     fun cancel() {
         if (_busy.value) return
         _busy.value = true
@@ -813,6 +879,10 @@ class ThreadViewModel(
     private val _assignable = MutableStateFlow<UiState<List<GhActor>>>(UiState.Loading)
     val assignable: StateFlow<UiState<List<GhActor>>> = _assignable.asStateFlow()
 
+    /** Whether the pull request's branch still exists; null when that doesn't matter here or isn't known. */
+    private val _headExists = MutableStateFlow<Boolean?>(null)
+    val headExists: StateFlow<Boolean?> = _headExists.asStateFlow()
+
     val comments = Pager<GhComment>(viewModelScope) { page ->
         gitHub.comments(owner, name, number, page) to null
     }
@@ -823,7 +893,10 @@ class ThreadViewModel(
     init {
         load()
         comments.ensureLoaded()
-        viewModelScope.launch { _repo.value = safeCall { gitHub.repo(owner, name) }.getOrNull() }
+        viewModelScope.launch {
+            _repo.value = safeCall { gitHub.repo(owner, name) }.getOrNull()
+            if (_pull.value != null) checkHead()
+        }
     }
 
     fun load() {
@@ -857,10 +930,48 @@ class ThreadViewModel(
     private fun settled(pull: GhPull, url: String): GhPull =
         if (ThreadChanges.isMerged(url)) pull.copy(merged = true, state = "closed") else pull
 
+    /** The source branch of a closed or merged pull request, when it belongs to this repository. */
+    private fun tidyableHead(): GhRef? {
+        val pull = _pull.value ?: return null
+        if (pull.state != "closed" && !pull.isMerged) return null
+        val head = pull.head ?: return null
+        if (!head.repo?.fullName.equals("$owner/$name", ignoreCase = true)) return null
+        if (head.ref == _repo.value?.defaultBranch || head.ref == pull.base?.ref) return null
+        return head
+    }
+
+    private suspend fun checkHead() {
+        val head = tidyableHead()
+        _headExists.value = head?.let { safeCall { gitHub.branchExists(owner, name, it.ref) }.getOrNull() }
+    }
+
+    fun restoreHead() {
+        val head = tidyableHead() ?: return
+        val sha = head.sha ?: return
+        launchWrite("Couldn’t restore the branch.", { gitHub.restoreBranch(owner, name, head.ref, sha) }) {
+            _headExists.value = true
+            _messages.tryEmit("Restored ${head.ref}")
+        }
+    }
+
+    fun deleteHead() {
+        val head = tidyableHead() ?: return
+        launchWrite("Couldn’t delete the branch.", { gitHub.deleteBranch(owner, name, head.ref) }) {
+            _headExists.value = false
+            _messages.tryEmit("Deleted ${head.ref}")
+        }
+    }
+
+    fun revert(onDone: (Int) -> Unit) {
+        val id = _pull.value?.nodeId ?: return
+        launchWrite("Couldn’t revert.", { gitHub.revertPull(id) }) { onDone(it) }
+    }
+
     private suspend fun loadPull() {
         val url = (_issue.value as? UiState.Success)?.data?.htmlUrl.orEmpty()
         _pull.value = safeCall { gitHub.pull(owner, name, number) }.getOrNull()?.let { settled(it, url) }
         _reviews.value = safeCall { gitHub.reviews(owner, name, number) }.getOrDefault(emptyList())
+        checkHead()
     }
 
     // ----- Writing -----
@@ -939,6 +1050,7 @@ class ThreadViewModel(
                 if (deleteBranch && sameRepo && head?.ref != null && head.ref != defaultBranch) {
                     safeCall { gitHub.deleteBranch(owner, name, head.ref) }
                 }
+                checkHead()
                 delay(1500)
                 refreshQuietly()
                 if (files.state.value.loaded) files.refresh()

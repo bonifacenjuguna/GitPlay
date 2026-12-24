@@ -98,6 +98,8 @@ data class GhRepo(
     @SerialName("allow_rebase_merge") val allowRebaseMerge: Boolean = true,
     @SerialName("delete_branch_on_merge") val deleteBranchOnMerge: Boolean = false,
     val permissions: GhPermissions? = null,
+    /** Set on a fork: the repository it was forked from. */
+    val parent: GhRepoParent? = null,
 ) {
     /** Latest of push and metadata change, so lists and detail always agree (ISO-8601 sorts as text). */
     val lastActivity: String? get() = listOfNotNull(pushedAt, updatedAt).maxOrNull()
@@ -255,6 +257,13 @@ data class GhComment(
     @SerialName("html_url") val htmlUrl: String = "",
     @SerialName("updated_at") val updatedAt: String? = null,
     val reactions: GhReactions? = null,
+)
+
+@Serializable
+data class GhRepoParent(
+    val name: String,
+    val owner: GhOwner,
+    @SerialName("default_branch") val defaultBranch: String = "main",
 )
 
 @Serializable

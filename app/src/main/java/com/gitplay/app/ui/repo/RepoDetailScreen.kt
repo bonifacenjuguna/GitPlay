@@ -76,6 +76,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     var newRelease by remember { mutableStateOf(false) }
     var runWorkflow by remember { mutableStateOf(false) }
     var confirmFork by remember { mutableStateOf(false) }
+    var contribute by remember { mutableStateOf(false) }
     var licenseDialog by remember { mutableStateOf(false) }
     var customLicense by remember { mutableStateOf(false) }
     var showArtifacts by remember { mutableStateOf(false) }
@@ -167,6 +168,9 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                             )
                         }
                         DropdownMenuItem(text = { Text("View ${vm.owner}") }, onClick = { menu = false; actions.user(vm.owner) })
+                        if (repo != null && !repo.canWrite && !repo.archived) {
+                            DropdownMenuItem(text = { Text("Contribute a change") }, onClick = { menu = false; contribute = true })
+                        }
                         if (repo?.canWrite != true) {
                             DropdownMenuItem(
                                 text = { Text("Report repository") },
@@ -250,6 +254,11 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                     icon = { Icon(painterResource(Ic.Pull), null) },
                     text = { Text("New pull request") },
                 )
+                tab == RepoTab.PULLS && repo != null && !repo.canWrite && !repo.archived -> ExtendedFloatingActionButton(
+                    onClick = { contribute = true },
+                    icon = { Icon(painterResource(Ic.Pull), null) },
+                    text = { Text("Contribute") },
+                )
                 tab == RepoTab.RELEASES && writable -> ExtendedFloatingActionButton(
                     onClick = { newRelease = true },
                     icon = { Icon(painterResource(Ic.Tag), null) },
@@ -298,7 +307,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                         RepoTab.PULLS -> threadsTab(vm, r, pulls = true, actions = actions)
                         RepoTab.COMMITS -> commitsTab(vm, actions)
                         RepoTab.RELEASES -> releasesTab(vm, canWrite = r.canWrite)
-                        RepoTab.ACTIONS -> actionsTab(vm, actions, watch)
+                        RepoTab.ACTIONS -> actionsTab(vm, actions, watch, canWrite = r.canWrite && !r.archived)
                     }
                 }
             }
@@ -365,6 +374,9 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
             },
             dismissButton = { TextButton(onClick = { licenseDialog = false }) { Text("Cancel") } },
         )
+    }
+    if (contribute) {
+        ContributeDialog(vm, onClose = { contribute = false }, onReady = { f -> contribute = false; actions.repo(f.owner.login, f.name) })
     }
     if (confirmFork) {
         AlertDialog(
