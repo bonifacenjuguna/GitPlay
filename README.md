@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="branding/app-icon.svg" alt="GitPlay icon" width="104" />
+<img src="branding/readme-banner.png" alt="GitPlay" width="100%" />
 
 # GitPlay
 
