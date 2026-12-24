@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.editor
 
+import androidx.compose.material.icons.filled.Close
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -281,6 +282,7 @@ fun EditorScreen(vm: EditorViewModel, prefs: UserPrefs, onBack: () -> Unit) {
         drawerContent = {
             ModalDrawerSheet {
                 EditorPanel(
+                    onClose = { scope.launch { drawer.close() } },
                     currentUri = vm.currentUri,
                     visible = drawer.isOpen,
                     onNew = { scope.launch { drawer.close() }; guarded { creating = true } },
@@ -477,7 +479,7 @@ internal fun NameDialog(
 
 /** The side panel: New file, a search box, and your text files in Downloads/GitPlay, most recently edited first. */
 @Composable
-private fun EditorPanel(currentUri: String, visible: Boolean, onNew: () -> Unit, onPick: (Download) -> Unit) {
+private fun EditorPanel(onClose: () -> Unit, currentUri: String, visible: Boolean, onNew: () -> Unit, onPick: (Download) -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
@@ -499,7 +501,11 @@ private fun EditorPanel(currentUri: String, visible: Boolean, onNew: () -> Unit,
 
     val shown = remember(files, query) { files.filter { matchesQuery(it.name, query) } }
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        Text("Files", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        if (visible) androidx.activity.compose.BackHandler(onBack = onClose)
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Back to the editor") }
+            Text("Files", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+        }
         FilledTonalButton(onClick = onNew, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
             Icon(painterResource(Ic.FilePlus), null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))

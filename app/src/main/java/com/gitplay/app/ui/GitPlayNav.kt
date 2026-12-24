@@ -154,6 +154,8 @@ class Actions(
     val editProfile: () -> Unit,
     val gists: () -> Unit,
     val trash: () -> Unit,
+    val invitations: () -> Unit,
+    val manageRepo: (owner: String, name: String) -> Unit,
     val localRepos: () -> Unit,
     val localRepo: (id: String) -> Unit,
     val projects: () -> Unit,
@@ -242,6 +244,8 @@ private fun actionsFor(nav: NavHostController, spaces: com.gitplay.app.data.Spac
     editProfile = { go(EDIT_PROFILE) },
     gists = { go(GISTS) },
     trash = { go("trash") },
+    invitations = { go("invitations") },
+    manageRepo = { owner, name -> go("manage/${e(owner)}/${e(name)}") },
     localRepos = { go("local") },
     localRepo = { id -> go("local/${e(id)}") },
     // Inside an organization Space, Projects opens filtered to that organization.
@@ -657,6 +661,20 @@ fun GitPlayRoot(container: AppContainer) {
 
         page("trash") {
             com.gitplay.app.ui.trash.TrashScreen(container, onBack = actions.back)
+        }
+
+        page("invitations") {
+            com.gitplay.app.ui.manage.InvitationsScreen(container, onBack = actions.back, onOpen = actions.repo)
+        }
+
+        page("manage/{owner}/{name}", arguments = listOf(stringArg("owner"), stringArg("name"))) { entry ->
+            com.gitplay.app.ui.manage.ManageRepoScreen(
+                container,
+                entry.arguments?.getString("owner").orEmpty(),
+                entry.arguments?.getString("name").orEmpty(),
+                onBack = actions.back,
+                onGone = actions.back,
+            )
         }
 
         page("local") {

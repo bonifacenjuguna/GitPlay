@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.repo
 
+import com.gitplay.app.data.toUserMessage
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -88,6 +89,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
     val renderMd by prefs.renderMarkdown.collectAsStateWithLifecycle()
     val history by vm.history.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val shareScope = androidx.compose.runtime.rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -220,6 +222,18 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                             DropdownMenuItem(
                                 text = { Text("Download file") },
                                 onClick = { menu = false; downloadFile(vm.repoOwner, vm.repoName, vm.path, vm.refName) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share file") },
+                                onClick = {
+                                    menu = false
+                                    shareScope.launch {
+                                        vm.bytes().fold(
+                                            onSuccess = { com.gitplay.app.ui.components.shareBytes(context, vm.path, it) },
+                                            onFailure = { android.widget.Toast.makeText(context, it.toUserMessage(), android.widget.Toast.LENGTH_SHORT).show() },
+                                        )
+                                    }
+                                },
                             )
                             DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "File link", vm.webUrl) })
                             DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, vm.webUrl) })

@@ -141,6 +141,16 @@ class AppContainer(context: Context) {
         .build()
         .create(GitHubApi::class.java)
 
+    /** Collaborators, keys, webhooks and the other repository administration calls. */
+    val repoAdmin = com.gitplay.app.data.RepoAdmin(
+        Retrofit.Builder()
+            .baseUrl("https://api.github.com/")
+            .client(apiClient)
+            .addConverterFactory(converter)
+            .build()
+            .create(com.gitplay.app.data.RepoAdminApi::class.java),
+    )
+
     private val oauthApi: GitHubOAuthApi = Retrofit.Builder()
         .baseUrl("https://github.com/")
         .client(plainClient)

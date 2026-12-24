@@ -6,18 +6,27 @@
 -->
 
 ## v3.1.0-alpha.1 — 2026-12-23
+- Manage a repository: invite and remove collaborators, set permission levels, cancel invitations, add public deploy keys, edit topics, webhooks, Actions variables and branch protection, and transfer ownership
+- Invitations: accept or decline repositories others invite you to
+- Studio projects: a solid, readable full page with search inside files, sorting, type filters, import from the phone, share, duplicate and zip export
+- Sharing: send repository files and phone files to other apps
+- Search: paste a GitHub address in any search box to go straight there
+- Actions: running workflows show on the repository page and update live, and Re-run turns to queued at once
+- Sign-in: the back arrow works when adding another account
+- Repositories: refreshing takes you to the top
+- Editor: the Files panel has a close button
+- New outline icons for Local repositories and Trash
 - Trash: deleted branches, gists, repository files, phone files and local repositories can be restored, with a choice to rename or overwrite when something is in the way; repositories can be moved to the trash (renamed and archived) instead of deleted; items are kept for ever unless you pick 7, 30 or 90 days
 - Local repositories: create and commit on the phone, import files, images or whole folders, export a zip, and publish or push to GitHub only when you want, without overwriting newer work
 - Edit history: from a commit, change its message, squash, drop, reset, revert, cherry-pick, merge, branch or tag it, with a backup branch by default
-- Studio projects: open as a full page, import any file from the phone and turn the project into a repository
+- Studio projects: turn a project into a repository
 - Commits: one-tap types (feat, fix, docs and more) and an optional Git tag
 - Actions: see and download the artifacts a run built (APKs included), also from a repository's menu
 - License: type, paste or upload your own
 - Follow back: profiles and your followers list offer it for people you don't follow yet
 - Fewer rate limits: saved answers are no longer thrown away after every change, Home counters are asked less often, and the app waits when GitHub says to
 - Editor: the view follows the cursor, new keys move up, down and to line ends and add empty lines, autosave is on by default for phone files, and code font size is in Editor settings
-- Markdown files open rendered in the phone-file editor too
-- Long lines wrap by default
+- Markdown files open rendered in the phone-file editor too, and long lines wrap by default
 - Delete confirmation: the button turns deep red once the words match
 - Edit profile: the Save button at the top works again
 

@@ -1,5 +1,6 @@
 package com.gitplay.app.ui.code
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -228,6 +229,7 @@ fun CodeBlock(
     }
     val lineHeightSp = fontSize * CODE_LINE_FACTOR
     val hScroll = rememberScrollState()
+    val wrap = rememberWrapLines()
 
     CodePanel(modifier, colors) {
         if (showHeader) {
@@ -244,7 +246,9 @@ fun CodeBlock(
             )
         }
 
-        Row(
+        if (wrap) {
+            WrappedCode(body, lineNumbers, highlightLines, fontSize, style, gutterStyle, colors)
+        } else Row(
             Modifier.fillMaxWidth().drawWithContent {
                 drawContent()
                 if (highlightLines.isNotEmpty()) {
@@ -398,6 +402,48 @@ fun CodeEditorField(
                             }
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The "wrap long lines" setting, which is on unless it has been turned off. */
+@Composable
+internal fun rememberWrapLines(): Boolean {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? com.gitplay.app.GitPlayApp
+    val flow = remember(app) { app?.container?.prefs?.wrapLines ?: kotlinx.coroutines.flow.MutableStateFlow(true) }
+    val wrap by flow.collectAsStateWithLifecycle()
+    return wrap
+}
+
+/** Wrapped code is drawn line by line, so each number stays beside the line it counts however tall that line gets. */
+@Composable
+private fun WrappedCode(
+    body: AnnotatedString,
+    lineNumbers: Boolean,
+    highlightLines: Set<Int>,
+    fontSize: Float,
+    style: androidx.compose.ui.text.TextStyle,
+    gutterStyle: androidx.compose.ui.text.TextStyle,
+    colors: CodeColors,
+) {
+    val lines = remember(body) {
+        var start = 0
+        body.text.split('\n').map { line -> body.subSequence(start, start + line.length).also { start += line.length + 1 } }
+    }
+    val digits = lines.size.toString().length.coerceAtLeast(2)
+    val numberWidth = with(androidx.compose.ui.platform.LocalDensity.current) { (fontSize * CODE_CHAR_WIDTH_EM).sp.toDp() } * digits + 22.dp
+    SelectionContainer {
+        Column(Modifier.fillMaxWidth().padding(vertical = BlockPad)) {
+            lines.forEachIndexed { i, line ->
+                Row(Modifier.fillMaxWidth().background(if (i + 1 in highlightLines) colors.activeLine else androidx.compose.ui.graphics.Color.Transparent)) {
+                    if (lineNumbers) {
+                        androidx.compose.foundation.text.selection.DisableSelection {
+                            Text((i + 1).toString(), style = gutterStyle, softWrap = false, modifier = Modifier.width(numberWidth).padding(start = 12.dp, end = 10.dp))
+                        }
+                    }
+                    Text(if (line.isEmpty()) AnnotatedString(" ") else line, style = style, modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
                 }
             }
         }

@@ -197,7 +197,9 @@ private fun RunRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(Ic.Play), null, Modifier.size(22.dp), tint = color)
+            // A turning ring while it runs, so progress is visible from the list.
+            if (unfinished) androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), color = color, strokeWidth = 2.5.dp)
+            else Icon(painterResource(Ic.Play), null, Modifier.size(22.dp), tint = color)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     run.displayTitle?.takeIf { it.isNotBlank() } ?: run.name.orEmpty(),

@@ -177,17 +177,16 @@ internal fun DiffBody(patch: String?, fileName: String, fontSize: Float = 12f, i
     val digits = remember(parsed) { (parsed.maxOfOrNull { maxOf(it.oldNo, it.newNo) } ?: 0).toString().length.coerceAtLeast(2) }
     val numberWidth = with(density) { ((fontSize - 1.5f) * CODE_CHAR_WIDTH_EM).sp.toDp() } * digits + 12.dp
     val scroll = rememberScrollState()
+    val wrap = com.gitplay.app.ui.code.rememberWrapLines()
 
     // Solid versions of the tinted gutters, so code scrolling underneath never shows through the pinned numbers.
     val addGutter = remember(code) { code.addGutter.compositeOver(code.gutter) }
     val delGutter = remember(code) { code.delGutter.compositeOver(code.gutter) }
 
     Column(Modifier.fillMaxWidth().background(code.bg)) {
-        Box(Modifier.horizontalScroll(scroll)) {
-            Column(Modifier.width(IntrinsicSize.Max)) {
-                rows.forEach { (line, text) ->
-                    DiffLineRow(line, text, code, style, numberStyle, numberWidth, scroll, addGutter, delGutter)
-                }
+        DiffBody(wrap, scroll) {
+            rows.forEach { (line, text) ->
+                DiffLineRow(line, text, code, style, numberStyle, numberWidth, scroll, addGutter, delGutter, wrap)
             }
         }
         if (!showAll && parsed.size > initialLines) {
@@ -222,16 +221,27 @@ internal fun DiffLines(lines: List<PatchLine>, all: List<PatchLine>, fileName: S
     val digits = remember(all) { (all.maxOfOrNull { maxOf(it.oldNo, it.newNo) } ?: 0).toString().length.coerceAtLeast(2) }
     val numberWidth = with(density) { ((fontSize - 1.5f) * CODE_CHAR_WIDTH_EM).sp.toDp() } * digits + 12.dp
     val scroll = rememberScrollState()
+    val wrap = com.gitplay.app.ui.code.rememberWrapLines()
     val addGutter = remember(code) { code.addGutter.compositeOver(code.gutter) }
     val delGutter = remember(code) { code.delGutter.compositeOver(code.gutter) }
     Column(Modifier.fillMaxWidth().background(code.bg)) {
-        Box(Modifier.horizontalScroll(scroll)) {
-            Column(Modifier.width(IntrinsicSize.Max)) {
-                rows.forEach { (line, text) ->
-                    val tap = if (onLineClick != null && line.kind != PatchKind.HUNK && line.kind != PatchKind.NOTE) ({ onLineClick(line) }) else null
-                    DiffLineRow(line, text, code, style, numberStyle, numberWidth, scroll, addGutter, delGutter, tap)
-                }
+        DiffBody(wrap, scroll) {
+            rows.forEach { (line, text) ->
+                val tap = if (onLineClick != null && line.kind != PatchKind.HUNK && line.kind != PatchKind.NOTE) ({ onLineClick(line) }) else null
+                DiffLineRow(line, text, code, style, numberStyle, numberWidth, scroll, addGutter, delGutter, wrap, tap)
             }
+        }
+    }
+}
+
+/** Wrapped lines fill the width; unwrapped ones share one sideways scroll. */
+@Composable
+private fun DiffBody(wrap: Boolean, scroll: androidx.compose.foundation.ScrollState, rows: @Composable () -> Unit) {
+    if (wrap) {
+        Column(Modifier.fillMaxWidth()) { rows() }
+    } else {
+        Box(Modifier.horizontalScroll(scroll)) {
+            Column(Modifier.width(IntrinsicSize.Max)) { rows() }
         }
     }
 }
@@ -247,6 +257,7 @@ private fun DiffLineRow(
     scroll: androidx.compose.foundation.ScrollState,
     addGutter: Color,
     delGutter: Color,
+    wrap: Boolean,
     onClick: (() -> Unit)? = null,
 ) {
     val rowBg: Color
@@ -261,7 +272,7 @@ private fun DiffLineRow(
     }
     Row(Modifier.fillMaxWidth().background(rowBg).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         // Pinned: the offset cancels out the horizontal scroll, so numbers and sign stay in view.
-        Row(Modifier.offset { IntOffset(scroll.value, 0) }.zIndex(1f).background(gutterBg)) {
+        Row(Modifier.offset { IntOffset(if (wrap) 0 else scroll.value, 0) }.zIndex(1f).background(gutterBg)) {
             if (line.kind == PatchKind.HUNK || line.kind == PatchKind.NOTE) {
                 Text("", Modifier.width(numberWidth * 2 + 18.dp), style = style)
             } else {
@@ -271,9 +282,9 @@ private fun DiffLineRow(
             }
         }
         when (line.kind) {
-            PatchKind.HUNK -> Text(line.text, style = style.copy(color = code.hunkInk), softWrap = false, modifier = Modifier.padding(horizontal = 10.dp))
+            PatchKind.HUNK -> Text(line.text, style = style.copy(color = code.hunkInk), softWrap = wrap, modifier = Modifier.padding(horizontal = 10.dp))
             PatchKind.NOTE -> Text(line.text, style = style.copy(color = code.lineNumber, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), softWrap = false, modifier = Modifier.padding(horizontal = 10.dp))
-            else -> Text(text ?: AnnotatedString(line.text.ifEmpty { " " }), style = style, softWrap = false, modifier = Modifier.padding(start = 6.dp, end = 14.dp))
+            else -> Text(text ?: AnnotatedString(line.text.ifEmpty { " " }), style = style, softWrap = wrap, modifier = (if (wrap) Modifier.weight(1f) else Modifier).padding(start = 6.dp, end = 14.dp))
         }
     }
 }

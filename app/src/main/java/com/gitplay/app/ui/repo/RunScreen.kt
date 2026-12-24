@@ -106,12 +106,12 @@ fun RunScreen(vm: RunViewModel, watch: WatchController, actions: Actions) {
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     val isWatched = watched.any { it.runId == vm.runId }
 
-    // While the run is in progress and the screen is showing, look again every 20 seconds.
+    // While the run is in progress and the screen is showing, look again every few seconds (unchanged answers are free).
     LaunchedEffect(running) {
         if (running) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    delay(20_000)
+                    delay(4_000)
                     vm.refreshQuietly()
                 }
             }

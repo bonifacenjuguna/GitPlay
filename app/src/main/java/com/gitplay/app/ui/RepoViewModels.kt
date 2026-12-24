@@ -158,6 +158,27 @@ class RepoDetailViewModel(
         }
     }
 
+    /** Set when something was just started, so the list is watched closely until GitHub shows it. */
+    private val _expectingRun = MutableStateFlow(false)
+    val expectingRun: StateFlow<Boolean> = _expectingRun.asStateFlow()
+    private var liveJob: Job? = null
+
+    /** Brings the newest runs into the list without a spinner, however far the list has been scrolled. */
+    fun refreshRunsLive() {
+        if (liveJob?.isActive == true) return
+        val state = runs.state.value
+        if (!state.loaded) return runs.ensureLoaded()
+        if (state.loading || state.refreshing) return
+        liveJob = viewModelScope.launch {
+            val fresh = safeCall { gitHub.runs(owner, name, 1) }.getOrNull()?.first ?: return@launch
+            runs.update { old ->
+                val byId = fresh.associateBy { it.id }
+                val known = old.mapTo(HashSet()) { it.id }
+                fresh.filterNot { it.id in known } + old.map { byId[it.id] ?: it }
+            }
+        }
+    }
+
     fun fullName(): String = (_info.value as? UiState.Success)?.data?.fullName ?: "$owner/$name"
 
     /** The branch actually being shown (explicit selection, otherwise the default branch). */
@@ -427,8 +448,15 @@ class RepoDetailViewModel(
                 onSuccess = {
                     _messages.tryEmit("Started “${workflow.name}” on $branch")
                     onDone()
-                    delay(2500) // GitHub needs a moment to create the run
-                    runs.refresh()
+                    // GitHub needs a moment to create the run, so look a few times.
+                    _expectingRun.value = true
+                    viewModelScope.launch {
+                        repeat(6) {
+                            delay(2500)
+                            refreshRunsLive()
+                        }
+                        _expectingRun.value = false
+                    }
                 },
                 onFailure = { _messages.tryEmit("Couldn’t start the workflow. ${it.toUserMessage()}") },
             )
@@ -523,6 +551,8 @@ class FileViewModel(
     val repoOwner: String get() = owner
     val repoName: String get() = name
     val refName: String? get() = ref
+
+    suspend fun bytes() = com.gitplay.app.data.safeCall { gitHub.rawBytes(owner, name, path, ref) }
 
     /** Link to this file on github.com. */
     val webUrl: String = buildString {
@@ -651,6 +681,9 @@ class RunViewModel(
         }
     }
 
+    private var staleAttempt = 0
+    private var staleUntil = 0L
+
     fun load() {
         loadRun(quiet = false, fresh = false)
         loadJobs(fresh = false, quiet = false)
@@ -663,6 +696,14 @@ class RunViewModel(
             safeCall { gitHub.rerunRun(owner, name, runId, failedOnly) }.fold(
                 onSuccess = {
                     _messages.tryEmit(if (failedOnly) "Re-running the failed jobs" else "Re-running all jobs")
+                    // Show it as queued right away; GitHub takes a few seconds to say so itself.
+                    (_run.value as? UiState.Success)?.data?.let { old ->
+                        val queued = old.copy(status = "queued", conclusion = null, runAttempt = old.runAttempt + 1)
+                        staleAttempt = old.runAttempt
+                        staleUntil = System.currentTimeMillis() + 30_000
+                        _run.value = UiState.Success(queued)
+                        com.gitplay.app.notify.RunEvents.publish(com.gitplay.app.notify.RunUpdate(owner, name, queued))
+                    }
                     delay(2000)
                     refreshQuietly()
                 },
@@ -698,7 +739,10 @@ class RunViewModel(
         viewModelScope.launch {
             if (!quiet) _run.value = UiState.Loading
             safeCall { gitHub.run(owner, name, runId, fresh) }.fold(
-                onSuccess = { _run.value = UiState.Success(it) },
+                onSuccess = { // An answer from before the re-run would flip the page back to the old result.
+                    if (it.runAttempt <= staleAttempt && System.currentTimeMillis() < staleUntil) return@fold
+                    if (it.runAttempt > staleAttempt) staleAttempt = 0
+                    _run.value = UiState.Success(it) },
                 onFailure = { if (!quiet) _run.value = UiState.Error(it.toUserMessage()) },
             )
         }

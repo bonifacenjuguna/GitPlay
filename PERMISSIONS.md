@@ -13,6 +13,10 @@ GitPlay now reads **and writes**. Which write features work depends on what the 
 | Re-run / cancel runs, run workflows | Actions: Read and write | |
 | Edit workflow files | Workflows: Read and write | |
 | Repository settings, topics, delete, fork, create | Administration: Read and write | |
+| Collaborators, repository invitations, deploy keys, branch protection, transfer | Administration: Read and write | |
+| Webhooks | Webhooks: Read and write | |
+| Actions variables | Variables: Read and write | |
+| Edit history, tags, publish local repositories | Contents: Read and write | |
 | Watch / unwatch | Metadata: Read-only | Watching: Read and write |
 | Star | | Starring: Read and write |
 | Follow / unfollow | | Followers: Read and write |

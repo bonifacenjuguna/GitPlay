@@ -67,6 +67,24 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
     val filters by vm.library.collectAsStateWithLifecycle()
     val pinned by vm.prefs.pinned.collectAsStateWithLifecycle()
     val visible = remember(state.repos, filters, pinned) { state.repos.applyLibrary(filters, pinned) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var toTop by remember { mutableStateOf(false) }
+    // After a pull the list goes to the very top, where anything newly updated now is.
+    androidx.compose.runtime.LaunchedEffect(toTop, state.refreshing, visible.firstOrNull()?.id) {
+        if (toTop && !state.refreshing) {
+            listState.scrollToItem(0)
+            toTop = false
+        }
+    }
+    // A quiet refresh while you are already at the top keeps you there, so new rows don't arrive out of sight.
+    val firstId = visible.firstOrNull()?.id
+    var lastFirst by remember { mutableStateOf(firstId) }
+    if (firstId != lastFirst) {
+        lastFirst = firstId
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) listState.requestScrollToItem(0)
+        }
+    }
     var quickRepo by remember { mutableStateOf<com.gitplay.app.data.model.GhRepo?>(null) }
     val watch = com.gitplay.app.ui.notify.rememberWatchController(vm.prefs)
     watch.gate.Dialogs()
@@ -154,7 +172,7 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
             }
         }
         }
-        GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
+        GitPullToRefresh(isRefreshing = state.refreshing, onRefresh = { toTop = true; vm.refresh() }, modifier = Modifier.weight(1f)) {
             when {
                 state.loading -> SkeletonList()
                 state.error != null && state.repos.isEmpty() ->
@@ -176,6 +194,7 @@ fun ReposScreen(vm: MainViewModel, actions: Actions, onMenu: (() -> Unit)?, onMa
                     onAction = vm::clearFilters,
                 )
                 else -> LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 4.dp, bottom = navBarClearance()),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {

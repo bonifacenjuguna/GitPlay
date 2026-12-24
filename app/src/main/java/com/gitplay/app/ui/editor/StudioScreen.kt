@@ -177,6 +177,8 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
     }
     val pinned = remember(files, state) { state.pinned.mapNotNull { byUri[it] } }
     val mix = remember(files) { languageMix(files) }
+    // Counts include images and other imports, but not files that are gone.
+    val onPhone = remember(files, state) { Downloads.list(context).mapTo(HashSet()) { it.uri } }
 
     // A short look inside the file you were last in.
     LaunchedEffect(latest?.uri, latest?.edited) {
@@ -300,11 +302,10 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
     }
 
     state.project(openProject)?.let { project ->
-        ProjectSheet(
+        ProjectPage(
             project = project,
             files = files,
             drafts = drafts,
-            now = now,
             onClose = { openProject = null },
             onOpen = { uri -> actions.textEditor(uri) },
             onNewFile = { newFile = NewFileRequest("untitled.txt", null, project.id) },
@@ -393,6 +394,7 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
                 onRename = { renaming = sf },
                 onOther = { Downloads.openElsewhere(context, sf.file) },
                 onDelete = { deleting = sf },
+                onShare = { com.gitplay.app.ui.components.shareUris(context, listOf(android.net.Uri.parse(sf.uri)), listOf(sf.name), sf.name) },
             )
         }
     }
@@ -471,7 +473,7 @@ fun StudioPane(actions: Actions, modifier: Modifier = Modifier) {
             } else {
                 LazyRow(contentPadding = PaddingValues(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(state.projects, key = { it.id }) { p ->
-                        ProjectCard(p.name, p.files.size) { openProject = p.id }
+                        ProjectCard(p.name, p.files.count { it in onPhone }) { openProject = p.id }
                     }
                 }
             }
@@ -743,6 +745,7 @@ private fun FileMenu(
     onRename: () -> Unit,
     onOther: () -> Unit,
     onDelete: () -> Unit,
+    onShare: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
@@ -766,6 +769,7 @@ private fun FileMenu(
             Item("Add to project…", { Icon(painterResource(Ic.Folder), null, Modifier.size(20.dp)) }, action = onGroup)
             Item("Duplicate", { Icon(painterResource(Ic.Copy), null, Modifier.size(20.dp)) }, action = onDuplicate)
             Item("Rename", { Icon(Icons.Default.Edit, null, Modifier.size(20.dp)) }, action = onRename)
+            Item("Share", { Icon(painterResource(Ic.Share), null, Modifier.size(20.dp)) }, action = onShare)
             Item("Open with other apps", { Icon(painterResource(Ic.OpenNew), null, Modifier.size(20.dp)) }, action = onOther)
             Item("Delete", { Icon(Icons.Default.Delete, null, Modifier.size(20.dp), tint = scheme.error) }, tint = true, action = onDelete)
         }
@@ -856,135 +860,7 @@ private fun GroupDialog(file: StudioFile, state: StudioState, onToggle: (String)
 }
 
 @Composable
-private fun ProjectSheet(
-    project: StudioProject,
-    files: List<StudioFile>,
-    drafts: Set<String>,
-    now: Long,
-    otherNames: List<String>,
-    onClose: () -> Unit,
-    onOpen: (String) -> Unit,
-    onNewFile: () -> Unit,
-    onAdd: (List<String>) -> Unit,
-    onRemove: (String) -> Unit,
-    onRename: (String) -> Unit,
-    onDelete: () -> Unit,
-    onRepository: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    // Studio's own list holds text files only; a project can also hold images and other imports.
-    val everything = androidx.compose.ui.platform.LocalContext.current.let { c -> remember(project, files) { Downloads.list(c) } }
-    val members = remember(project, files, everything) {
-        project.files.mapNotNull { uri -> files.firstOrNull { it.uri == uri } ?: everything.firstOrNull { it.uri == uri }?.let { StudioFile(it, 0L) } }
-    }
-    var menu by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
-
-    if (adding) {
-        val candidates = files.filter { it.uri !in project.files }.ordered(StudioSort.RECENT)
-        PickFilesDialog(candidates, onDismiss = { adding = false }, onAdd = { adding = false; onAdd(it) })
-    }
-    if (renaming) {
-        ProjectNameDialog(project.name, otherNames, onDismiss = { renaming = false }, onConfirm = { renaming = false; onRename(it) })
-    }
-    if (deleting) {
-        AlertDialog(
-            onDismissRequest = { deleting = false },
-            title = { Text("Delete “${project.name}”?") },
-            text = { Text("Only the group is removed. Its files stay on your phone.") },
-            confirmButton = { TextButton(onClick = { deleting = false; onDelete() }) { Text("Delete", color = scheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
-        )
-    }
-
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val importScope = androidx.compose.runtime.rememberCoroutineScope()
-    val importPick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        if (uris.isNotEmpty()) importScope.launch {
-            val added = uris.mapNotNull { uri ->
-                val name = Downloads.displayName(context, uri) ?: "file"
-                Downloads.importFile(context, name, uri)?.uri
-            }
-            if (added.isNotEmpty()) onAdd(added)
-            if (added.size < uris.size) android.widget.Toast.makeText(context, "Some files couldn’t be imported", android.widget.Toast.LENGTH_LONG).show()
-        }
-    }
-
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onClose,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = scheme.background) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close project") }
-                Icon(painterResource(Ic.Folder), null, Modifier.size(28.dp), tint = scheme.primary)
-                Column(Modifier.weight(1f)) {
-                    Text(project.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${plural(members.size, "file")} · ${formatSize(members.sumOf { it.file.bytes.coerceAtLeast(0L) })}",
-                        style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
-                    )
-                }
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More for this project") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Rename project") },
-                            onClick = { menu = false; renaming = true },
-                            leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(20.dp)) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete project", color = scheme.error) },
-                            onClick = { menu = false; deleting = true },
-                            leadingIcon = { Icon(Icons.Default.Delete, null, Modifier.size(20.dp), tint = scheme.error) },
-                        )
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onNewFile, Modifier.weight(1f)) {
-                    Icon(painterResource(Ic.FilePlus), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("New file")
-                }
-                OutlinedButton(onClick = { adding = true }, Modifier.weight(1f)) { Text("Add files") }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { importPick.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text("Import from phone") }
-                OutlinedButton(onClick = onRepository, Modifier.weight(1f), enabled = members.isNotEmpty()) { Text("Make repository") }
-            }
-            if (members.isEmpty()) {
-                Text(
-                    "No files yet. Create one, or add files you already have.",
-                    Modifier.padding(horizontal = ScreenPadding, vertical = 16.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(Modifier.weight(1f)) {
-                    items(members, key = { it.uri }) { sf ->
-                        FileRow(sf, now, pinned = false, draft = sf.uri in drafts, project = null, onOpen = { if (isKnownText(sf.name)) onOpen(sf.uri) else Downloads.openElsewhere(context, sf.file) }) {
-                            IconButton(onClick = { onRemove(sf.uri) }) { Icon(Icons.Default.Close, "Remove ${sf.name} from the project") }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-        }
-    }
-}
-
-@Composable
-private fun ProjectNameDialog(initial: String, others: List<String>, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun ProjectNameDialog(initial: String, others: List<String>, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
     val problem = remember(name, others) { projectNameProblem(name, others, ignore = initial) }
     AlertDialog(
@@ -1007,7 +883,7 @@ private fun ProjectNameDialog(initial: String, others: List<String>, onDismiss: 
 
 /** Choose files that are not in the project yet. */
 @Composable
-private fun PickFilesDialog(candidates: List<StudioFile>, onDismiss: () -> Unit, onAdd: (List<String>) -> Unit) {
+internal fun PickFilesDialog(candidates: List<StudioFile>, onDismiss: () -> Unit, onAdd: (List<String>) -> Unit) {
     var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
     val scheme = MaterialTheme.colorScheme
     AlertDialog(

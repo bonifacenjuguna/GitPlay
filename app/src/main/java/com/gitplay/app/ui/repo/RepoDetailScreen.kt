@@ -2,6 +2,10 @@
 
 package com.gitplay.app.ui.repo
 
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import com.gitplay.app.notify.isFinished
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,6 +102,13 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     }
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     androidx.activity.compose.BackHandler(enabled = inFolder) { vm.up() }
+
+    // Workflow runs stay live on every tab: quickly while something is running, slowly otherwise (to notice new ones).
+    val runList by vm.runs.state.collectAsStateWithLifecycle()
+    val expectingRun by vm.expectingRun.collectAsStateWithLifecycle()
+    val activeRuns = runList.items.count { !it.isFinished }
+    LaunchedEffect(Unit) { vm.runs.ensureLoaded() }
+    com.gitplay.app.ui.components.AutoRefresh(if (activeRuns > 0 || expectingRun) 5 else 30) { vm.refreshRunsLive() }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(tab) {
@@ -262,10 +273,20 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                 LazyColumn(Modifier.padding(padding), state = list, contentPadding = PaddingValues(bottom = 96.dp)) {
                     if (!inFolder) {
                         item(key = "header") { RepoHeader(r, vm, starred, starDelta, actions, onFork = { confirmFork = true }) }
+                        if (activeRuns > 0) {
+                            item(key = "running") {
+                                androidx.compose.material3.AssistChip(
+                                    onClick = { tabIndex = RepoTab.ACTIONS.ordinal },
+                                    label = { Text(if (activeRuns == 1) "1 workflow running" else "$activeRuns workflows running") },
+                                    leadingIcon = { androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
+                        }
                         stickyHeader(key = "tabs") {
                             PillTabs(RepoTab.entries.map { it.label }, tabIndex) { i ->
                                 tabIndex = i
-                                if (scrolled) scope.launch { list.scrollToItem(1) }
+                                if (scrolled) scope.launch { list.scrollToItem(if (activeRuns > 0) 2 else 1) }
                             }
                         }
                     }

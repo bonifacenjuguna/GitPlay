@@ -200,6 +200,11 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
                         subtitle = if (form.isPrivate) "Only you and people you choose can see it." else "Anyone on the internet can see it.",
                     )
                 }
+                FormSection("Access and integrations") {
+                    OutlinedButton(onClick = { actions.manageRepo(vm.owner, vm.name) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Collaborators, keys, webhooks, transfer…")
+                    }
+                }
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 FormSection("Danger zone") {
                     SwitchRow(

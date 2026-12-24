@@ -308,6 +308,14 @@ fun SearchField(
 ) {
     val focus = LocalFocusManager.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // A GitHub address goes straight to what it points at: at once when pasted, or from the row below when typed.
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? com.gitplay.app.GitPlayApp
+    val link = com.gitplay.app.data.GitHubLinks.parse(value)
+    fun follow(target: com.gitplay.app.data.DeepLink) {
+        focus.clearFocus()
+        onChange("")
+        app?.container?.pendingLink?.value = target
+    }
     Row(
         Modifier.padding(horizontal = ScreenPadding, vertical = 2.dp).fillMaxWidth().heightIn(min = 44.dp)
             .liquidGlass(CircleShape, 40.dp, rememberAmbient()).padding(start = 18.dp, end = if (value.isNotEmpty()) 6.dp else 18.dp),
@@ -321,14 +329,17 @@ fun SearchField(
             }
             BasicTextField(
                 value = value,
-                onValueChange = onChange,
+                onValueChange = { next ->
+                    val pasted = if (next.length - value.length > 12) com.gitplay.app.data.GitHubLinks.parse(next) else null
+                    if (pasted != null) follow(pasted) else onChange(next)
+                },
                 modifier = modifier.fillMaxWidth(),
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
-                    onSearch?.invoke()
+                    if (link != null) follow(link) else onSearch?.invoke()
                     focus.clearFocus()
                 }),
             )
@@ -337,6 +348,11 @@ fun SearchField(
             IconButton(onClick = { onChange("") }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.Close, contentDescription = "Clear", Modifier.size(20.dp))
             }
+        }
+    }
+    if (link != null) {
+        androidx.compose.material3.TextButton(onClick = { follow(link) }, modifier = Modifier.padding(horizontal = ScreenPadding)) {
+            Text("Open " + com.gitplay.app.data.GitHubLinks.describe(link), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

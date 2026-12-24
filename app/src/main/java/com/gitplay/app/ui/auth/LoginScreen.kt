@@ -91,11 +91,6 @@ fun LoginScreen(
 
     if (onBack != null) androidx.activity.compose.BackHandler(onBack = onBack)
     Box(Modifier.fillMaxSize().drawBehind { ambient(Offset.Zero) }) {
-        if (onBack != null) Box(
-            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 16.dp, top = 8.dp).size(48.dp)
-                .glass(CircleShape, tint = 0.35f).clip(CircleShape).clickable(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.onSurface) }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
@@ -214,6 +209,12 @@ fun LoginScreen(
             Spacer(Modifier.height(12.dp))
         }
         }
+        // Drawn last so it sits on top: under the scrolling column it never received a tap.
+        if (onBack != null) Box(
+            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 16.dp, top = 8.dp).size(48.dp)
+                .glass(CircleShape, tint = 0.35f).clip(CircleShape).clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.onSurface) }
     }
 }
 
