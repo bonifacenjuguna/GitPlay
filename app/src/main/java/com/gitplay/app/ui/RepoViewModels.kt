@@ -555,6 +555,29 @@ class FileViewModel(
 
     suspend fun bytes() = com.gitplay.app.data.safeCall { gitHub.rawBytes(owner, name, path, ref) }
 
+    private val _working = MutableStateFlow(false)
+    val working: StateFlow<Boolean> = _working.asStateFlow()
+
+    private fun change(block: suspend () -> Unit, onDone: () -> Unit, onError: (String) -> Unit) {
+        if (_working.value) return
+        _working.value = true
+        viewModelScope.launch {
+            safeCall { block() }.fold(onSuccess = { onDone() }, onFailure = { onError(it.toUserMessage()) })
+            _working.value = false
+        }
+    }
+
+    suspend fun blame() = com.gitplay.app.data.safeCall { gitHub.blame(owner, name, ref, path) }
+
+    fun restore(sha: String, onDone: () -> Unit, onError: (String) -> Unit) =
+        change({ gitHub.restoreVersion(owner, name, path, ref, sha) }, { load(); history.refresh(); onDone() }, onError)
+
+    fun replace(bytes: ByteArray, message: String, onDone: () -> Unit, onError: (String) -> Unit) =
+        change({ gitHub.replaceFile(owner, name, path, ref, bytes, message) }, { load(); onDone() }, onError)
+
+    fun relocate(newPath: String, keep: Boolean, onDone: () -> Unit, onError: (String) -> Unit) =
+        change({ gitHub.relocateFile(owner, name, path, ref, newPath, keep) }, onDone, onError)
+
     /** Link to this file on github.com. */
     val webUrl: String = buildString {
         append("https://github.com/").append(owner).append('/').append(name)

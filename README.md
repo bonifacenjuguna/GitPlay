@@ -21,10 +21,10 @@ GitPlay is a native Android client for GitHub, with repository browsing and revi
 
 ## ✨ What you can do
 
-| | |
+| Area | What you get |
 |---|---|
 | **📂 Code** | Read with syntax highlighting and rendered Markdown, edit, upload files or whole archives, and commit to any branch with a type and a tag. |
-| **🕘 History** | Amend a message, squash, drop, revert, cherry-pick or reset, with a backup branch by default. |
+| **🕘 History** | Amend a message, squash, drop, revert, cherry-pick or reset, with a backup branch by default. Restore an older file version or see blame. |
 | **🔀 Collaborate** | Open, review and merge pull requests. Manage issues, labels, assignees and reactions. |
 | **⚙️ Actions** | Follow runs live, re-run or cancel, start workflows, download build artifacts and get notified. |
 | **🛠️ Manage** | Collaborators, deploy keys, webhooks, variables, branch protection, topics, licenses and transfer. |

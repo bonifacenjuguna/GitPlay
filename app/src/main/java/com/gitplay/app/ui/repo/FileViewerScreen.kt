@@ -109,6 +109,12 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
     var preview by remember { mutableStateOf(renderMd && startLine == 0) }
     var copyingToStudio by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var fileChange by remember { mutableStateOf<FileChange?>(null) }
+    var restoreSha by remember { mutableStateOf<String?>(null) }
+    var restoreError by remember { mutableStateOf<String?>(null) }
+    var blaming by remember { mutableStateOf(false) }
+    val working by vm.working.collectAsStateWithLifecycle()
+    FileChangeDialogs(vm, fileChange, onClose = { fileChange = null }, onMoved = actions.back)
     var deleteMessage by remember { mutableStateOf("") }
     var deleteError by remember { mutableStateOf<String?>(null) }
     val deleting by vm.deleting.collectAsStateWithLifecycle()
@@ -204,6 +210,9 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                                 }
                             }
                             if (canWrite) {
+                                DropdownMenuItem(text = { Text("Replace file") }, onClick = { menu = false; fileChange = FileChange.REPLACE })
+                                DropdownMenuItem(text = { Text("Rename or move") }, onClick = { menu = false; fileChange = FileChange.RENAME })
+                                DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; fileChange = FileChange.DUPLICATE })
                                 DropdownMenuItem(
                                     text = { Text("Delete file") },
                                     onClick = { menu = false; deleteMessage = ""; deleteError = null; confirmDelete = true },
@@ -213,6 +222,9 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                                 text = { Text("File history") },
                                 onClick = { menu = false; showHistory = true; vm.history.ensureLoaded() },
                             )
+                            if (text != null) {
+                                DropdownMenuItem(text = { Text("Blame") }, onClick = { menu = false; blaming = true })
+                            }
                             if (text != null) {
                                 DropdownMenuItem(
                                     text = { Text("Copy contents") },
@@ -235,6 +247,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                                     }
                                 },
                             )
+                            DropdownMenuItem(text = { Text("Copy path") }, onClick = { menu = false; copyText(context, "File path", vm.path) })
                             DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "File link", vm.webUrl) })
                             DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, vm.webUrl) })
                             DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(vm.webUrl) })
@@ -362,6 +375,39 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
         )
     }
 
+    restoreSha?.let { sha ->
+        AlertDialog(
+            onDismissRequest = { if (!working) restoreSha = null },
+            title = { Text("Restore ${sha.take(7)}?") },
+            text = {
+                Column {
+                    Text("$fileName goes back to how it was in that commit, as a new commit. History is kept, and the current version goes to Trash.")
+                    restoreError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !working, onClick = {
+                    vm.restore(
+                        sha,
+                        onDone = {
+                            restoreSha = null
+                            android.widget.Toast.makeText(context, "Version restored", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        onError = { restoreError = it },
+                    )
+                }) { Text(if (working) "Restoring…" else "Restore") }
+            },
+            dismissButton = { TextButton(onClick = { restoreSha = null }, enabled = !working) { Text("Cancel") } },
+        )
+    }
+
+    if (blaming) {
+        val content = (state as? UiState.Success)?.data?.text
+        if (content != null) {
+            BlamePage(vm, content, onDismiss = { blaming = false }) { sha -> blaming = false; actions.commit(vm.repoOwner, vm.repoName, sha) }
+        }
+    }
+
     if (showHistory) {
         ModalBottomSheet(onDismissRequest = { showHistory = false }) {
             Text("History of $fileName", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp))
@@ -371,6 +417,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                 onRetry = vm.history::refresh,
                 onOpen = { sha -> showHistory = false; actions.commit(vm.repoOwner, vm.repoName, sha) },
                 modifier = Modifier.heightIn(max = 520.dp),
+                onRestore = if (canWrite) ({ sha -> showHistory = false; restoreError = null; restoreSha = sha }) else null,
             )
         }
     }

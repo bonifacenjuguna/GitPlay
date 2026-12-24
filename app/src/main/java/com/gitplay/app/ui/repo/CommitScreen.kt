@@ -69,6 +69,8 @@ fun CommitList(
     onRetry: () -> Unit,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** When given, every older commit offers to bring that version back. */
+    onRestore: ((String) -> Unit)? = null,
 ) {
     when {
         state.loading || !state.loaded -> SkeletonList(rows = 4, modifier = modifier)
@@ -79,7 +81,15 @@ fun CommitList(
             contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(state.items, key = { it.sha }) { c -> CommitRow(c, onClick = { onOpen(c.sha) }) }
+            items(state.items, key = { it.sha }) { c ->
+                Column {
+                    CommitRow(c, onClick = { onOpen(c.sha) })
+                    // The newest one is what the file holds now.
+                    if (onRestore != null && c.sha != state.items.first().sha) {
+                        TextButton(onClick = { onRestore(c.sha) }) { Text("Restore this version") }
+                    }
+                }
+            }
             pagerFooter(state, onMore, onRetry)
         }
     }

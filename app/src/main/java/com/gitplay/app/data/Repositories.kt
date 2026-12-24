@@ -1276,6 +1276,79 @@ class GitHubRepository(private val api: GitHubApi) {
         gitObjects(item.owner, item.repo).createBranch(branchName, item.sha)
     }
 
+    // ----- Replace, rename and duplicate a file -----
+
+    /** Puts [bytes] in place of the file at [path], keeping its name. The old version goes to the trash. */
+    suspend fun replaceFile(owner: String, name: String, path: String, ref: String?, bytes: ByteArray, message: String) {
+        val info = fileInfo(owner, name, path, ref)
+        val old = rawBytes(owner, name, path, ref)
+        val kept = withContext(Dispatchers.IO) {
+            trash?.add(
+                TrashItem(kind = TrashKind.FILE, title = "$path in $owner/$name (before replacing)", account = account(), owner = owner, repo = name, branch = ref.orEmpty(), path = path),
+                listOf(old),
+            )
+        }
+        try {
+            saveFile(owner, name, path, message.trim().ifBlank { "Replace $path" }, bytes, info.sha, ref)
+        } catch (e: Exception) {
+            kept?.let { trash?.remove(it.id) }
+            throw e
+        }
+    }
+
+    /** Renames, moves ([keep] false) or duplicates ([keep] true) a file in one commit, without downloading it. */
+    suspend fun relocateFile(owner: String, name: String, path: String, ref: String?, newPath: String, keep: Boolean) {
+        val target = newPath.trim().trim('/')
+        if (target.isEmpty() || target.split('/').any { it.isEmpty() || it == "." || it == ".." || it.equals(".git", ignoreCase = true) }) {
+            throw HistoryException("That isn’t a usable path.")
+        }
+        val git = gitObjects(owner, name)
+        val branch = ref ?: repo(owner, name).defaultBranch
+        val head = git.head(branch) ?: throw HistoryException("This works on a branch. Switch to one first.")
+        val treeSha = git.commit(head).tree
+        val tree = git.tree(treeSha)
+        val entry = tree[path] ?: throw HistoryException("The file is no longer on $branch.")
+        // A file can't sit where a file or a folder already is, or inside a file.
+        val blocked = tree.keys.any { it == target || it.startsWith("$target/") || target.startsWith("$it/") }
+        if (blocked) throw HistoryException("Something already exists at $target.")
+        val changes = LinkedHashMap<String, Entry?>()
+        changes[target] = entry
+        if (!keep) changes[path] = null
+        val message = if (keep) "Copy $path to $target" else "Rename $path to $target"
+        val commit = git.createCommit(message, git.createTree(treeSha, changes), listOf(head), null)
+        git.moveBranch(branch, commit, force = false)
+    }
+
+    // ----- Older versions and blame -----
+
+    /** Commits the file as it was at [sha] on top of the branch. The current version goes to the trash first. */
+    suspend fun restoreVersion(owner: String, name: String, path: String, ref: String?, sha: String) {
+        val old = try {
+            rawBytes(owner, name, path, sha)
+        } catch (e: HttpException) {
+            if (e.code() == 404) throw HistoryException("The file wasn’t at this path in that commit (it may have been renamed or deleted).") else throw e
+        }
+        if (old.contentEquals(rawBytes(owner, name, path, ref))) throw HistoryException("The file is already the same as that version.")
+        replaceFile(owner, name, path, ref, old, "Restore $path to ${sha.take(7)}")
+    }
+
+    /** Who last changed each line. GitHub only offers this through GraphQL. */
+    suspend fun blame(owner: String, name: String, ref: String?, path: String): List<BlameRange> {
+        val query = "query(\$owner: String!, \$name: String!, \$ref: String!, \$path: String!) { " +
+            "repository(owner: \$owner, name: \$name) { object(expression: \$ref) { ... on Commit { blame(path: \$path) { " +
+            "ranges { startingLine endingLine commit { oid messageHeadline committedDate author { name user { login } } } } } } } } }"
+        val res = api.graphql(buildJsonObject {
+            put("query", query)
+            put("variables", buildJsonObject {
+                put("owner", owner)
+                put("name", name)
+                put("ref", ref ?: "HEAD")
+                put("path", path)
+            })
+        })
+        return Blame.parse(res)
+    }
+
     // ----- Tags -----
 
     /** Puts [tag] on [sha]. Returns null when done (or no tag was asked for), otherwise what to tell the person. */
