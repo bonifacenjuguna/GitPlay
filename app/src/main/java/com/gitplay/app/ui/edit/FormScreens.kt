@@ -254,7 +254,8 @@ fun RepoSettingsScreen(vm: RepoSettingsViewModel, actions: Actions, onReposChang
 // ---------- New repository ----------
 
 private val GITIGNORES = listOf("", "Android", "C++", "Dart", "Go", "Java", "Kotlin", "Node", "Python", "Ruby", "Rust", "Swift", "Unity", "VisualStudio")
-internal val LICENSES = listOf("", "mit", "apache-2.0", "gpl-3.0", "agpl-3.0", "lgpl-3.0", "bsd-2-clause", "bsd-3-clause", "mpl-2.0", "unlicense", "cc0-1.0")
+internal const val CUSTOM_LICENSE = "custom"
+internal val LICENSES = listOf("", "mit", "apache-2.0", "gpl-3.0", "agpl-3.0", "lgpl-3.0", "bsd-2-clause", "bsd-3-clause", "mpl-2.0", "unlicense", "cc0-1.0", CUSTOM_LICENSE)
 
 internal fun licenseLabel(key: String) = when (key) {
     "" -> "None"
@@ -268,6 +269,7 @@ internal fun licenseLabel(key: String) = when (key) {
     "mpl-2.0" -> "Mozilla Public 2.0"
     "unlicense" -> "The Unlicense"
     "cc0-1.0" -> "CC0 1.0"
+    CUSTOM_LICENSE -> "Custom…"
     else -> key
 }
 
@@ -278,6 +280,21 @@ fun NewRepoScreen(vm: NewRepoViewModel, actions: Actions, onCreated: () -> Unit)
     val creating by vm.creating.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val owners = listOf("") + orgs.map { it.login }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var writingLicense by remember { mutableStateOf(false) }
+    if (writingLicense) {
+        CustomLicensePage(
+            initial = form.customLicense,
+            note = "Added to the repository as soon as it is created.",
+            confirmLabel = "Use",
+            onDismiss = {
+                writingLicense = false
+                // Leaving without any text means no custom license.
+                if (form.customLicense.isBlank()) vm.update { it.copy(license = null) }
+            },
+            onSave = { text -> writingLicense = false; vm.update { it.copy(customLicense = text) } },
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -300,7 +317,15 @@ fun NewRepoScreen(vm: NewRepoViewModel, actions: Actions, onCreated: () -> Unit)
             )
             SwitchRow("Add a README", form.readme, { v -> vm.update { it.copy(readme = v) } })
             DropdownField(".gitignore template", form.gitignore.orEmpty(), GITIGNORES, { v -> vm.update { it.copy(gitignore = v.ifBlank { null }) } }, labelFor = { it.ifBlank { "None" } })
-            DropdownField("License", form.license.orEmpty(), LICENSES, { v -> vm.update { it.copy(license = v.ifBlank { null }) } }, labelFor = ::licenseLabel)
+            DropdownField("License", form.license.orEmpty(), LICENSES, { v ->
+                vm.update { it.copy(license = v.ifBlank { null }) }
+                if (v == CUSTOM_LICENSE) writingLicense = true
+            }, labelFor = ::licenseLabel)
+            if (form.license == CUSTOM_LICENSE) {
+                TextButton(onClick = { writingLicense = true }) {
+                    Text(if (form.customLicense.isBlank()) "Write or upload your license" else "Edit your license")
+                }
+            }
             InfoNote(
                 "Creating a repository needs the GitHub App’s Administration permission, and GitHub can restrict apps from creating " +
                     "repositories in personal accounts. If it fails, pick an organization or create it on github.com. " +
@@ -308,7 +333,13 @@ fun NewRepoScreen(vm: NewRepoViewModel, actions: Actions, onCreated: () -> Unit)
             )
             error?.let { ErrorNote(it) }
             Button(
-                onClick = { vm.create { repo -> onCreated(); actions.replaceRepo(repo.owner.login, repo.name) } },
+                onClick = {
+                    vm.create { repo, warning ->
+                        if (warning != null) android.widget.Toast.makeText(context, warning, android.widget.Toast.LENGTH_LONG).show()
+                        onCreated()
+                        actions.replaceRepo(repo.owner.login, repo.name)
+                    }
+                },
                 enabled = !creating && form.name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) {

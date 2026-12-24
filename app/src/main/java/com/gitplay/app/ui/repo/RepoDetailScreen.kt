@@ -180,7 +180,6 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                             }
                             if (repo.canWrite && !repo.archived) {
                                 DropdownMenuItem(text = { Text("Change license") }, onClick = { menu = false; licenseDialog = true })
-                                DropdownMenuItem(text = { Text("Custom license") }, onClick = { menu = false; customLicense = true })
                                 DropdownMenuItem(text = { Text("Build artifacts") }, onClick = { menu = false; showArtifacts = true })
                             }
                             if (watching != null) {
@@ -318,7 +317,15 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
     if (renameFolder && inFolder) RenameFolderSheet(vm, path) { renameFolder = false }
     if (newRelease) ReleaseSheet(vm) { newRelease = false }
     if (runWorkflow) RunWorkflowSheet(vm, branchNames, current) { runWorkflow = false }
-    if (customLicense) CustomLicenseDialog(vm.defaultBranch(), onDismiss = { customLicense = false }) { customLicense = false; vm.setCustomLicense(it) }
+    if (customLicense) {
+        com.gitplay.app.ui.edit.CustomLicensePage(
+            initial = "",
+            note = "Committed to ${vm.defaultBranch()} as the repository’s license file.",
+            confirmLabel = "Commit",
+            onDismiss = { customLicense = false },
+            onSave = { customLicense = false; vm.setCustomLicense(it) },
+        )
+    }
     if (showArtifacts) ArtifactsDialog(vm) { showArtifacts = false }
     if (licenseDialog) {
         val currentKey = (info as? UiState.Success)?.data?.license?.key.orEmpty()
@@ -337,10 +344,10 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                     Column(Modifier.heightIn(max = 340.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                         com.gitplay.app.ui.edit.LICENSES.forEach { key ->
                             Row(
-                                Modifier.fillMaxWidth().clickable { pick = key }.padding(vertical = 2.dp),
+                                Modifier.fillMaxWidth().clickable { if (key == "custom") { licenseDialog = false; customLicense = true } else pick = key }.padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                RadioButton(selected = pick == key, onClick = { pick = key })
+                                RadioButton(selected = pick == key, onClick = { if (key == "custom") { licenseDialog = false; customLicense = true } else pick = key })
                                 Text(
                                     if (key.isEmpty()) "None (remove license file)" else com.gitplay.app.ui.edit.licenseLabel(key),
                                     style = MaterialTheme.typography.bodyLarge,

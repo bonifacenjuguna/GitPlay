@@ -607,7 +607,8 @@ fun GhIssue.status(): ThreadStatus = when {
 }
 
 @Composable
-fun ThreadRow(issue: GhIssue, onClick: () -> Unit, modifier: Modifier = Modifier, showRepo: Boolean = false) {
+fun ThreadRow(raw: GhIssue, onClick: () -> Unit, modifier: Modifier = Modifier, showRepo: Boolean = false) {
+    val issue = ThreadChanges.apply(raw)
     val status = issue.status()
     Surface(
         onClick = onClick,

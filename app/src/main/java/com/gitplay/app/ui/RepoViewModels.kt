@@ -1,5 +1,6 @@
 package com.gitplay.app.ui
 
+import com.gitplay.app.ui.components.ThreadChanges
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gitplay.app.data.GitHubRepository
@@ -807,7 +808,7 @@ class ThreadViewModel(
             _issue.value = UiState.Loading
             val result = safeCall { gitHub.issue(owner, name, number) }
             result.fold(
-                onSuccess = { _issue.value = UiState.Success(it) },
+                onSuccess = { _issue.value = UiState.Success(ThreadChanges.apply(it)) },
                 onFailure = { _issue.value = UiState.Error(it.toUserMessage()) },
             )
             val issue = result.getOrNull()
@@ -819,18 +820,23 @@ class ThreadViewModel(
     fun refreshQuietly() {
         if (_busy.value || _sending.value) return
         viewModelScope.launch {
-            val fresh = safeCall { gitHub.issue(owner, name, number) }.getOrNull() ?: return@launch
+            val fresh = safeCall { gitHub.issue(owner, name, number) }.getOrNull()?.let { ThreadChanges.apply(it) } ?: return@launch
             if ((_issue.value as? UiState.Success)?.data != fresh) _issue.value = UiState.Success(fresh)
             if (fresh.isPull) {
-                safeCall { gitHub.pull(owner, name, number) }.getOrNull()?.let { if (_pull.value != it) _pull.value = it }
+                safeCall { gitHub.pull(owner, name, number) }.getOrNull()?.let { val p = settled(it, fresh.htmlUrl); if (_pull.value != p) _pull.value = p }
                 safeCall { gitHub.reviews(owner, name, number) }.getOrNull()?.let { if (_reviews.value != it) _reviews.value = it }
             }
             comments.quietReload()
         }
     }
 
+    /** A pull request you have just merged stays merged, even if GitHub's next answer is a moment behind. */
+    private fun settled(pull: GhPull, url: String): GhPull =
+        if (ThreadChanges.isMerged(url)) pull.copy(merged = true, state = "closed") else pull
+
     private suspend fun loadPull() {
-        _pull.value = safeCall { gitHub.pull(owner, name, number) }.getOrNull()
+        val url = (_issue.value as? UiState.Success)?.data?.htmlUrl.orEmpty()
+        _pull.value = safeCall { gitHub.pull(owner, name, number) }.getOrNull()?.let { settled(it, url) }
         _reviews.value = safeCall { gitHub.reviews(owner, name, number) }.getOrDefault(emptyList())
     }
 
@@ -881,6 +887,7 @@ class ThreadViewModel(
 
     fun closeAsNotPlanned() {
         launchWrite("Couldn’t close it.", { gitHub.closeIssue(owner, name, number, notPlanned = true) }) {
+            ThreadChanges.opened(it.htmlUrl, false)
             _issue.value = UiState.Success(it)
         }
     }
@@ -893,16 +900,26 @@ class ThreadViewModel(
             {
                 val result = gitHub.mergePull(owner, name, number, method, title.ifBlank { null }, message.ifBlank { null })
                 if (!result.merged) throw IllegalStateException(result.message ?: "GitHub didn’t merge this pull request.")
+            },
+        ) {
+            // Show it as merged straight away, here and in every list.
+            (_issue.value as? UiState.Success)?.data?.let { old ->
+                ThreadChanges.merged(old.htmlUrl)
+                _issue.value = UiState.Success(ThreadChanges.apply(old))
+            }
+            _pull.value = _pull.value?.copy(merged = true, state = "closed")
+            _messages.tryEmit("Pull request merged")
+            onDone()
+            viewModelScope.launch {
                 // Tidy up the source branch when it lives in this repository and isn't the default branch.
                 val sameRepo = head?.repo?.fullName.equals("$owner/$name", ignoreCase = true)
                 if (deleteBranch && sameRepo && head?.ref != null && head.ref != defaultBranch) {
                     safeCall { gitHub.deleteBranch(owner, name, head.ref) }
                 }
-            },
-        ) {
-            _messages.tryEmit("Pull request merged")
-            onDone()
-            reloadAll()
+                delay(1500)
+                refreshQuietly()
+                if (files.state.value.loaded) files.refresh()
+            }
         }
     }
 
@@ -1033,6 +1050,7 @@ class ThreadViewModel(
         viewModelScope.launch {
             safeCall { gitHub.setIssueOpen(owner, name, number, !current.isOpen) }.fold(
                 onSuccess = {
+                    ThreadChanges.opened(it.htmlUrl, it.isOpen)
                     _issue.value = UiState.Success(it)
                     if (it.isPull) loadPull()
                 },

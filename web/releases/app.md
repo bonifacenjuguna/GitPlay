@@ -22,7 +22,9 @@
 - Studio projects: turn a project into a repository
 - Commits: one-tap types (feat, fix, docs and more) and an optional Git tag
 - Actions: see and download the artifacts a run built (APKs included), also from a repository's menu
-- License: type, paste or upload your own
+- License: “Custom…” is one of the choices, also when creating a repository, with its own page to type or upload it
+- Pull requests show as merged the moment you merge them
+- Files: the Downloads and Studio tabs are no longer squeezed, which left a large empty gap at the top
 - Follow back: profiles and your followers list offer it for people you don't follow yet
 - Fewer rate limits: saved answers are no longer thrown away after every change, Home counters are asked less often, and the app waits when GitHub says to
 - Editor: the view follows the cursor, new keys move up, down and to line ends and add empty lines, autosave is on by default for phone files, and code font size is in Editor settings

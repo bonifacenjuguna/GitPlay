@@ -2,6 +2,7 @@
 
 package com.gitplay.app.ui.downloads
 
+import androidx.compose.foundation.layout.width
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
@@ -463,7 +464,8 @@ private fun SpaceTabs(space: FileSpace, counts: Map<FileSpace, Int>, onPick: (Fi
             FileSpace.entries.forEach { s ->
                 val picked = s == space
                 Column(
-                    Modifier.clip(MaterialTheme.shapes.extraSmall).clickable { onPick(s) },
+                    // Without a width of its own the underline fills the row, which squeezed the other tabs into tall empty columns.
+                    Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max).clip(MaterialTheme.shapes.extraSmall).clickable { onPick(s) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(

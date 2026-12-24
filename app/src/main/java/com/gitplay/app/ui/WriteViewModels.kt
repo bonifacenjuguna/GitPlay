@@ -541,6 +541,8 @@ data class NewRepoForm(
     val readme: Boolean = true,
     val gitignore: String? = null,
     val license: String? = null,
+    /** The text used when [license] is "custom". */
+    val customLicense: String = "",
 )
 
 class NewRepoViewModel(private val gitHub: GitHubRepository, spaces: com.gitplay.app.data.SpaceStore) : ViewModel() {
@@ -562,15 +564,23 @@ class NewRepoViewModel(private val gitHub: GitHubRepository, spaces: com.gitplay
 
     fun update(transform: (NewRepoForm) -> NewRepoForm) = _form.update(transform)
 
-    fun create(onDone: (GhRepo) -> Unit) {
+    fun create(onDone: (GhRepo, String?) -> Unit) {
         val f = _form.value
         if (_creating.value) return
         if (f.name.isBlank()) { _error.value = "Give the repository a name."; return }
+        val custom = f.license == "custom"
+        if (custom && f.customLicense.isBlank()) { _error.value = "Write your license, or pick another one."; return }
         _creating.value = true
         _error.value = null
         viewModelScope.launch {
-            safeCall { gitHub.createRepo(f.org, f.name, f.description, f.isPrivate, f.readme, f.gitignore, f.license) }.fold(
-                onSuccess = { onDone(it) },
+            safeCall { gitHub.createRepo(f.org, f.name, f.description, f.isPrivate, f.readme, f.gitignore, f.license.takeUnless { custom }) }.fold(
+                onSuccess = { repo ->
+                    // The repository exists now, so a license that can't be added is a warning, not a failure.
+                    val warning = if (!custom) null else safeCall {
+                        gitHub.setCustomLicense(repo.owner.login, repo.name, f.customLicense, null)
+                    }.exceptionOrNull()?.let { "Created, but the license wasn’t added. " + it.toUserMessage() }
+                    onDone(repo, warning)
+                },
                 onFailure = { _error.value = it.toUserMessage() },
             )
             _creating.value = false

@@ -1297,10 +1297,15 @@ class GitHubRepository(private val api: GitHubApi) {
     // ----- License -----
 
     /** Commits your own license text, replacing the current license file. */
-    suspend fun setCustomLicense(owner: String, name: String, text: String, branch: String) {
+    suspend fun setCustomLicense(owner: String, name: String, text: String, branch: String?) {
         require(text.isNotBlank()) { "The license text is empty." }
         val names = setOf("LICENSE", "LICENCE", "COPYING", "UNLICENSE")
-        val existing = api.getRootContents(owner, name, branch)
+        val root = try {
+            api.getRootContents(owner, name, branch)
+        } catch (e: HttpException) {
+            if (e.code() == 404) emptyList() else throw e // a brand-new repository has no files yet
+        }
+        val existing = root
             .firstOrNull { it.type == "file" && it.name.uppercase().substringBefore('.') in names }
         saveFile(owner, name, existing?.path ?: "LICENSE", "Add custom license", text.toByteArray(), existing?.sha, branch)
     }
