@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.util.Base64
 import com.gitplay.app.BuildConfig
 import com.gitplay.app.data.model.DeviceCodeResponse
+import com.gitplay.app.data.inspect.FileInspect
+import com.gitplay.app.data.inspect.FileKind
 import com.gitplay.app.data.model.FileResult
 import com.gitplay.app.data.model.GhBranch
 import com.gitplay.app.data.model.GhCodeItem
@@ -191,8 +193,9 @@ private fun httpMessage(e: HttpException): String {
     }
 }
 
-private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "heic", "heif", "avif")
 private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
+private const val MAX_OPEN_BYTES = 40 * 1024 * 1024
 
 /** The most runs one clean-up deletes; GitHub’s filtered lists stop at this many too. */
 const val RUN_DELETE_LIMIT = 1000
@@ -422,17 +425,24 @@ class GitHubRepository(private val api: GitHubApi) {
     }
 
     suspend fun file(owner: String, name: String, path: String, ref: String? = null): FileResult = withContext(Dispatchers.IO) {
-        val bytes = api.getRawFile(owner, name, encodePath(path), ref).use { it.bytes() }
-        val ext = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
-        if (ext in IMAGE_EXTENSIONS && bytes.size <= MAX_IMAGE_BYTES) {
-            return@withContext FileResult(null, false, image = bytes, sizeBytes = bytes.size.toLong())
+        val bytes = api.getRawFile(owner, name, encodePath(path), ref).use { body ->
+            val length = body.contentLength()
+            if (length > MAX_OPEN_BYTES) return@withContext FileResult(null, false, sizeBytes = length, tooLarge = true)
+            body.bytes()
         }
-        if (bytes.take(8000).any { it == 0.toByte() }) {
-            FileResult(null, false, sizeBytes = bytes.size.toLong())
+        val size = bytes.size.toLong()
+        if (size > MAX_OPEN_BYTES) return@withContext FileResult(null, false, sizeBytes = size, tooLarge = true)
+        val fileName = path.substringAfterLast('/')
+        if (FileInspect.extension(fileName) in IMAGE_EXTENSIONS && bytes.size <= MAX_IMAGE_BYTES) {
+            return@withContext FileResult(null, false, image = bytes, sizeBytes = size)
+        }
+        val wide = FileInspect.utf16Text(bytes)
+        if (wide == null && (FileInspect.kindOf(fileName, bytes) != FileKind.OTHER || FileInspect.isBinary(bytes))) {
+            FileResult(null, false, sizeBytes = size, raw = bytes)
         } else {
-            val text = String(bytes, Charsets.UTF_8)
-            if (text.length > MAX_CHARS) FileResult(text.take(MAX_CHARS), true, sizeBytes = bytes.size.toLong())
-            else FileResult(text, false, sizeBytes = bytes.size.toLong())
+            val text = wide ?: String(bytes, Charsets.UTF_8)
+            if (text.length > MAX_CHARS) FileResult(text.take(MAX_CHARS), true, sizeBytes = size)
+            else FileResult(text, false, sizeBytes = size)
         }
     }
 

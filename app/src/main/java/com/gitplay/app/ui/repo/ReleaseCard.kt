@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -144,7 +145,7 @@ fun ReleaseCard(vm: RepoDetailViewModel, release: GhRelease, canWrite: Boolean, 
                 }
                 if (!release.draft) MenuItem("Move back to draft", painterResource(Ic.History)) { menu = false; ask = Ask.UNPUBLISH }
             }
-            MenuItem("Copy link", painterResource(Ic.Copy)) { menu = false; copyText(context, "Release link", release.htmlUrl) }
+            MenuItem("Refresh", rememberVectorPainter(Icons.Default.Refresh)) { menu = false; vm.releases.reload() }
             if (body.isNotEmpty()) MenuItem("Copy notes", painterResource(Ic.Copy)) { menu = false; copyText(context, "Release notes", body) }
             MenuItem("Share", rememberVectorPainter(Icons.Default.Share)) { menu = false; shareText(context, release.htmlUrl) }
             MenuItem("Open on GitHub", painterResource(Ic.Code)) { menu = false; uriHandler.openUri(release.htmlUrl) }

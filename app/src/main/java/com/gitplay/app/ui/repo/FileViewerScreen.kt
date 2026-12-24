@@ -73,6 +73,7 @@ import com.gitplay.app.ui.code.highlightCode
 import com.gitplay.app.ui.code.normalizeCode
 import com.gitplay.app.ui.code.rememberCodeColors
 import com.gitplay.app.ui.components.*
+import com.gitplay.app.ui.files.AnyFileViewer
 import com.gitplay.app.ui.theme.MonoFont
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -248,7 +249,7 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                                 },
                             )
                             DropdownMenuItem(text = { Text("Copy path") }, onClick = { menu = false; copyText(context, "File path", vm.path) })
-                            DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "File link", vm.webUrl) })
+                            DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; vm.load(); vm.history.refresh() })
                             DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, vm.webUrl) })
                             DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(vm.webUrl) })
                         }
@@ -281,15 +282,18 @@ fun FileViewerScreen(vm: FileViewModel, prefs: UserPrefs, actions: Actions, star
                     is UiState.Success -> {
                         val file = s.data
                         when {
-                            file.image != null -> ImageViewer(file.image, fileName, file.sizeBytes)
-                            file.text == null -> MessageState(
+                            file.image != null -> ImageViewer(file.image, fileName, file.sizeBytes) {
+                                AnyFileViewer(fileName, file.image)
+                            }
+                            file.tooLarge -> MessageState(
                                 icon = painterResource(Ic.File),
-                                title = "Can’t preview this file",
-                                message = "Binary files can’t be displayed in GitPlay. You can still open it on GitHub.",
+                                title = "Too large to open here",
+                                message = "This file is ${formatSize(file.sizeBytes)}. Use Download file in the menu to get it.",
                                 modifier = Modifier.padding(top = 64.dp),
-                                actionLabel = "Open on GitHub",
-                                onAction = { uriHandler.openUri(vm.webUrl) },
+                                actionLabel = "Download",
+                                onAction = { downloadFile(vm.repoOwner, vm.repoName, vm.path, vm.refName) },
                             )
+                            file.text == null -> AnyFileViewer(fileName, file.raw ?: ByteArray(0))
                             isMarkdown && preview -> Column(
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
                             ) {
@@ -480,14 +484,21 @@ private fun GoToLineDialog(lineCount: Int, onDismiss: () -> Unit, onGo: (Int) ->
 }
 
 @Composable
-private fun ImageViewer(bytes: ByteArray, name: String, size: Long) {
+private fun ImageViewer(bytes: ByteArray, name: String, size: Long, unreadable: @Composable () -> Unit) {
+    var failed by remember(bytes) { mutableStateOf(false) }
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, bytes) {
         value = withContext(Dispatchers.Default) {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
         }
+        // Some formats depend on the Android version; show the content another way instead of waiting forever.
+        failed = value == null
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    if (failed) {
+        unreadable()
+        return
+    }
     Box(
         Modifier
             .fillMaxSize()

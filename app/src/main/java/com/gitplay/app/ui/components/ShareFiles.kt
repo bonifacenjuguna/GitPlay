@@ -29,14 +29,27 @@ fun shareUris(context: Context, uris: List<Uri>, names: List<String>, title: Str
         .onFailure { Toast.makeText(context, "No app can receive this", Toast.LENGTH_SHORT).show() }
 }
 
+/** Hands a copy of the file to whichever app on the phone can open it. */
+fun openWithApp(context: Context, name: String, bytes: ByteArray) {
+    runCatching {
+        val file = sharedCopy(context, name, bytes)
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".share", file)
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(file.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(view, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { Toast.makeText(context, "Couldn’t open the file", Toast.LENGTH_SHORT).show() }
+}
+
+private fun sharedCopy(context: Context, name: String, bytes: ByteArray): File {
+    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+    // Old copies are cleared after a day; the receiving app has read them by then.
+    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
+    return File(dir, name.substringAfterLast('/').ifBlank { "file" }).also { it.writeBytes(bytes) }
+}
+
 /** Shares bytes that aren't a file on the phone yet (a file in a repository, say) through a temporary copy. */
 fun shareBytes(context: Context, name: String, bytes: ByteArray) {
     runCatching {
-        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-        // Old copies are cleared after a day; the receiving app has read them by then.
-        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
-        val file = File(dir, name.substringAfterLast('/').ifBlank { "file" })
-        file.writeBytes(bytes)
+        val file = sharedCopy(context, name, bytes)
         shareUris(context, listOf(FileProvider.getUriForFile(context, context.packageName + ".share", file)), listOf(file.name), file.name)
     }.onFailure { Toast.makeText(context, "Couldn’t share the file", Toast.LENGTH_SHORT).show() }
 }

@@ -359,6 +359,17 @@ class RepoDetailViewModel(
         if (pulls.state.value.loaded) pulls.refresh()
     }
 
+    /** Fetches this screen again, staying on the same folder, branch and tab. */
+    fun refreshHere() {
+        if (_info.value is UiState.Error) loadInfo()
+        onRemoteChange()
+        loadLanguages()
+        loadStarred()
+        loadWatching()
+        if (runs.state.value.loaded) runs.reload()
+        _messages.tryEmit("Refreshing…")
+    }
+
     fun toggleWatch() {
         val current = _watching.value ?: return
         _watching.value = !current

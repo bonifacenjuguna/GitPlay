@@ -240,7 +240,7 @@ fun GistsScreen(vm: GistsViewModel, prefs: UserPrefs, actions: Actions) {
                                     (if (isPinned) "Unpin" else "Pin") to { prefs.setGistsPinned(listOf(gist.id), !isPinned) },
                                     "Select" to { selection.start(gist.id) },
                                     "Share" to { share(listOf(gist)) },
-                                    "Copy link" to { copyText(context, "Gist link", gist.htmlUrl) },
+                                    "Refresh" to { vm.gists.reload() },
                                     "Open on GitHub" to { uriHandler.openUri(gist.htmlUrl) },
                                     "Delete" to { deleting = listOf(gist.id) },
                                 ),

@@ -36,6 +36,9 @@ class ArchiveSpec(
     val password: CharArray? = null,
 )
 
+/** One file inside an archive, for browsing. [size] is -1 when the archive doesn't say. */
+class ArchiveEntry(val ordinal: Int, val name: String, val size: Long)
+
 /**
  * Reads every archive format GitPlay understands, one entry at a time and without ever unpacking the whole thing to disk:
  * ZIP (also password-protected, ZipCrypto and AES), TAR with or without gzip / bzip2 / xz, 7z (also encrypted),
@@ -167,10 +170,57 @@ object ArchiveEngine {
         throw ScanFailure("Couldn’t read the file names in this archive.")
     }
 
+    // ------------------------------------------------------------------ browsing
+
+    /** The files in the archive, without unpacking them. Stops after [max] entries. */
+    fun list(spec: ArchiveSpec, check: () -> Unit, max: Int = 20_000): List<ArchiveEntry> = anyCharset(spec) { charset ->
+        val entries = ArrayList<ArchiveEntry>()
+        walk(spec, charset, check) { item ->
+            entries += ArchiveEntry(item.ordinal, item.rawName, item.size)
+            entries.size < max
+        }
+        entries
+    }
+
+    /** The bytes of the file numbered [ordinal] by [list]. Refuses files larger than [max] bytes. */
+    fun read(spec: ArchiveSpec, ordinal: Int, max: Int, check: () -> Unit): ByteArray = anyCharset(spec) { charset ->
+        var found: ByteArray? = null
+        walk(spec, charset, check) { item ->
+            if (item.ordinal != ordinal) return@walk true
+            val out = ByteArrayOutputStream()
+            val limited = object : OutputStream() {
+                override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    check()
+                    if (out.size() + len.toLong() > max) {
+                        throw ScanFailure("This file is larger than ${max / (1024 * 1024)} MB, which is too big to open here.")
+                    }
+                    out.write(b, off, len)
+                }
+            }
+            item.copyTo(limited)
+            found = out.toByteArray()
+            false
+        }
+        found ?: throw ScanFailure("That file is no longer in the archive.")
+    }
+
+    private fun <T> anyCharset(spec: ArchiveSpec, block: (Charset) -> T): T {
+        requireSupported(spec)
+        for (charset in listOf(Charsets.UTF_8, Charsets.ISO_8859_1)) {
+            try {
+                return guarded(spec) { block(charset) }
+            } catch (e: IllegalArgumentException) {
+                // try the next charset
+            }
+        }
+        throw ScanFailure("Couldn’t read the file names in this archive.")
+    }
+
     // ------------------------------------------------------------------ walking
 
     /** One regular file inside an archive. [copyTo] streams its bytes; it is only valid inside the visit call. */
-    private class Item(val ordinal: Int, val rawName: String, val copyTo: (OutputStream) -> Unit)
+    private class Item(val ordinal: Int, val rawName: String, val size: Long, val copyTo: (OutputStream) -> Unit)
 
     /**
      * Calls [visit] for every regular file, in archive order (directories, links and devices are skipped). [visit] returns
@@ -198,7 +248,7 @@ object ArchiveEngine {
                     check()
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
-                    if (!visit(Item(ordinal++, entry.name) { out -> copy(zip, out) })) break
+                    if (!visit(Item(ordinal++, entry.name, entry.size) { out -> copy(zip, out) })) break
                 }
             }
         } catch (e: ZipException) {
@@ -221,7 +271,7 @@ object ArchiveEngine {
                     val name = header.fileName
                     // zip4j never throws on odd bytes, it substitutes U+FFFD; treat that like the JDK's refusal so Latin-1 is tried.
                     if (charset == Charsets.UTF_8 && name.contains('�')) throw IllegalArgumentException("not UTF-8")
-                    if (!visit(Item(ordinal++, name) { out -> copy(zip, out) })) break
+                    if (!visit(Item(ordinal++, name, header.uncompressedSize) { out -> copy(zip, out) })) break
                 }
             }
         } catch (e: Zip4jException) {
@@ -242,7 +292,7 @@ object ArchiveEngine {
                     val regular = !entry.isDirectory && !entry.isSymbolicLink && !entry.isLink &&
                         !entry.isCharacterDevice && !entry.isBlockDevice && !entry.isFIFO
                     if (!regular) continue
-                    if (!visit(Item(ordinal++, entry.name) { out -> copy(tar, out) })) break
+                    if (!visit(Item(ordinal++, entry.name, entry.size) { out -> copy(tar, out) })) break
                 }
             }
         }
@@ -266,7 +316,7 @@ object ArchiveEngine {
                 if (entry.isDirectory || entry.isAntiItem) continue
                 val name = entry.name ?: "unnamed"
                 val keepGoing = visit(
-                    Item(ordinal++, name) { out ->
+                    Item(ordinal++, name, entry.size) { out ->
                         while (true) {
                             val n = sz.read(buffer)
                             if (n < 0) break
@@ -300,7 +350,7 @@ object ArchiveEngine {
                 if (header.isEncrypted && password == null) throw PasswordNeeded(false)
                 var consumed = false
                 val keepGoing = visit(
-                    Item(ordinal++, header.fileName) { out ->
+                    Item(ordinal++, header.fileName, header.fullUnpackSize) { out ->
                         consumed = true
                         rar.extractFile(header, out)
                     },
@@ -322,7 +372,7 @@ object ArchiveEngine {
         }
         check()
         openCompressed(spec.file, compression).use { stream ->
-            visit(Item(0, ArchiveFormat.innerName(spec.displayName, spec.format)) { out -> copy(stream, out) })
+            visit(Item(0, ArchiveFormat.innerName(spec.displayName, spec.format), -1) { out -> copy(stream, out) })
         }
     }
 

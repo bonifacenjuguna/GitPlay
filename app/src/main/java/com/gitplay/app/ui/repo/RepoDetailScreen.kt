@@ -156,7 +156,7 @@ fun RepoDetailScreen(vm: RepoDetailViewModel, actions: Actions, prefs: com.gitpl
                         }
                         DropdownMenuItem(text = { Text("Open on GitHub") }, onClick = { menu = false; uriHandler.openUri(webUrl) })
                         DropdownMenuItem(text = { Text("Share link") }, onClick = { menu = false; shareText(context, webUrl) })
-                        DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copyText(context, "Repository link", webUrl) })
+                        DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; vm.refreshHere() })
                         DropdownMenuItem(
                             text = { Text("Copy clone URL") },
                             onClick = { menu = false; copyText(context, "Clone URL", "$webUrl.git") },

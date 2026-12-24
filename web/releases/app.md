@@ -5,6 +5,13 @@
   One "- Title: what changed" line per note. See VERSIONING.md.
 -->
 
+## v3.1.0-alpha.3 — 2026-12-24
+- Archives: browse inside ZIP, JAR, APK, AAR, 7z, TAR, RAR and more, search them and open the files inside, with a password when needed
+- Documents and media: read the text of Word, Excel, PowerPoint, OpenDocument and EPUB files, view PDFs, play audio and video, preview fonts
+- Programs and data: see inside class, DEX, compiled Android XML, native and Windows binaries and SQLite databases
+- Any other file: readable strings and a hex view instead of “Can’t preview”, and Open with another app
+- Refresh: reload a repository where you are, a file, releases or gists; it replaces Copy link, which Share link already offers
+
 ## v3.1.0-alpha.2 — 2026-12-24
 - Revert: undo a merged pull request by opening a new one that reverses it
 - Pull request branches: restore a deleted branch, or delete one that is finished with, from a closed pull request

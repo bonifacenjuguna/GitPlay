@@ -129,12 +129,14 @@ data class GhContent(
     val sha: String = "",
 )
 
-/** Result of opening a file: text, an image, or neither (binary). */
+/** Result of opening a file: text, an image, other content in [raw], or nothing when it is [tooLarge] to open. */
 class FileResult(
     val text: String?,
     val truncated: Boolean,
     val image: ByteArray? = null,
     val sizeBytes: Long = 0,
+    val raw: ByteArray? = null,
+    val tooLarge: Boolean = false,
 )
 
 @Serializable
